@@ -1,0 +1,30 @@
+---
+server_url: https://hs.example.com
+listen_addr: 0.0.0.0:8080
+metrics_listen_addr: 0.0.0.0:9090
+grpc_listen_addr: 127.0.0.1:50443
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::0/48
+derp:
+  auto_update_enabled: true
+  update_frequency: 24h
+  server:
+    enabled: false
+    region_id: 999
+    region_code: sandbox
+    region_name: SandBox
+    stun_listen_addr: ""
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+dns:
+  magic_dns: false
+  base_domain: example.com
+log:
+  level: info
