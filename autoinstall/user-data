@@ -1,0 +1,168 @@
+#cloud-config
+autoinstall:
+  version: 1
+  locale: en_CA
+  timezone: Etc/UTC
+  updates: all
+  keyboard:
+    layout: us
+  identity:
+    hostname: sandbox
+    username: ubuntu
+    password: $6$a4QXAgmGyOMg0zIN$8MlWrRcQIR/MxKpciFkrkr6W9zeJR3RW6ydunNIB0k7hhUb9Y62Qyh3LtGSx1ADNyhDWILoQbk1BsTSAfsTH01
+  network:
+    version: 2
+    ethernets:
+      oam:
+        set-name: oam
+        dhcp4: true
+        dhcp6: true
+        match:
+          macaddress: 00:0C:29:DE:23:45
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all
+      reset-partition: 8G
+      match:
+        path: /dev/nvme0n1
+  kernel:
+    flavor: hwe
+  drivers:
+    install: true
+  oem:
+    install: true
+  ssh:
+    install-server: true
+    allow-pw: false
+  packages:
+    - apparmor
+    - apt-transport-https
+    - ca-certificates
+    - cloud-init
+    - conntrack
+    - cron
+    - curl
+    - git
+    - gnupg
+    - gnupg-agent
+    - libseccomp2
+    - net-tools
+    - openssl
+    - python3
+    - python3-pip
+    - qemu-guest-agent
+    - software-properties-common
+    - util-linux
+    - vim
+    - wget
+  user-data:
+    fqdn: sandbox.local
+    manage_etc_hosts: true
+    package_update: true
+    package_upgrade: true
+    users:
+      - default
+      - name: admin
+        groups: adm, cdrom, sudo, dip, plugdev, lxd
+        sudo: ALL=(ALL) NOPASSWD:ALL
+        lock_passwd: true
+        ssh_authorized_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgAbVwkk5l/yxWjA+VzbX6htL96fQXFxsqJjXqkCTE0
+    ntp:
+      pools:
+        - 0.ca.pool.ntp.org
+        - 1.ca.pool.ntp.org
+        - 2.ca.pool.ntp.org
+        - 3.ca.pool.ntp.org
+    write_files:
+      - path: /usr/local/share/ca-certificates/ca-root.crt
+        permissions: "0644"
+        owner: root
+        content: |
+          -----BEGIN CERTIFICATE-----
+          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
+          -----END CERTIFICATE-----
+      - path: /usr/local/share/ca-certificates/ca-intermediate.crt
+        permissions: "0644"
+        owner: root
+        content: |
+          -----BEGIN CERTIFICATE-----
+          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
+          -----END CERTIFICATE-----
+      - path: /usr/lib/systemd/system/user@.service.d/delegate.conf
+        permissions: "0644"
+        owner: root
+        content: |
+          [Service]
+          Delegate=cpu cpuset io memory pids
+      - path: /etc/environment
+        permissions: "0644"
+        owner: root
+        content: |
+          PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
+          EDITOR="vim"
+          PAGER="cat"
+    runcmd:
+      - update-ca-certificates
