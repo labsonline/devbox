@@ -7,6 +7,13 @@ mkisofs -output hack/seed.iso -volid cidata -joliet -rock autoinstall/meta-data 
 
 ---
 
+## Todos
+
+- [ ] add headscale
+- [ ] add cloudflared
+
+---
+
 Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 This program is free software: you can redistribute it and/or modify
