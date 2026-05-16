@@ -5,19 +5,42 @@
 sudo apt-get update -y
 sudo apt-get install -y docker.io docker-compose
 
+# Create Cloudflared credentials file from base64-encoded environment variable
+echo -n $CF_TOKEN | base64 -d | sed 's/"a"/"AccountTag"/;s/"t"/"TunnelID"/;s/"s"/"TunnelSecret"/' > sandbox.json
+
+# Initialize Docker Swarm (required for secrets)
+docker swarm init
+
+# Create Docker secret for Cloudflared credentials
+docker secret create cloudflare_creds sandbox.json
+
 # Run the VPN server
-run.sh
+docker stack deploy -d -c compose.yaml vpn
+
+# FIXME: Create DNS record for the tunnel
+docker exec $(docker ps -q -f name=vpn_cloudflare) cloudflared tunnel login
+docker exec $(docker ps -q -f name=vpn_cloudflare) cloudflared tunnel route dns sandbox hs.sdbx.labsonline.ca
 
 # Create user + preauth key
-docker compose exec headscale headscale users create sandbox
-docker compose exec headscale headscale preauthkeys create --user sandbox --reusable --expiration 24h
+docker exec $(docker ps -q -f name=vpn_headscale) headscale users create sandbox
+
+USER_ID=$(docker exec $(docker ps -q -f name=vpn_headscale) headscale users list -o json | grep -o '"id": [0-9]*' | head -1 | grep -o '[0-9]*')
+docker exec $(docker ps -q -f name=vpn_headscale) headscale preauthkeys create --user "$USER_ID" --reusable --expiration 24h
+
+# Monitor logs for troubleshooting
+docker service logs --follow vpn_headscale
 
 # On client — point at tunnel URL instead of Tailscale
-sudo tailscale up --login-server=<tunnel-url> --auth-key=<preauth-key> --accept-routes --reset
+LOGIN_SERVER=https://hs.sdbx.labsonline.ca
+AUTH_KEY=<preauth-key>
+sudo tailscale up --login-server=$LOGIN_SERVER --auth-key=$AUTH_KEY --accept-routes --reset
 
 # Verify DERP path being used (expected without direct UDP)
 tailscale netcheck
 tailscale status
+
+# Stop the VPN server
+docker stack rm vpn
 ```
 
 ---

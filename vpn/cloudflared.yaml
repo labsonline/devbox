@@ -1,0 +1,5 @@
+credentials-file: /run/secrets/cloudflare_creds
+ingress:
+  - hostname: hs.sdbx.labsonline.ca
+    service: http://headscale:8080
+  - service: http_status:404

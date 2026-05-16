@@ -1,5 +1,5 @@
 ---
-server_url: https://hs.example.com
+server_url: https://hs.sdbx.labsonline.ca
 listen_addr: 0.0.0.0:8080
 metrics_listen_addr: 0.0.0.0:9090
 grpc_listen_addr: 127.0.0.1:50443
@@ -25,6 +25,6 @@ database:
     path: /var/lib/headscale/db.sqlite
 dns:
   magic_dns: false
-  base_domain: example.com
+  override_local_dns: false
 log:
   level: info
