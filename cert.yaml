@@ -1,0 +1,35 @@
+---
+config:
+  signing:
+    default:
+      expiry: 8760h
+    profiles:
+      intermediate:
+        expiry: 8700h
+        usages:
+          - cert sign
+          - crl sign
+        ca_constraint:
+          is_ca: true
+ca:
+  CN: SandBox Root CA
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: SandBox
+      OU: Certificate Authority
+intermediate:
+  CN: SandBox Intermediate CA
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: SandBox
+      OU: Certificate Authority
