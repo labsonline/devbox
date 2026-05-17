@@ -1,0 +1,46 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+spec:
+  interval: 10m0s
+  releaseName: cert-manager
+  timeout: 15m0s
+  dependsOn:
+    - name: envoy
+      namespace: kube-system
+  chart:
+    spec:
+      interval: 5m
+      chart: ca
+      version: 1.0.4
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    issuers:
+      - name: ca-issuer-self-signed
+        clustered: true
+        selfSigned: true
+        secret:
+          create: false
+      - name: ca-issuer
+        clustered: true
+        type: ca
+        secret:
+          create: false
+          name: ca-issuer-secret
+    certmanager:
+      enabled: true
+      config:
+        enableGatewayAPI: true

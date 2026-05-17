@@ -1,0 +1,51 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: envoy
+  namespace: kube-system
+spec:
+  interval: 10m0s
+  releaseName: envoy
+  timeout: 15m0s
+  chart:
+    spec:
+      interval: 5m
+      chart: gwapi
+      version: 1.0.3
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    envoy:
+      proxies:
+        - name: envoy-proxy
+          mergeGateways: false
+          logging:
+            level:
+              default: info
+      classes:
+        - name: envoy
+          parametersRef:
+            group: gateway.envoyproxy.io
+            kind: EnvoyProxy
+            name: envoy-proxy
+            namespace: kube-system
+      config:
+        envoyGateway:
+          gateway:
+            controllerName: gateway.envoyproxy.io/gatewayclass-controller
+          provider:
+            type: Kubernetes
+          logging:
+            level:
+              default: info
+          extensionApis: {}
