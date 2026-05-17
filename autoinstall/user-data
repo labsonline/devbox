@@ -35,14 +35,26 @@ autoinstall:
   ssh:
     install-server: true
     allow-pw: false
+  apt:
+    sources:
+      docker.list:
+        source: |
+          Types: deb
+          URIs: https://download.docker.com/linux/ubuntu
+          Suites: noble
+          Components: stable
+          keyid: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
   packages:
     - apparmor
     - apt-transport-https
     - ca-certificates
     - cloud-init
     - conntrack
+    - containerd.io
     - cron
     - curl
+    - docker-ce
+    - docker-ce-cli
     - git
     - gnupg
     - gnupg-agent
@@ -56,6 +68,9 @@ autoinstall:
     - util-linux
     - vim
     - wget
+  late-commands:
+    - pvcreate /dev/nvme0n2
+    - vgcreate openebs-vg /dev/nvme0n2
   user-data:
     fqdn: sandbox.testplay.io
     manage_etc_hosts: true
