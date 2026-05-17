@@ -25,8 +25,6 @@ cfssl gencert \
 
 [Auto Install](./autoinstall/README.md)
 
-[VPN Service](./vpn/README.md)
-
 [Kubernetes Cluster](./cluster/README.md)\
 [Kubernetes Workload](./manifest/README.md)
 
