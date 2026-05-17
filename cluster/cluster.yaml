@@ -110,7 +110,7 @@ spec:
                       lvmNode:
                         kubeletDir: /var/lib/k0s/kubelet/
                       class:
-                        volgroup: ubuntu-vg
+                        volgroup: openebs-vg
                     localpv-provisioner:
                       hostpathClass:
                         enabled: false
