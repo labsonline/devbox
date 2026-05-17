@@ -41,7 +41,7 @@ spec:
           externalAddress: 192.168.17.138
           onlyBindToAddress: true
           sans:
-            - sandbox.local
+            - sandbox.testplay.io
             - 192.168.17.138
           extraArgs:
             kubelet-preferred-address-types: InternalIP,Hostname,ExternalIP
