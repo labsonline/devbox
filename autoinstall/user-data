@@ -57,7 +57,7 @@ autoinstall:
     - vim
     - wget
   user-data:
-    fqdn: sandbox.local
+    fqdn: sandbox.testplay.io
     manage_etc_hosts: true
     package_update: true
     package_upgrade: true
