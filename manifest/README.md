@@ -3,7 +3,10 @@
 ```shell
 # Create CA issuer secret
 kubectl create namespace cert-manager
-kubectl -n cert-manager create secret tls ca-issuer-secret --cert=pki/intermediate.pem --key=pki/intermediate-key.pem
+kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
+
+# Create ExternalDNS secret
+kubectl -n kube-system create secret generic edns-provider-secret --from-literal=token=$CF_DNS_TOKEN
 
 # Apply repository
 kubectl apply -f manifest/repository.yaml
@@ -12,6 +15,7 @@ kubectl apply -f manifest/repository.yaml
 kubectl apply -f manifest/envoy.yaml
 kubectl apply -f manifest/certmanager.yaml
 kubectl apply -f manifest/gateway.yaml
+kubectl apply -f manifest/externaldns.yaml
 ```
 
 ---

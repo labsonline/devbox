@@ -35,11 +35,21 @@ spec:
         secret:
           create: false
       - name: ca-issuer
+        type: acme
         clustered: true
-        type: ca
         secret:
           create: false
           name: ca-issuer-secret
+        acme:
+          email: admin@testplay.io
+          server: https://acme-v02.api.letsencrypt.org/directory
+          zones:
+            - testplay.io
+          provider:
+            type: cloudflare
+            apiTokenSecretRef:
+              name: ca-issuer-secret
+              key: token
     certmanager:
       enabled: true
       config:

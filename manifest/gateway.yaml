@@ -43,7 +43,7 @@ spec:
           - name: https
             port: 443
             protocol: HTTPS
-            hostname: "*.sandbox.local"
+            hostname: "*.sandbox.testplay.io"
             allowedRoutes:
               namespaces:
                 from: All
@@ -60,7 +60,7 @@ spec:
           - name: grpc
             port: 443
             protocol: HTTPS
-            hostname: "*.sandbox.local"
+            hostname: "*.svc.sandbox.testplay.io"
             allowedRoutes:
               namespaces:
                 from: All
@@ -77,7 +77,7 @@ spec:
           - name: tls
             port: 443
             protocol: TLS
-            hostname: "*.sandbox.local"
+            hostname: "*.sandbox.testplay.io"
             allowedRoutes:
               namespaces:
                 from: All
