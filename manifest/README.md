@@ -16,6 +16,14 @@ kubectl apply -f manifest/envoy.yaml
 kubectl apply -f manifest/certmanager.yaml
 kubectl apply -f manifest/gateway.yaml
 kubectl apply -f manifest/externaldns.yaml
+
+# Add ARP entries for each load balancer IP
+NODE_IP=$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+NODE_MAC=$(ssh admin@$NODE_IP ip link show oam | awk '/ether/{print $2}')
+for ip in $(kubectl get svc -A -o jsonpath='{.items[*].status.loadBalancer.ingress[*].ip}'); do
+  sudo arp -d "$ip" 2>/dev/null || true
+  sudo arp -s "$ip" "$NODE_MAC"
+done
 ```
 
 ---
