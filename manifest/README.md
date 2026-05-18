@@ -48,6 +48,7 @@ done
 - [ ] msr
 - [ ] gitea
 - [ ] sonarqube
+- [ ] coder
 - [ ] knative
 - [ ] netbox
 - [ ] headscale
