@@ -99,7 +99,7 @@ spec:
                 chartname: oci://ghcr.io/labsonline/charts/csi
                 namespace: kube-system
                 order: 2
-                version: 1.0.5
+                version: 1.0.6
                 values: |
                   openebs:
                     openebs-crds:
