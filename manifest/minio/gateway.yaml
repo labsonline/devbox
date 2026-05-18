@@ -1,0 +1,121 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: aistor-gateway
+  namespace: ucp
+spec:
+  interval: 10m0s
+  releaseName: aistor-gateway
+  timeout: 15m0s
+  dependsOn:
+    - name: aistor-objectstore
+  chart:
+    spec:
+      interval: 5m
+      chart: gateway
+      version: 1.0.3
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    gateways:
+      - name: http-gateway-aistor
+        className: envoy
+        listeners:
+          - name: https
+            port: 443
+            protocol: HTTPS
+            hostname: aistor.sandbox.testplay.io
+            allowedgateways:
+              namespaces:
+                from: All
+              kinds:
+                - kind: HTTPgateway
+            tls:
+              mode: Terminate
+              certificateRefs:
+                - name: https-gw-aistor-cert
+                  issuer: ca-issuer-aistore-cf
+                  type: Issuer
+          - name: https-wildcard
+            port: 443
+            protocol: HTTPS
+            hostname: "*.aistor.sandbox.testplay.io"
+            allowedRoutes:
+              namespaces:
+                from: All
+              kinds:
+                - kind: HTTPRoute
+            tls:
+              mode: Terminate
+              certificateRefs:
+                - name: https-gw-aistor-cert
+                  issuer: ca-issuer-aistore-cf
+                  type: Issuer
+    policies:
+      - name: tls-upstream-minio-console
+        validation:
+          hostname: minio-console.ucp.svc.cluster.local
+          caCertificateRefs:
+            - group: ""
+              kind: Secret
+              name: minio-console-tls
+        targetRefs:
+          - group: ""
+            kind: Service
+            name: minio-console
+      - name: tls-upstream-minio
+        validation:
+          hostname: minio.ucp.svc.cluster.local
+          caCertificateRefs:
+            - group: ""
+              kind: Secret
+              name: minio-tls
+        targetRefs:
+          - group: ""
+            kind: Service
+            name: minio
+          - group: ""
+            kind: Service
+            name: minio-hl
+    routes:
+      - name: minio-console
+        kind: HTTPRoute
+        hostnames:
+          - console.aistor.sandbox.testplay.io
+        rules:
+          - backendRefs:
+              - name: minio-console
+                port: 9443
+          - filters:
+              - type: RequestRedirect
+                requestRedirect:
+                  scheme: https
+                  statusCode: 301
+        gateways:
+          - name: http-gateway-aistor
+      - name: minio
+        kind: HTTPRoute
+        hostnames:
+          - aistor.sandbox.testplay.io
+          - "*.aistor.sandbox.testplay.io"
+        rules:
+          - backendRefs:
+              - name: minio
+                port: 443
+          - filters:
+              - type: RequestRedirect
+                requestRedirect:
+                  scheme: https
+                  statusCode: 301
+        gateways:
+          - name: http-gateway-aistor

@@ -1,0 +1,96 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: aistor-certificate
+  namespace: ucp
+spec:
+  interval: 10m0s
+  releaseName: aistor-certificate
+  timeout: 15m0s
+  dependsOn:
+    - name: cert-manager
+      namespace: cert-manager
+  chart:
+    spec:
+      interval: 5m
+      chart: ca
+      version: 1.0.4
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    issuers:
+      - name: ca-issuer-aistor
+        selfSigned: true
+        secret:
+          create: false
+      - name: ca-issuer-aistore-cf
+        type: acme
+        secret:
+          create: false
+          name: ca-issuer-secret
+          namespace: cert-manager
+        acme:
+          email: admin@testplay.io
+          server: https://acme-v02.api.letsencrypt.org/directory
+          zones:
+            - testplay.io
+          provider:
+            type: cloudflare
+            apiTokenSecretRef:
+              name: ca-issuer-secret
+              key: token
+    certificates:
+      - name: minio-console
+        duration: 2160h
+        renewal: 360h
+        dns:
+          name: minio-console
+          aliases:
+            - minio-console
+            - minio-console.ucp
+            - minio-console.ucp.svc
+            - minio-console.ucp.svc.cluster.local
+          usages:
+            - digital signature
+            - key encipherment
+            - server auth
+            - client auth
+        issuerRef:
+          name: ca-issuer-aistor
+          kind: Issuer
+      - name: minio
+        duration: 2160h
+        renewal: 360h
+        dns:
+          name: minio
+          aliases:
+            - minio
+            - minio.ucp
+            - minio.ucp.svc
+            - minio.ucp.svc.cluster.local
+            - minio-hl
+            - minio-hl.ucp
+            - minio-hl.ucp.svc
+            - minio-hl.ucp.svc.cluster.local
+            - "*.minio-hl"
+            - "*.minio-hl.ucp"
+            - "*.minio-hl.ucp.svc"
+            - "*.minio-hl.ucp.svc.cluster.local"
+          usages:
+            - digital signature
+            - key encipherment
+            - server auth
+            - client auth
+        issuerRef:
+          name: ca-issuer-aistor
+          kind: Issuer

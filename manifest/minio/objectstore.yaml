@@ -3,12 +3,13 @@ apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: aistor-objectstore
-  namespace: operators
+  namespace: ucp
 spec:
   interval: 10m0s
   releaseName: aistor-objectstore
   timeout: 15m0s
   dependsOn:
+    - name: aistor-certificate
     - name: aistor-operator
       namespace: operators
   chart:
@@ -33,6 +34,9 @@ spec:
     aistor:
       enabled: true
       objectStore:
+        env:
+          - name: MINIO_BROWSER_REDIRECT_URL
+            value: https://console.aistor.sandbox.testplay.io
         pools:
           - name: pool-0
             servers: 1
@@ -54,6 +58,13 @@ spec:
                   - ALL
               seccompProfile:
                 type: RuntimeDefault
+        certificates:
+          server:
+            - name: minio-console-tls
+              type: kubernetes.io/tls
+            - name: minio-tls
+              type: kubernetes.io/tls
+          disableAutoCert: true
         kes:
           replicas: 1
           serviceAccountName: ""
