@@ -103,4 +103,5 @@ $RECYCLE.BIN/
 # Project files
 *.env
 *.json
+*.license
 *kubeconfig*

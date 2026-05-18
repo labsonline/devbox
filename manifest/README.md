@@ -1,8 +1,11 @@
 # Manifests
 
 ```shell
-# Create CA issuer secret
 kubectl create namespace cert-manager
+kubectl create namespace operators
+kubectl create namespace ucp
+
+# Create CA issuer secret
 kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
 
 # Create ExternalDNS secret
@@ -17,6 +20,17 @@ kubectl apply -f manifest/certmanager.yaml
 kubectl apply -f manifest/gateway.yaml
 kubectl apply -f manifest/externaldns.yaml
 
+# Create MinIO license and environment configuration secrets
+kubectl -n operators create secret generic minio-license --from-file=minio.license
+kubectl -n ucp create secret generic minio-env-configuration --from-file=config.env=<(cat <<EOL
+export MINIO_ROOT_USER=$(uuidgen)
+export MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
+EOL
+)
+
+# Apply MinIO manifest
+kubectl apply -f manifest/minio
+
 # Add ARP entries for each load balancer IP
 NODE_IP=$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 NODE_MAC=$(ssh admin@$NODE_IP ip link show oam | awk '/ether/{print $2}')
@@ -25,6 +39,19 @@ for ip in $(kubectl get svc -A -o jsonpath='{.items[*].status.loadBalancer.ingre
   sudo arp -s "$ip" "$NODE_MAC"
 done
 ```
+
+---
+
+## Todos
+
+- [ ] openbao
+- [ ] msr
+- [ ] gitea
+- [ ] sonarqube
+- [ ] knative
+- [ ] netbox
+- [ ] headscale
+- [ ] rustdesk
 
 ---
 
