@@ -17,7 +17,6 @@ kubectl apply -f manifest/repository.yaml
 # Apply manifests
 kubectl apply -f manifest/envoy.yaml
 kubectl apply -f manifest/certmanager.yaml
-kubectl apply -f manifest/gateway.yaml
 kubectl apply -f manifest/externaldns.yaml
 
 # Create MinIO license and environment configuration secrets
@@ -29,7 +28,11 @@ EOL
 )
 
 # Apply MinIO manifest
-kubectl apply -f manifest/minio
+kubectl apply -f manifest/ucp/minio
+
+# Apply remaining manifests
+kubectl apply -f manifest/caissuer.yaml
+kubectl apply -f manifest/gateway.yaml
 
 # Add ARP entries for each load balancer IP
 NODE_IP=$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
@@ -44,14 +47,24 @@ done
 
 ## Todos
 
-- [ ] openbao
-- [ ] msr
-- [ ] gitea
-- [ ] sonarqube
 - [ ] coder
+- [ ] externalsecret
+- [ ] gatekeeper
+- [ ] gitea
 - [ ] knative
-- [ ] netbox
+- [ ] lgtm
+- [ ] monitoring
+- [ ] msr
+- [ ] openbao
+- [ ] sonarqube
+
+### Optional
+
 - [ ] headscale
+- [ ] kubevirt
+- [ ] maas
+- [ ] netbox
+- [ ] openstack
 - [ ] rustdesk
 
 ---

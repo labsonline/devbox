@@ -9,7 +9,7 @@ spec:
   releaseName: gateway
   timeout: 15m0s
   dependsOn:
-    - name: cert-manager
+    - name: ca-issuer
       namespace: cert-manager
   chart:
     spec:
