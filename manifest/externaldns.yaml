@@ -28,9 +28,17 @@ spec:
   upgrade:
     crds: CreateReplace
   values:
-    endpoints: null
+    endpoints: []
     externaldns:
       enabled: true
+      # sources:
+      #   - crd
+      #   - gateway-grpcroute
+      #   - gateway-httproute
+      #   - gateway-tcproute
+      #   - gateway-tlsroute
+      #   - gateway-udproute
+      #   - service
       provider:
         name: cloudflare
       domainFilters:
