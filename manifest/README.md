@@ -5,14 +5,38 @@ kubectl create namespace cert-manager
 kubectl create namespace operators
 kubectl create namespace ucp
 
-# Create CA issuer secret
+kubectl label namespace kube-system cloudflare=token
+kubectl label namespace cert-manager cloudflare=token
+
+# FIXME: Create CA issuer secret
 kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
 
-# Create ExternalDNS secret
+# FIXME: Create ExternalDNS secret
 kubectl -n kube-system create secret generic edns-provider-secret --from-literal=token=$CF_DNS_TOKEN
 
 # Apply repository
 kubectl apply -f manifest/repository.yaml
+
+# TODO: openbao
+
+# Authenticate with Vault and create secrets for ExternalSecrets
+vault login -method=userpass username=admin password=$INITIAL_ADMIN_PASSWORD -namespace=sandbox
+
+# Retrieve the role ID and secret ID for the ExternalSecrets AppRole (update manifest/secret/store.yaml with the correct role ID)
+# vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
+
+# Create Kubernetes secrets for Vault CA certificate and ExternalSecrets AppRole credentials
+kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+kubectl -n sre create secret generic external-secrets-vault-credential \
+  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
+
+# Create Kubernetes secrets for Vault CA certificate and cert-manager AppRole credentials
+kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+kubectl -n cert-manager create secret generic cert-manager-vault-credential \
+  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
+
+# Add secrets
+kubectl apply -f manifest/secret
 
 # Apply manifests
 kubectl apply -f manifest/envoy.yaml
@@ -48,7 +72,7 @@ done
 ## Todos
 
 - [ ] coder
-- [ ] externalsecret
+- [x] externalsecret
 - [ ] gatekeeper
 - [ ] gitea
 - [ ] knative
@@ -60,7 +84,7 @@ done
 
 ### Optional
 
-- [ ] headscale
+- [x] headscale
 - [ ] kubevirt
 - [ ] maas
 - [ ] netbox
