@@ -1,0 +1,131 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: headscale-operator
+  namespace: operators
+spec:
+  interval: 10m0s
+  releaseName: headscale-operator
+  timeout: 15m0s
+  chart:
+    spec:
+      interval: 5m
+      chart: headscale
+      version: 1.0.4
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: headscale
+  namespace: sre
+spec:
+  interval: 10m0s
+  releaseName: headscale
+  timeout: 15m0s
+  dependsOn:
+    - name: headscale-operator
+      namespace: operators
+  chart:
+    spec:
+      interval: 5m
+      chart: headscale
+      version: 1.0.4
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    headscale:
+      enabled: true
+      server_url: https://vpn.sandbox.testplay.io
+      apiKey:
+        autoManage: true
+      policy:
+        enabled: true
+        mode: database
+        acl:
+          tagOwners:
+            "tag:router":
+              - admin@sandbox.testplay.io
+            "tag:exit":
+              - admin@sandbox.testplay.io
+          inline: |
+            {
+              "acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}]
+            }
+      users:
+        - enabled: true
+          username: sanselme
+          name: Schubert Anselme
+          email: sanselme@sandbox.testplay.io
+      authKeys:
+        - enabled: true
+          keyName: dev-key-sanselme
+          headscaleUserRef: sanselme
+          secretName: sanselme-dev-key
+          reusable: false
+          tags:
+            - tag:dev
+        # - enabled: true
+        #   keyName: test-env-key
+        #   headscaleUserRef: sanselme
+        #   ephemeral: true
+        #   expiration: 2h
+        #   tags:
+        #     - tag:test
+        # - enabled: true
+        #   keyName: subnet-router-key
+        #   headscaleUserRef: sanselme
+        #   reusable: true
+        #   tags:
+        #     - tag:router
+      approvers: []
+        # - enabled: true
+        #   name: home-exit-node
+        #   headscaleRef: headscale
+        #   exitNodeTags:
+        #     - tag:exit
+        # - enabled: true
+        #   name: team-staging-routes
+        #   headscaleRef: headscale
+        #   routes:
+        #     - cidr: 10.20.0.0/16
+        #       tags:
+        #         - tag:router
+    gateway:
+      enabled: true
+      routes:
+        - name: headscale-http
+          kind: HTTPRoute
+          hostnames:
+            - vpn.sandbox.testplay.io
+          rules:
+            - backendRefs:
+                - name: headscale
+                  port: 8080
+            - filters:
+                - type: RequestRedirect
+                  requestRedirect:
+                    scheme: https
+                    statusCode: 301
+          gateways:
+            - name: http-gateway-headscale
+      gateways: []
