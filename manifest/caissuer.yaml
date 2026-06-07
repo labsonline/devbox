@@ -34,7 +34,7 @@ spec:
         clustered: true
         secret:
           create: false
-          name: ca-issuer-secret
+          name: cloudflare-token
         acme:
           email: admin@testplay.io
           server: https://acme-v02.api.letsencrypt.org/directory
@@ -43,26 +43,24 @@ spec:
           provider:
             type: cloudflare
             apiTokenSecretRef:
-              name: ca-issuer-secret
+              name: cloudflare-token
               key: token
-      # - name: ca-issuer-vault
-      #   clustered: true
-      #   type: vault
-      #   secret:
-      #     name: ca-issuer-secret
-      #     create: false
-      #   vault:
-      #     path: pki/sign/default
-      #     server: https://vault.ucp.svc.cluster.local:8200
-      #     # caBundleSecretRef:
-      #     #   key: ca
-      #     # clientCertSecretRef:
-      #     #   key: client.crt
-      #     # clientKeySecretRef:
-      #     #   key: client.key
-      #     auth:
-      #       kubernetes:
-      #         role: vault-issuer
-      #         mountPath: /v1/auth/kubernetes
-      #         serviceAccountRef:
-      #           name: vault-issuer
+      - name: ca-issuer-vault
+        clustered: true
+        type: vault
+        secret:
+          name: vault-ca
+          create: false
+        vault:
+          path: pki/sign/testplay.io
+          server: https://vault.mockingbird.testplay.io:8200
+          namespace: sandbox
+          caBundleSecretRef:
+            key: ca.crt
+          auth:
+            appRole:
+              path: approle
+              roleId: c40e4c80-152c-4c29-9c5b-dbdafa3a504d
+              secretRef:
+                name: cert-manager-vault-credential
+                key: secret-id
