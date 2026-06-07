@@ -35,11 +35,11 @@ spec:
             port: 443
             protocol: HTTPS
             hostname: aistor.sandbox.testplay.io
-            allowedgateways:
+            allowedRoutes:
               namespaces:
-                from: All
+                from: Same
               kinds:
-                - kind: HTTPgateway
+                - kind: HTTPRoute
             tls:
               mode: Terminate
               certificateRefs:
@@ -52,7 +52,7 @@ spec:
             hostname: "*.aistor.sandbox.testplay.io"
             allowedRoutes:
               namespaces:
-                from: All
+                from: Same
               kinds:
                 - kind: HTTPRoute
             tls:
