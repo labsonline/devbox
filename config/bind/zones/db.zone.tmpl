@@ -1,0 +1,23 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 schubert@anselm.es
+;
+; GENERATED FILE NOTICE: seeded from zones/db.zone.tmpl.
+; BIND owns this file after first start (journals written alongside it).
+; To reset: remove zones/ and re-run envsubst.
+
+$ORIGIN ${BIND_ZONE}.
+$TTL    ${BIND_DEFAULT_TTL}
+
+@   IN  SOA ns1.${BIND_ZONE}. hostmaster.${BIND_ZONE}. (
+            2000000001  ; serial (managed by BIND after first start)
+            3600        ; refresh
+            900         ; retry
+            604800      ; expire
+            ${BIND_DEFAULT_TTL} ) ; negative TTL
+
+; Name servers
+@   IN  NS  ns1.${BIND_ZONE}.
+
+; Glue records
+ns1 IN  A       ${BIND_NS_IPV4}
+${BIND_NS_AAAA_LINE}

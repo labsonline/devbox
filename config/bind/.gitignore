@@ -1,0 +1,4 @@
+named.conf.keys
+named.conf.local
+zones/*
+!zones/*.tmpl
