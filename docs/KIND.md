@@ -1,0 +1,81 @@
+# Kind
+
+Ephemeral dual-stack single-node kind cluster — the disposable
+counterpart to the k0s cluster in [CLUSTER.md](CLUSTER.md). The cluster
+config ([config/kind.yaml](../config/kind.yaml)) disables the default
+CNI and kube-proxy: Cilium provides both, plus the BGP control plane
+that peers with [FRR](FRR.md). Commands below use docker; on podman,
+substitute `podman network create` and prefix `kind create cluster`
+with `KIND_EXPERIMENTAL_PROVIDER=podman` (host preparation in
+[PODMAN.md](PODMAN.md)). See [RUNBOOK.md](RUNBOOK.md) for the full
+environment sequence.
+
+## Networks
+
+Create the network before the cluster — kind reuses an existing network
+named `kind` instead of creating its own, which is how the bridge gets
+predictable dual-stack subnets for BGP peering.
+
+```sh
+# Dual-stack kind network (kind reuses an existing "kind" network)
+docker network create kind --ipv6 \
+  --subnet 10.20.0.0/16 --gateway 10.20.0.1 \
+  --subnet fd00:10:20::/64 --gateway fd00:10:20::1
+```
+
+These subnets are the single source of truth for BGP peering: they match
+the `FRR_*` defaults in [example.env](../example.env) (`10.20.0.0/16`,
+router-id `10.20.0.1`), the peer addresses in
+[hack/sandbox/cilium-bgp.yaml](../hack/sandbox/cilium-bgp.yaml)
+(`10.20.0.1` / `fd00:10:20::1`), and the
+[RUNBOOK.md](RUNBOOK.md#address-plan) address plan. If you change them,
+change all three together.
+
+## Cluster
+
+```sh
+kind create cluster --config config/kind.yaml
+```
+
+The node stays `NotReady` until Cilium is installed — expected with
+`disableDefaultCNI: true`.
+
+## Cilium
+
+Cilium replaces the disabled CNI and kube-proxy, and its BGP control
+plane advertises LoadBalancer IPs to FRR:
+
+```sh
+cilium install --version 1.17.4 -f hack/sandbox/cilium-values.yaml
+cilium status --wait
+kubectl apply -f hack/sandbox/cilium-bgp.yaml -f hack/sandbox/lb-pool.yaml
+```
+
+`cilium-bgp.yaml`: the node opens v4 + v6 eBGP sessions to `10.20.0.1` /
+`fd00:10:20::1` (FRR), advertising LoadBalancer IPs. `lb-pool.yaml`: the
+dual-stack pool — the only prefixes wg clients get.
+
+Dual-stack services need explicit fields:
+
+```yaml
+spec:
+  type: LoadBalancer
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies: [IPv4, IPv6]
+```
+
+## Verify
+
+```sh
+kubectl get nodes   # one control-plane node, Ready once Cilium is up
+cilium status
+```
+
+## Teardown
+
+```sh
+kind delete cluster
+```
+
+The cluster name `kind` (the default, kubectl context `kind-kind`)
+comes from [config/kind.yaml](../config/kind.yaml).
