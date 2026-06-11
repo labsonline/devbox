@@ -51,6 +51,13 @@ cfssl gencert \
 
 ---
 
+**TODO:**
+
+- [ ] Replace wg-easy with wg-portal
+- [ ] Add TLS to wg-portal
+
+---
+
 ## License
 
 Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
