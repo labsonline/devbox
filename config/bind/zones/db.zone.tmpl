@@ -21,3 +21,7 @@ $TTL    ${BIND_DEFAULT_TTL}
 ; Glue records
 ns1 IN  A       ${BIND_NS_IPV4}
 ${BIND_NS_AAAA_LINE}
+
+; VPN record (wg-easy)
+vpn IN A    127.0.0.1
+vpn IN AAAA ::1
