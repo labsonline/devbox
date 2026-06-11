@@ -1,10 +1,38 @@
 # SandBox
 
-```shell
+Sandboxed environment used to validate the deployment flow that will be
+packaged as a Kubernetes template leveraging
+[k0rdent](https://k0rdent.github.io/docs/). It supports two paths — an
+ephemeral kind cluster or a persistent k0s VM — with shared infra
+services (FRR, BIND9, wg-easy) run as profiles of the root
+[compose.yaml](compose.yaml), and the actual workloads (the future
+k0rdent ServiceTemplate) deployed from [manifest/](manifest/). Start
+with the [runbook](docs/RUNBOOK.md), which sequences everything.
+
+## Documentation
+
+| Document                              | Purpose                                                           |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| [RUNBOOK.md](docs/RUNBOOK.md)         | End-to-end sequence: environment paths, infra services, workloads |
+| [AUTOINSTALL.md](docs/AUTOINSTALL.md) | Persistent path step 1 — unattended Ubuntu VM via seed ISO        |
+| [CLUSTER.md](docs/CLUSTER.md)         | Persistent path step 2 — k0s cluster via k0sctl                   |
+| [PODMAN.md](docs/PODMAN.md)           | Ephemeral path step 1 — podman host preparation                   |
+| [KIND.md](docs/KIND.md)               | Ephemeral path step 2 — kind network, cluster, and Cilium         |
+| [FRR.md](docs/FRR.md)                 | Infra service — BGP speaker for LoadBalancer reachability         |
+| [BIND.md](docs/BIND.md)               | Infra service — authoritative DNS with RFC2136/TSIG               |
+| [WIREGUARD.md](docs/WIREGUARD.md)     | Infra service — wg-easy road-warrior access                       |
+| [MANIFESTS.md](docs/MANIFESTS.md)     | Workload deployment — the future k0rdent ServiceTemplate          |
+
+## PKI
+
+Generate the CA chain (requires `yq`, `cfssl`, and `cfssljson`; inputs
+in [cert.yaml](cert.yaml), outputs under [pki/](pki/)):
+
+```sh
 # Generate openssl config
 yq '.config' cert.yaml -o json > pki/openssl.json
 
-# Generate CA and Intermediage CA config
+# Generate CA and Intermediate CA config
 yq '.ca' cert.yaml -o json > pki/ca.json
 yq '.intermediate' cert.yaml -o json > pki/intermediate.json
 
@@ -23,12 +51,7 @@ cfssl gencert \
 
 ---
 
-[Auto Install](./autoinstall/README.md)
-
-[Kubernetes Cluster](./cluster/README.md)\
-[Kubernetes Workload](./manifest/README.md)
-
----
+## License
 
 Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
