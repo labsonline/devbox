@@ -8,14 +8,14 @@ kubectl create namespace ucp
 kubectl label namespace kube-system cloudflare=token
 kubectl label namespace cert-manager cloudflare=token
 
-# FIXME: Create CA issuer secret
-kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
-
-# FIXME: Create ExternalDNS secret
-kubectl -n kube-system create secret generic edns-provider-secret --from-literal=token=$CF_DNS_TOKEN
-
 # Apply repository
 kubectl apply -f manifest/repository.yaml
+
+# Apply manifests
+kubectl apply -f manifest/envoy.yaml
+kubectl apply -f manifest/certmanager.yaml
+
+# MARK: Vault
 
 # TODO: openbao
 
@@ -24,6 +24,18 @@ vault login -method=userpass username=admin password=$INITIAL_ADMIN_PASSWORD -na
 
 # Retrieve the role ID and secret ID for the ExternalSecrets AppRole (update manifest/secret/store.yaml with the correct role ID)
 # vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
+
+# MARK: External Secret
+
+# Add secrets
+kubectl apply -f manifest/secret
+
+# MARK: External DNS
+
+# Apply manifests
+kubectl apply -f manifest/externaldns.yaml
+
+# MARK: Issuers & Gateways
 
 # Create Kubernetes secrets for Vault CA certificate and ExternalSecrets AppRole credentials
 kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
@@ -35,13 +47,17 @@ kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT
 kubectl -n cert-manager create secret generic cert-manager-vault-credential \
   --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
 
-# Add secrets
-kubectl apply -f manifest/secret
+# FIXME: Create CA issuer secret
+kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
 
-# Apply manifests
-kubectl apply -f manifest/envoy.yaml
-kubectl apply -f manifest/certmanager.yaml
-kubectl apply -f manifest/externaldns.yaml
+# FIXME: Create ExternalDNS secret
+kubectl -n kube-system create secret generic edns-provider-secret --from-literal=token=$CF_DNS_TOKEN
+
+# Apply remaining manifests
+kubectl apply -f manifest/caissuer.yaml
+kubectl apply -f manifest/gateway.yaml
+
+# MARK: MinIO
 
 # Create MinIO license and environment configuration secrets
 kubectl -n operators create secret generic minio-license --from-file=minio.license
@@ -54,17 +70,15 @@ EOL
 # Apply MinIO manifest
 kubectl apply -f manifest/ucp/minio
 
-# Apply remaining manifests
-kubectl apply -f manifest/caissuer.yaml
-kubectl apply -f manifest/gateway.yaml
+# MARK: Optional
 
 # Add ARP entries for each load balancer IP
-NODE_IP=$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
-NODE_MAC=$(ssh admin@$NODE_IP ip link show oam | awk '/ether/{print $2}')
-for ip in $(kubectl get svc -A -o jsonpath='{.items[*].status.loadBalancer.ingress[*].ip}'); do
-  sudo arp -d "$ip" 2>/dev/null || true
-  sudo arp -s "$ip" "$NODE_MAC"
-done
+# NODE_IP=$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+# NODE_MAC=$(ssh admin@$NODE_IP ip link show oam | awk '/ether/{print $2}')
+# for ip in $(kubectl get svc -A -o jsonpath='{.items[*].status.loadBalancer.ingress[*].ip}'); do
+#   sudo arp -d "$ip" 2>/dev/null || true
+#   sudo arp -s "$ip" "$NODE_MAC"
+# done
 ```
 
 ---
