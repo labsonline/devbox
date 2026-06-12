@@ -37,7 +37,7 @@ spec:
           tsig: tsig-secret
         acme:
           email: admin@kubernetes.io
-          server: https://acme-v02.api.letsencrypt.org/directory
+          server: https://vault.mockingbird.testplay.io:8200/v1/sandbox/pki/acme/directory
           zones:
             - sandbox.testplay.io
           provider:
@@ -69,7 +69,7 @@ spec:
         clustered: true
         type: vault
         secret:
-          name: vault-ca
+          # name: vault-ca
           create: false
         vault:
           path: pki/sign/testplay.io
