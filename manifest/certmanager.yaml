@@ -36,5 +36,10 @@ spec:
           create: false
     certmanager:
       enabled: true
+      podDnsPolicy: None
+      podDnsConfig:
+        nameservers:
+          - 192.168.127.2
+          - fe80::863e:e25d:c3aa:8b2b
       config:
         enableGatewayAPI: true
