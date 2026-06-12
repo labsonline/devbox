@@ -69,7 +69,6 @@ spec:
         clustered: true
         type: vault
         secret:
-          # name: vault-ca
           create: false
         vault:
           path: pki/sign/testplay.io
