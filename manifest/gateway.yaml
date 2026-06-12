@@ -40,37 +40,37 @@ spec:
                 from: All
               kinds:
                 - kind: HTTPRoute
-          # - name: https
-          #   port: 443
-          #   protocol: HTTPS
-          #   hostname: "*.sandbox.testplay.io"
-          #   allowedRoutes:
-          #     namespaces:
-          #       from: All
-          #     kinds:
-          #       - kind: HTTPRoute
-          #   tls:
-          #     mode: Terminate
-          #     certificateRefs:
-          #       - name: https-gw-cert
-          #         issuer: ca-issuer
-      # - name: grpc-gateway
-      #   className: envoy
-      #   listeners:
-      #     - name: grpc
-      #       port: 443
-      #       protocol: HTTPS
-      #       hostname: "*.svc.sandbox.testplay.io"
-      #       allowedRoutes:
-      #         namespaces:
-      #           from: All
-      #         kinds:
-      #           - kind: GRPCRoute
-      #       tls:
-      #         mode: Terminate
-      #         certificateRefs:
-      #           - name: grpc-gw-cert
-      #             issuer: ca-issuer
+          - name: https
+            port: 443
+            protocol: HTTPS
+            hostname: "*.sandbox.testplay.io"
+            allowedRoutes:
+              namespaces:
+                from: All
+              kinds:
+                - kind: HTTPRoute
+            tls:
+              mode: Terminate
+              certificateRefs:
+                - name: https-gw-cert
+                  issuer: ca-issuer
+      - name: grpc-gateway
+        className: envoy
+        listeners:
+          - name: grpc
+            port: 443
+            protocol: HTTPS
+            hostname: "*.svc.sandbox.testplay.io"
+            allowedRoutes:
+              namespaces:
+                from: All
+              kinds:
+                - kind: GRPCRoute
+            tls:
+              mode: Terminate
+              certificateRefs:
+                - name: grpc-gw-cert
+                  issuer: ca-issuer
       - name: tls-gateway
         className: envoy
         listeners:
