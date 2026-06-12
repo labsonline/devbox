@@ -2,7 +2,6 @@
 # Copyright (c) 2025 Schubert Anselme <schubert@anselm.es>
 
 ---
-# Kind cluster configuration using the v1alpha4 API version
 apiVersion: kind.x-k8s.io/v1alpha4
 kind: Cluster
 name: kind
@@ -12,8 +11,14 @@ networking:
   disableDefaultCNI: true
   kubeProxyMode: none
   ipFamily: dual
+  podSubnet: 10.244.0.0/16,fd00:10:244::/112
+  serviceSubnet: 10.96.0.0/12,fd00:10:96::/108
 featureGates:
   UserNamespacesSupport: true
+containerdConfigPatches: []
+  # - |-
+  #   [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5000"]
+  #     endpoint = ["http://localhost:5000"]
 nodes:
   - role: control-plane
     labels:
@@ -21,25 +26,22 @@ nodes:
       # openstack-control-plane: enabled
       # openstack-gateway: enabled
       # openvswitch: enabled
-      openebs.io/nodeid: $(hostname)
+      advertise: bgp
+      openebs.io/nodeid: kind
     extraMounts: []
       # - hostPath: ./config/audit-policy.yaml
       #   containerPath: /etc/kubernetes/policies/audit-policy.yaml
       #   readOnly: true
-    extraPortMappings:
-      - containerPort: 80
-        hostPort: 80
-        protocol: TCP
-        listenAddress: 0.0.0.0  # Accept connections from any interface
-      - containerPort: 443
-        hostPort: 443
-        protocol: TCP
-        listenAddress: 0.0.0.0  # Accept connections from any interface
-    containerdConfigPatches: []
-      # - |-
-      #   [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5000"]
-      #     endpoint = ["http://localhost:5000"]
-    kubeadmConfigPatches: []
+    extraPortMappings: []
+      # - containerPort: 80
+      #   hostPort: 80
+      #   protocol: TCP
+      #   listenAddress: 0.0.0.0  # Accept connections from any interface
+      # - containerPort: 443
+      #   hostPort: 443
+      #   protocol: TCP
+      #   listenAddress: 0.0.0.0  # Accept connections from any interface
+    kubeadmConfigPatches:
       # - |
       #   kind: ClusterConfiguration
       #   apiServer:
@@ -57,3 +59,8 @@ nodes:
       #           mountPath: "/var/log/kubernetes"
       #           readOnly: false
       #           pathType: DirectoryOrCreate
+      - |
+        kind: ClusterConfiguration
+        controllerManager:
+          extraArgs:
+            node-cidr-mask-size-ipv6: "120"
