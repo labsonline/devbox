@@ -15,7 +15,7 @@ spec:
     spec:
       interval: 5m
       chart: ca
-      version: 1.0.4
+      version: 1.0.5
       sourceRef:
         kind: HelmRepository
         name: labsonline
@@ -29,29 +29,28 @@ spec:
     crds: CreateReplace
   values:
     issuers:
-      # TODO: ca-issuer (rfc2136)
-      # - name: ca-issuer-internal
-      #   clustered: true
-      #   type: vault
-      #   secret:
-      #     name: vault-ca
-      #     create: false
-      #   vault:
-      #     path: pki/sign/testplay.io
-      #     server: https://vault.mockingbird.testplay.io:8200
-      #     namespace: sandbox
-      #     caBundleSecretRef:
-      #       key: ca.crt
-      #     auth:
-      #       appRole:
-      #         path: approle
-      #         roleId: c40e4c80-152c-4c29-9c5b-dbdafa3a504d
-      #         secretRef:
-      #           name: cert-manager-vault-credential
-      #           key: secret-id
-      - name: ca-issuer-public
-        type: acme
+      - name: ca-issuer
         clustered: true
+        type: acme
+        secret:
+          create: false
+          tsig: tsig-secret
+        acme:
+          email: admin@kubernetes.io
+          server: https://acme-v02.api.letsencrypt.org/directory
+          zones:
+            - sandbox.testplay.io
+          provider:
+            type: rfc2136
+            nameserver: 192.168.127.2:53
+            tsigAlgorithm: HMACSHA256
+            tsigKeyName: certmanager
+            tsigSecretSecretRef:
+              name: tsig-secret
+              key: secret
+      - name: ca-issuer-public
+        clustered: true
+        type: acme
         secret:
           create: false
           name: cloudflare-token
@@ -59,9 +58,29 @@ spec:
           email: admin@testplay.io
           server: https://acme-v02.api.letsencrypt.org/directory
           zones:
+            - sandbox.testplay.io
             - testplay.io
           provider:
             type: cloudflare
             apiTokenSecretRef:
               name: cloudflare-token
               key: token
+      - name: ca-issuer-internal
+        clustered: true
+        type: vault
+        secret:
+          name: vault-ca
+          create: false
+        vault:
+          path: pki/sign/testplay.io
+          server: https://vault.mockingbird.testplay.io:8200
+          namespace: sandbox
+          caBundleSecretRef:
+            key: ca.crt
+          auth:
+            appRole:
+              path: approle
+              roleId: c40e4c80-152c-4c29-9c5b-dbdafa3a504d
+              secretRef:
+                name: cert-manager-vault-credential
+                key: secret-id

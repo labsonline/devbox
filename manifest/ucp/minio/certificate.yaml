@@ -15,7 +15,7 @@ spec:
     spec:
       interval: 5m
       chart: ca
-      version: 1.0.4
+      version: 1.0.5
       sourceRef:
         kind: HelmRepository
         name: labsonline
