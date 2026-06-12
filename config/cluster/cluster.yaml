@@ -23,6 +23,16 @@ spec:
         - name: containerd
           src: ./systemd.toml
           dst: /etc/k0s/containerd.d/systemd.toml
+        - name: bgp-cred
+          data: |
+            apiVersion: v1
+            kind: Secret
+            metadata:
+              name: bgp-cred
+              namespace: kube-system
+            data:
+              password: ""
+          dstDir: /var/lib/k0s/manifests/secrets
       hooks:
         apply:
           before:
