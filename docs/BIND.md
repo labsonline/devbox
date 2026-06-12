@@ -14,8 +14,8 @@ environment.
 ## Features
 
 - RFC2136 dynamic updates with per-consumer TSIG (hmac-sha256)
-- `update-policy` least-privilege: cert-manager scoped to
-  `_acme-challenge.ZONE` TXT only; external-dns gets full zone write
+- `update-policy` least-privilege: cert-manager scoped to TXT records
+  only (ACME DNS-01); external-dns gets full zone write
 - TSIG secrets generated with `openssl rand -base64 32` (see Installation)
 - Dual-stack: listens on all IPv4/IPv6 interfaces; optional AAAA glue
 - Config rendered on the host (envsubst) — stock image entrypoint,

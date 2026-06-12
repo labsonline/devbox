@@ -85,7 +85,7 @@ kubectl -n cert-manager create secret generic cert-manager-vault-credential \
   --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
 
 # Vault CA certificate and External Secrets AppRole credentials
-kubectl -n kube-system create secret generic external-secrets-vault-credential \
+kubectl -n sre create secret generic external-secrets-vault-credential \
   --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
 ```
 
