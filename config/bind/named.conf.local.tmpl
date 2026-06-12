@@ -9,11 +9,13 @@ zone "${BIND_ZONE}" {
 
   // Least-privilege update policy per consumer:
   //   external-dns  - full zone (A, AAAA, TXT ownership records)
-  //   cert-manager  - TXT only under _acme-challenge (DNS-01)
+  //   cert-manager  - TXT records only (ACME DNS-01 writes
+  //                   _acme-challenge.<host>.${BIND_ZONE}, so the name
+  //                   cannot be scoped tighter than the zone)
   update-policy {
     grant ${BIND_TSIG_EXTERNAL_DNS_NAME} zonesub ANY;
-    grant ${BIND_TSIG_CERT_MANAGER_NAME} subdomain _acme-challenge.${BIND_ZONE}. TXT;
+    grant ${BIND_TSIG_CERT_MANAGER_NAME} zonesub TXT;
   };
 
-  allow-transfer { key "externaldns"; };  # AXFR for external-dns reads
+  allow-transfer { key "externaldns"; };  // AXFR for external-dns reads
 };
