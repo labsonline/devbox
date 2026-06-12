@@ -15,5 +15,5 @@ zone "${BIND_ZONE}" {
     grant ${BIND_TSIG_CERT_MANAGER_NAME} subdomain _acme-challenge.${BIND_ZONE}. TXT;
   };
 
-  // allow-transfer { key "externaldns"; };  # AXFR for external-dns reads
+  allow-transfer { key "externaldns"; };  # AXFR for external-dns reads
 };
