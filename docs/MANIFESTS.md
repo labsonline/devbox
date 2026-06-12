@@ -47,19 +47,9 @@ cert-manager stacks:
 kubectl apply -f manifest/repository.yaml
 kubectl apply -f manifest/envoy.yaml
 kubectl apply -f manifest/certmanager.yaml
-
-# TODO: Replace with trust-manager
-kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-kubectl -n kube-system create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
 ```
 
 ## OpenBao
-
-> [!NOTE]
-> The secrets backend is OpenBao, but it is referred to as Vault
-> everywhere: the `vault` CLI (OpenBao is API-compatible), the `VAULT_*`
-> environment variables, and the `vault-ca` secret names below.
 
 Authenticate against OpenBao so the AppRole credentials for
 External Secrets and cert-manager can be minted in the following steps:
