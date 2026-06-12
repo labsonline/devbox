@@ -127,8 +127,8 @@ spec:
                     pool:
                       enabled: true
                       blocks:
-                        - cidr: 172.16.20.0/24
-                        - cidr: fd00:172:16:20::0/64
+                        - cidr: 172.30.255.0/24
+                        - cidr: fd00:ff::0/64
               - name: openebs
                 chartname: oci://ghcr.io/labsonline/charts/csi
                 namespace: kube-system
