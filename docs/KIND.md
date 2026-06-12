@@ -102,6 +102,17 @@ spec:
   ipFamilies: [IPv4, IPv6]
 ```
 
+## Flux
+
+On the k0s cluster, Cilium, OpenEBS, and Flux are installed as part of
+cluster creation ([config/cluster/cluster.yaml](../config/cluster/cluster.yaml));
+kind has no such hook, so install Flux manually after Cilium is up:
+
+```sh
+helm upgrade --install --create-namespace --namespace sre flux \
+  oci://ghcr.io/labsonline/charts/flux
+```
+
 ## Verify
 
 ```sh

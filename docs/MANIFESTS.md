@@ -63,15 +63,30 @@ External Secrets and cert-manager can be minted in the following steps:
 vault login -method=userpass username=admin password=$INITIAL_ADMIN_PASSWORD -namespace=sandbox
 ```
 
-The External Secrets store references the AppRole's role ID. If it has
-changed, read it back and update `manifest/secret/store.yaml`
+The External Secrets and Cert Manager stores reference the AppRole's role ID. If they have
+changed, read them back and update `manifest/secret/store.yaml` and `manifest/caissuer.yaml`
 accordingly:
 
 ```sh
 vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
+vault read -namespace=sandbox -field=role_id auth/approle/role/certmanager/role-id
 ```
 
 ## External Secrets
+
+External Secrets each need the Vault CA certificate and a freshly minted AppRole secret ID:
+
+```sh
+# Vault CA certificate and External Secrets AppRole credentials
+kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+kubectl -n sre create secret generic external-secrets-vault-credential \
+  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
+
+# Vault CA certificate and Cert Manager AppRole credentials
+# kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+# kubectl -n cert-manager create secret generic cert-manager-vault-credential \
+#   --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
+```
 
 Apply the External Secrets operator, stores, and generators:
 
@@ -86,35 +101,6 @@ kubectl apply -f manifest/externaldns.yaml
 ```
 
 ## Issuers and gateways
-
-cert-manager and External Secrets each need the Vault CA certificate and
-a freshly minted AppRole secret ID:
-
-```sh
-# Vault CA certificate and ExternalSecrets AppRole credentials
-kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-kubectl -n sre create secret generic external-secrets-vault-credential \
-  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
-
-# Vault CA certificate and cert-manager AppRole credentials
-kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-kubectl -n cert-manager create secret generic cert-manager-vault-credential \
-  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
-```
-
-> [!WARNING]
-> The two secrets below are marked `FIXME` in the source: they hand the
-> raw Cloudflare DNS token to the CA issuer and ExternalDNS instead of
-> sourcing it through External Secrets. Treat them as interim
-> workarounds.
-
-```sh
-# FIXME: Create CA issuer secret
-kubectl -n cert-manager create secret generic ca-issuer-secret --from-literal=token=$CF_DNS_TOKEN
-
-# FIXME: Create ExternalDNS secret
-kubectl -n kube-system create secret generic edns-provider-secret --from-literal=token=$CF_DNS_TOKEN
-```
 
 With the secrets in place, apply the issuers and gateways:
 
