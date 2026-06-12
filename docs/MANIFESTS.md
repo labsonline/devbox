@@ -47,6 +47,11 @@ cert-manager stacks:
 kubectl apply -f manifest/repository.yaml
 kubectl apply -f manifest/envoy.yaml
 kubectl apply -f manifest/certmanager.yaml
+
+# TODO: Replace with trust-manager
+kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+kubectl -n kube-system create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
+kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
 ```
 
 ## OpenBao
@@ -63,41 +68,33 @@ External Secrets and cert-manager can be minted in the following steps:
 vault login -method=userpass username=admin password=$INITIAL_ADMIN_PASSWORD -namespace=sandbox
 ```
 
-The External Secrets and Cert Manager stores reference the AppRole's role ID. If they have
+Cert Manager and External Secrets reference the AppRole's role ID. If they have
 changed, read them back and update `manifest/secret/store.yaml` and `manifest/caissuer.yaml`
 accordingly:
 
 ```sh
-vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
 vault read -namespace=sandbox -field=role_id auth/approle/role/certmanager/role-id
+vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
+```
+
+Cert Manager and External Secrets each need the Vault CA certificate and a freshly minted AppRole secret ID:
+
+```sh
+# Vault CA certificate and Cert Manager AppRole credentials
+kubectl -n cert-manager create secret generic cert-manager-vault-credential \
+  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
+
+# Vault CA certificate and External Secrets AppRole credentials
+kubectl -n kube-system create secret generic external-secrets-vault-credential \
+  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
 ```
 
 ## External Secrets
-
-External Secrets each need the Vault CA certificate and a freshly minted AppRole secret ID:
-
-```sh
-# Vault CA certificate and External Secrets AppRole credentials
-kubectl -n sre create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-kubectl -n sre create secret generic external-secrets-vault-credential \
-  --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id)
-
-# Vault CA certificate and Cert Manager AppRole credentials
-# kubectl -n cert-manager create secret generic vault-ca --from-file ca.crt=$VAULT_CACERT
-# kubectl -n cert-manager create secret generic cert-manager-vault-credential \
-#   --from-literal secret-id=$(vault write -f -namespace=sandbox -field=secret_id auth/approle/role/certmanager/secret-id)
-```
 
 Apply the External Secrets operator, stores, and generators:
 
 ```sh
 kubectl apply -f manifest/secret
-```
-
-## External DNS
-
-```sh
-kubectl apply -f manifest/externaldns.yaml
 ```
 
 ## Issuers and gateways
@@ -107,6 +104,12 @@ With the secrets in place, apply the issuers and gateways:
 ```sh
 kubectl apply -f manifest/caissuer.yaml
 kubectl apply -f manifest/gateway.yaml
+```
+
+## External DNS
+
+```sh
+kubectl apply -f manifest/externaldns.yaml
 ```
 
 ## MinIO
