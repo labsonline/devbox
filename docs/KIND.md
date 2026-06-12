@@ -40,13 +40,51 @@ kind create cluster --config config/kind.yaml
 The node stays `NotReady` until Cilium is installed — expected with
 `disableDefaultCNI: true`.
 
+### Lifting values from cluster.yaml
+
+[config/kind.yaml](../config/kind.yaml) is not tuned by hand — its
+values are lifted from the persistent k0s cluster's
+[config/cluster/cluster.yaml](../config/cluster/cluster.yaml)
+(`spec.k0s.config.spec`) so the ephemeral cluster mirrors what runs in
+the VM. When `cluster.yaml` changes, lift the new values across:
+
+| cluster.yaml                                 | kind / Cilium counterpart            |
+| -------------------------------------------- | ------------------------------------ |
+| `network.podCIDR` + `dualStack.IPv6podCIDR`  | `networking.podSubnet`               |
+| `network.serviceCIDR` + `IPv6serviceCIDR`    | `networking.serviceSubnet`           |
+| `network.dualStack.enabled`                  | `networking.ipFamily: dual`          |
+| `network.kubeProxy.disabled`                 | `networking.kubeProxyMode: none`     |
+| `featureGates`                               | `featureGates`                       |
+| cilium values (`kubeProxyReplacement`, …)    | `hack/sandbox/cilium-values.yaml`    |
+| cilium `k8sServiceHost` (node address)       | node IPv4 at install time, see below |
+
+One adaptation: the lifted `/112` IPv6 pod CIDR is smaller than
+kubeadm's default `/64` per-node mask, so `kind.yaml` carries a
+`kubeadmConfigPatches` entry setting `node-cidr-mask-size-ipv6: "120"`.
+
+### Node addresses
+
+The node's IPv4 and IPv6 come from its `.status.addresses` — used,
+among other things, as Cilium's `k8sServiceHost`:
+
+```sh
+NODE_IPV4=$(kubectl get nodes -o custom-columns='NAME:.metadata.name,ADDRESSES:.status.addresses[*].address' --no-headers | awk '{ print $2 }' | cut -d ',' -f 1)
+NODE_IPV6=$(kubectl get nodes -o custom-columns='NAME:.metadata.name,ADDRESSES:.status.addresses[*].address' --no-headers | awk '{ print $2 }' | cut -d ',' -f 2)
+```
+
+On the [network above](#networks) these resolve to `10.20.0.2` and
+`fd00:10:20::2`.
+
 ## Cilium
 
 Cilium replaces the disabled CNI and kube-proxy, and its BGP control
-plane advertises LoadBalancer IPs to FRR:
+plane advertises LoadBalancer IPs to FRR. `k8sServiceHost` is set to
+the node IPv4 [retrieved above](#node-addresses) — the same
+node-address pattern `cluster.yaml` uses for the k0s cluster:
 
 ```sh
-cilium install --version 1.17.4 -f hack/sandbox/cilium-values.yaml
+cilium install --version 1.17.4 -f hack/sandbox/cilium-values.yaml \
+  --set k8sServiceHost="$NODE_IPV4"
 cilium status --wait
 kubectl apply -f hack/sandbox/cilium-bgp.yaml -f hack/sandbox/lb-pool.yaml
 ```

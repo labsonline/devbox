@@ -52,16 +52,16 @@ flowchart LR
 
 ## Address plan
 
-| What                  | IPv4              | IPv6               |
-| --------------------- | ----------------- | ------------------ |
-| kind network          | `10.20.0.0/16`    | `fd00:10:20::/64`  |
-| kind bridge gateway   | `10.20.0.1`       | `fd00:10:20::1`    |
-| LB pool (Cilium)      | `172.30.255.0/24` | `fd00:ff::/112`    |
-| wgnet bridge          | `10.90.0.0/24`    | `fd00:90::/64`     |
-| wgnet gateway (= DNS) | `10.90.0.1`       | `fd00:90::1`       |
-| wg client tunnels     | `10.8.0.0/24`     | `fd42:42:42::/64`  |
-| Pod subnet            | `10.244.0.0/16`   | `fd00:10:244::/56` |
-| Service subnet        | `10.96.0.0/16`    | `fd00:10:96::/112` |
+| What                  | IPv4              | IPv6                |
+| --------------------- | ----------------- | ------------------- |
+| kind network          | `10.20.0.0/16`    | `fd00:10:20::/64`   |
+| kind bridge gateway   | `10.20.0.1`       | `fd00:10:20::1`     |
+| LB pool (Cilium)      | `172.30.255.0/24` | `fd00:ff::0/112`     |
+| wgnet bridge          | `10.90.0.0/24`    | `fd00:90::0/64`      |
+| wgnet gateway (= DNS) | `10.90.0.1`       | `fd00:90::1`        |
+| wg client tunnels     | `10.8.0.0/24`     | `fd42:42:42::0/64`   |
+| Pod subnet            | `10.244.0.0/16`   | `fd00:10:244::0/112` |
+| Service subnet        | `10.96.0.0/12`    | `fd00:10:96::0/108`  |
 
 ASNs: FRR/host `64513`, Cilium `64512`. Zone: `__ZONE__` (substitute
 everywhere; must be publicly delegated for Let's Encrypt — see
