@@ -203,6 +203,39 @@ curl https://echo.__ZONE__/  # LE cert, dual-stack, end to end
 Verify scope: routes on the client show only the LB pool blocks and the
 pushed DNS address(es) via the tunnel — nothing else.
 
+### Trust the internal CA (optional)
+
+Once connected via WireGuard, import the sandbox Root CA so that
+`curl`, browsers, and other TLS clients trust certs issued by the
+internal PKI.
+
+Fetch the root certificate using the `root` issuer alias:
+
+```sh
+vault read -namespace=sandbox -field=certificate pki/issuer/root > hack/ca.crt
+```
+
+**macOS** — adds to the System keychain and marks as trusted root:
+
+```sh
+sudo security add-trusted-cert -d -r trustRoot \
+  -k /Library/Keychains/System.keychain hack/ca.crt
+```
+
+**Linux (Debian/Ubuntu)**:
+
+```sh
+sudo cp hack/ca.crt /usr/local/share/ca-certificates/sandbox-root-ca.crt
+sudo update-ca-certificates
+```
+
+**Linux (RHEL/Fedora)**:
+
+```sh
+sudo cp hack/ca.crt /etc/pki/ca-trust/source/anchors/sandbox-root-ca.crt
+sudo update-ca-trust
+```
+
 ## Workloads
 
 Deploy the actual workloads — namespaces, OpenBao/External Secrets
