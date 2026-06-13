@@ -112,11 +112,14 @@ spec:
                         addressFamilies:
                           - afi: ipv4
                             safi: unicast
+                            advertisements:
+                              matchLabels:
+                                advertise: bgp
                           - afi: ipv6
                             safi: unicast
-                            # advertisements:
-                            #   matchLabels:
-                            #     advertise: bgp
+                            advertisements:
+                              matchLabels:
+                                advertise: bgp
                       instances:
                         - name: frr
                           localASN: 64512
