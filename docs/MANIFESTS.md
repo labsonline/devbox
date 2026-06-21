@@ -140,7 +140,6 @@ done
 ## Roadmap
 
 - [ ] coder
-- [x] externalsecret
 - [ ] gatekeeper
 - [ ] gitea
 - [ ] knative
@@ -149,12 +148,14 @@ done
 - [ ] msr
 - [ ] openbao
 - [ ] sonarqube
+- [x] externalsecret
 
 ### Optional
 
-- [x] headscale
+- [ ] clabernetes
 - [ ] kubevirt
 - [ ] maas
 - [ ] netbox
 - [ ] openstack
 - [ ] rustdesk
+- [x] headscale
