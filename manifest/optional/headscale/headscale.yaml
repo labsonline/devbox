@@ -2,32 +2,6 @@
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: headscale-operator
-  namespace: operators
-spec:
-  interval: 10m0s
-  releaseName: headscale-operator
-  timeout: 15m0s
-  chart:
-    spec:
-      interval: 5m
-      chart: headscale
-      version: 1.0.4
-      sourceRef:
-        kind: HelmRepository
-        name: labsonline
-        namespace: sre
-  install:
-    crds: CreateReplace
-    remediation:
-      remediateLastFailure: true
-      retries: 3
-  upgrade:
-    crds: CreateReplace
----
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
   name: headscale
   namespace: sre
 spec:
@@ -127,5 +101,5 @@ spec:
                     scheme: https
                     statusCode: 301
           gateways:
-            - name: http-gateway-headscale
+            - name: http-gateway
       gateways: []
