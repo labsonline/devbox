@@ -1,0 +1,48 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ca-issuer-cf
+  namespace: cert-manager
+spec:
+  interval: 10m0s
+  releaseName: ca-issuer-cf
+  timeout: 15m0s
+  dependsOn:
+    - name: cert-manager
+      namespace: cert-manager
+  chart:
+    spec:
+      interval: 5m
+      chart: ca
+      version: 1.0.5
+      sourceRef:
+        kind: HelmRepository
+        name: labsonline
+        namespace: sre
+  install:
+    crds: CreateReplace
+    remediation:
+      remediateLastFailure: true
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+  values:
+    issuers:
+      - name: ca-issuer-cf
+        clustered: true
+        type: acme
+        secret:
+          create: false
+          name: cloudflare-token
+        acme:
+          email: admin@testplay.io
+          server: https://acme-v02.api.letsencrypt.org/directory
+          zones:
+            - sandbox.testplay.io
+            - testplay.io
+          provider:
+            type: cloudflare
+            apiTokenSecretRef:
+              name: cloudflare-token
+              key: token

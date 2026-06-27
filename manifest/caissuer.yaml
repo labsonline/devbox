@@ -48,38 +48,3 @@ spec:
             tsigSecretSecretRef:
               name: tsig-secret
               key: secret
-      - name: ca-issuer-public
-        clustered: true
-        type: acme
-        secret:
-          create: false
-          name: cloudflare-token
-        acme:
-          email: admin@testplay.io
-          server: https://acme-v02.api.letsencrypt.org/directory
-          zones:
-            - sandbox.testplay.io
-            - testplay.io
-          provider:
-            type: cloudflare
-            apiTokenSecretRef:
-              name: cloudflare-token
-              key: token
-      - name: ca-issuer-internal
-        clustered: true
-        type: vault
-        secret:
-          create: false
-        vault:
-          path: pki/sign/testplay.io
-          server: https://vault.mockingbird.testplay.io:8200
-          namespace: sandbox
-          caBundleSecretRef:
-            key: ca.crt
-          auth:
-            appRole:
-              path: approle
-              roleId: c40e4c80-152c-4c29-9c5b-dbdafa3a504d
-              secretRef:
-                name: cert-manager-vault-credential
-                key: secret-id
