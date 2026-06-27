@@ -27,40 +27,7 @@ spec:
   upgrade:
     crds: CreateReplace
   values:
-    gateways:
-      - name: http-gateway-aistor
-        className: envoy
-        listeners:
-          - name: https
-            port: 443
-            protocol: HTTPS
-            hostname: aistor.sandbox.testplay.io
-            allowedRoutes:
-              namespaces:
-                from: Same
-              kinds:
-                - kind: HTTPRoute
-            tls:
-              mode: Terminate
-              certificateRefs:
-                - name: https-gw-aistor-cert
-                  issuer: ca-issuer-aistore-cf
-                  type: Issuer
-          - name: https-wildcard
-            port: 443
-            protocol: HTTPS
-            hostname: "*.aistor.sandbox.testplay.io"
-            allowedRoutes:
-              namespaces:
-                from: Same
-              kinds:
-                - kind: HTTPRoute
-            tls:
-              mode: Terminate
-              certificateRefs:
-                - name: https-gw-aistor-cert
-                  issuer: ca-issuer-aistore-cf
-                  type: Issuer
+    gateways: []
     policies:
       - name: tls-upstream-minio-console
         validation:
@@ -91,7 +58,7 @@ spec:
       - name: minio-console
         kind: HTTPRoute
         hostnames:
-          - console.aistor.sandbox.testplay.io
+          - aistor.sandbox.testplay.io
         rules:
           - backendRefs:
               - name: minio-console
@@ -102,12 +69,12 @@ spec:
                   scheme: https
                   statusCode: 301
         gateways:
-          - name: http-gateway-aistor
+          - name: http-gateway
       - name: minio
         kind: HTTPRoute
         hostnames:
-          - aistor.sandbox.testplay.io
-          - "*.aistor.sandbox.testplay.io"
+          - oss.sandbox.testplay.io
+          - "*.oss.sandbox.testplay.io"
         rules:
           - backendRefs:
               - name: minio
@@ -118,4 +85,4 @@ spec:
                   scheme: https
                   statusCode: 301
         gateways:
-          - name: http-gateway-aistor
+          - name: http-gateway

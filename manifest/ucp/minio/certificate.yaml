@@ -28,27 +28,7 @@ spec:
   upgrade:
     crds: CreateReplace
   values:
-    issuers:
-      - name: ca-issuer-aistor
-        selfSigned: true
-        secret:
-          create: false
-      - name: ca-issuer-aistore-cf
-        type: acme
-        secret:
-          create: false
-          name: ca-issuer-secret
-          namespace: cert-manager
-        acme:
-          email: admin@testplay.io
-          server: https://acme-v02.api.letsencrypt.org/directory
-          zones:
-            - testplay.io
-          provider:
-            type: cloudflare
-            apiTokenSecretRef:
-              name: ca-issuer-secret
-              key: token
+    issuers: []
     certificates:
       - name: minio-console
         duration: 2160h
@@ -66,7 +46,7 @@ spec:
             - server auth
             - client auth
         issuerRef:
-          name: ca-issuer-aistor
+          name: ca-issuer-self-signed
           kind: Issuer
       - name: minio
         duration: 2160h
@@ -92,5 +72,5 @@ spec:
             - server auth
             - client auth
         issuerRef:
-          name: ca-issuer-aistor
+          name: ca-issuer-self-signed
           kind: Issuer
