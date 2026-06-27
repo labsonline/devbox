@@ -107,6 +107,3 @@ spec:
                 from: All
               kinds:
                 - kind: UDPRoute
-      # TODO: http-gateway-public
-      # TODO: tls-gateway-public
-      # TODO: tcp-gateway-public
