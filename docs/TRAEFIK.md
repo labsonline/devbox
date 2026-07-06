@@ -30,12 +30,15 @@ A wildcard certificate for `*.sandbox.testplay.io` lives in
 DNS-01:
 
 ```sh
+mkdir -p config/traefik/certs
 acme.sh --issue \
   --dns dns_cf \
   -d sandbox.testplay.io \
   -d "*.sandbox.testplay.io" \
   --fullchain-file config/traefik/certs/tls.crt \
   --key-file config/traefik/certs/tls.key
+
+chmod 644 config/traefik/certs/*
 ```
 
 Renewals overwrite the same files and the file provider's watch reloads
