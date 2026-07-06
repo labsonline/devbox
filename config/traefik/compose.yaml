@@ -1,0 +1,90 @@
+---
+services:
+  traefik:
+    image: traefik:v3.6
+    container_name: traefik
+    restart: unless-stopped
+    cap_add:
+      - NET_BIND_SERVICE
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      # docker.sock needs to be readable by the traefik process, which runs as a non-root user.
+      - label=disable
+    networks:
+      netbird:
+        # netbird trusts this address (reverseProxy.trustedHTTPProxies).
+        ipv4_address: 172.30.0.10
+      openbao:
+        ipv4_address: 172.20.0.10
+    ports:
+      - 443:443
+      - 80:80
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Wildcard cert for *.sandbox.testplay.io, shared by all routers; the
+      # file provider's watch picks up renewals in place. The openbao backend
+      # keeps its own cfssl-issued cert in config/openbao/certs.
+      - ./certs:/certs:ro
+      - ./tls.yml:/etc/traefik/dynamic/tls.yml:ro
+    command:
+      # Logging
+      - --log.level=INFO
+      - --accesslog=true
+      # Docker provider; each backend names its network via traefik.docker.network
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      # File provider (acme.sh-managed certificates; watch picks up renewals)
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      # Entrypoints
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      # Disable timeouts for long-lived gRPC streams
+      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=0
+      - --entrypoints.websecure.transport.respondingTimeouts.writeTimeout=0
+      - --entrypoints.websecure.transport.respondingTimeouts.idleTimeout=0
+      # HTTP to HTTPS redirect
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      # gRPC transport settings
+      - --serverstransport.forwardingtimeouts.responseheadertimeout=0s
+      - --serverstransport.forwardingtimeouts.idleconntimeout=0s
+      # Backends are dialed by container IP, so their cert hostnames never match
+      - --serverstransport.insecureskipverify=true
+      # Ping endpoint for the healthcheck (internal :8080, not exposed)
+      - --ping=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+    healthcheck:
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      test:
+        - CMD
+        - traefik
+        - healthcheck
+        - --ping
+
+# This stack owns both app networks; deploy it before netbird and openbao,
+# which reference them as external.
+networks:
+  netbird:
+    name: netbird
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+  openbao:
+    name: openbao
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
