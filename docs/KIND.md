@@ -23,11 +23,11 @@ docker network create kind --ipv6 \
   --subnet fd00:10:20::/64 --gateway fd00:10:20::1
 ```
 
-These subnets are the single source of truth for BGP peering: they match
-the `FRR_*` defaults in [example.env](../example.env) (`10.20.0.0/16`,
-router-id `10.20.0.1`), the peer addresses in
-[hack/sandbox/cilium-bgp.yaml](../hack/sandbox/cilium-bgp.yaml)
-(`10.20.0.1` / `fd00:10:20::1`), and the
+These subnets are the single source of truth for BGP peering: they
+match the `FRR_*` defaults in
+[config/frr/frr.example.env](../config/frr/frr.example.env)
+(`10.20.0.0/16`, router-id `10.20.0.1`), the peer addresses in the
+Cilium values [below](#cilium) (`10.20.0.1` / `fd00:10:20::1`), and the
 [RUNBOOK.md](RUNBOOK.md#address-plan) address plan. If you change them,
 change all three together.
 
@@ -44,23 +44,19 @@ The node stays `NotReady` until Cilium is installed — expected with
 
 [config/kind.yaml](../config/kind.yaml) is not tuned by hand — its
 values are lifted from the persistent k0s cluster's
-[config/cluster/cluster.yaml](../config/cluster/cluster.yaml)
+[config/cluster/cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl)
 (`spec.k0s.config.spec`) so the ephemeral cluster mirrors what runs in
-the VM. When `cluster.yaml` changes, lift the new values across:
+the VM. When the cluster template changes, lift the new values across:
 
-| cluster.yaml                                 | kind / Cilium counterpart            |
-| -------------------------------------------- | ------------------------------------ |
-| `network.podCIDR` + `dualStack.IPv6podCIDR`  | `networking.podSubnet`               |
-| `network.serviceCIDR` + `IPv6serviceCIDR`    | `networking.serviceSubnet`           |
-| `network.dualStack.enabled`                  | `networking.ipFamily: dual`          |
-| `network.kubeProxy.disabled`                 | `networking.kubeProxyMode: none`     |
-| `featureGates`                               | `featureGates`                       |
-| cilium values (`kubeProxyReplacement`, …)    | `hack/sandbox/cilium-values.yaml`    |
-| cilium `k8sServiceHost` (node address)       | node IPv4 at install time, see below |
-
-One adaptation: the lifted `/112` IPv6 pod CIDR is smaller than
-kubeadm's default `/64` per-node mask, so `kind.yaml` carries a
-`kubeadmConfigPatches` entry setting `node-cidr-mask-size-ipv6: "120"`.
+| cluster.yaml                                | kind / Cilium counterpart            |
+| ------------------------------------------- | ------------------------------------ |
+| `network.podCIDR` + `dualStack.IPv6podCIDR` | `networking.podSubnet`               |
+| `network.serviceCIDR` + `IPv6serviceCIDR`   | `networking.serviceSubnet`           |
+| `network.dualStack.enabled`                 | `networking.ipFamily: dual`          |
+| `network.kubeProxy.disabled: true`          | `networking.kubeProxyMode: none`     |
+| `featureGates`                              | `featureGates`                       |
+| cilium chart `values` block                 | the helm values [below](#cilium)     |
+| cilium `k8sServiceHost` (node address)      | node IPv4 at install time, see below |
 
 ### Node addresses
 
@@ -78,22 +74,70 @@ On the [network above](#networks) these resolve to `10.20.0.2` and
 ## Cilium
 
 Cilium replaces the disabled CNI and kube-proxy, and its BGP control
-plane advertises LoadBalancer IPs to FRR. `k8sServiceHost` is set to
-the node IPv4 [retrieved above](#node-addresses) — the same
-node-address pattern `cluster.yaml` uses for the k0s cluster:
+plane advertises LoadBalancer IPs to FRR. It installs from the same OCI
+chart the k0s cluster uses
+(`oci://ghcr.io/labsonline/charts/cni`, which also creates the BGP peer
+and LB pool resources), with values lifted from the cluster template —
+only the peer addresses and nodePort range differ on the kind network:
 
 ```sh
-cilium install --version 1.17.4 -f hack/sandbox/cilium-values.yaml \
-  --set k8sServiceHost="$NODE_IPV4"
-cilium status --wait
-kubectl apply -f hack/sandbox/cilium-bgp.yaml -f hack/sandbox/lb-pool.yaml
+kubectl label node kind-control-plane advertise=bgp
+helm upgrade --install cilium oci://ghcr.io/labsonline/charts/cni \
+  --namespace kube-system --version 1.0.7 -f - <<EOF
+cilium:
+  enabled: true
+  kubeProxyReplacement: true
+  k8sServiceHost: ${NODE_IPV4}
+  k8sServicePort: 6443
+  ipv6:
+    enabled: true
+  operator:
+    replicas: 1
+  nodePort:
+    addresses:
+      - 10.20.0.0/16
+      - fd00:10:20::/64
+  bgp:
+    enabled: true
+    peer:
+      addressFamilies:
+        - afi: ipv4
+          safi: unicast
+          advertisements:
+            matchLabels:
+              advertise: bgp
+        - afi: ipv6
+          safi: unicast
+          advertisements:
+            matchLabels:
+              advertise: bgp
+    instances:
+      - name: frr
+        localASN: 64512
+        overrides:
+          enabled: true
+        peers:
+          - name: frrv4
+            peerASN: 64513
+            peerAddress: 10.20.0.1
+            peerConfigRef:
+              name: bgp-peer-config
+          - name: frrv6
+            peerASN: 64513
+            peerAddress: fd00:10:20::1
+            peerConfigRef:
+              name: bgp-peer-config
+  pool:
+    enabled: true
+    blocks:
+      - cidr: 172.30.255.0/24
+      - cidr: fd00:ff::0/64
+EOF
 ```
 
-`cilium-bgp.yaml`: the node opens v4 + v6 eBGP sessions to `10.20.0.1` /
-`fd00:10:20::1` (FRR), advertising LoadBalancer IPs. `lb-pool.yaml`: the
-dual-stack pool — the only prefixes wg clients get.
-
-Dual-stack services need explicit fields:
+The node label matches the `advertise: bgp` selector — the same label
+the k0s installer applies via `--labels=advertise=bgp`. Dual-stack
+services need explicit fields:
 
 ```yaml
 spec:
@@ -105,7 +149,8 @@ spec:
 ## Flux
 
 On the k0s cluster, Cilium, OpenEBS, and Flux are installed as part of
-cluster creation ([config/cluster/cluster.yaml](../config/cluster/cluster.yaml));
+cluster creation
+([config/cluster/cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl));
 kind has no such hook, so install Flux manually after Cilium is up:
 
 ```sh
