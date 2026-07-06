@@ -1,0 +1,56 @@
+---
+config:
+  signing:
+    default:
+      expiry: 8760h
+    profiles:
+      intermediate:
+        expiry: 8700h
+        usages:
+          - cert sign
+          - crl sign
+        ca_constraint:
+          is_ca: true
+      server:
+        expiry: 8760h
+        usages:
+          - digital signature
+          - key encipherment
+          - server auth
+          - signing
+ca:
+  CN: Sandbox Root CA
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: Sandbox
+      OU: Certificate Authority
+intermediate:
+  CN: Sandbox Intermediate CA
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: Sandbox
+      OU: Certificate Authority
+openbao:
+  CN: vault.sandbox.testplay.io
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: Sandbox
+      OU: Certificate Authority
+  hosts:
+    - bao.sandbox.testplay.io
+    - vault.sandbox.testplay.io
