@@ -42,7 +42,7 @@ make -j$(nproc)
 make install
 EOF
 
-# Build OpenBao external secrets engine plugins (aws/gcp/azure)
+# FIXME: Build OpenBao external secrets engine plugins (aws/gcp/azure)
 # Build on $BUILDPLATFORM and cross-compile for $TARGETPLATFORM (no QEMU needed).
 # FROM --platform=$BUILDPLATFORM golang:1.25 AS plugin-builder
 
@@ -162,7 +162,7 @@ chmod 755 /usr/local/lib/softhsm/libsofthsm2.so
 chmod 755 /var/lib/softhsm
 EOF
 
-# Copy external plugins
+# FIXME: Copy external plugins
 # COPY --from=plugin-builder /out/openbao-plugin-secrets-aws /usr/local/lib/openbao/plugins/
 # COPY --from=plugin-builder /out/openbao-plugin-secrets-azure /usr/local/lib/openbao/plugins/
 # COPY --from=plugin-builder /out/openbao-plugin-secrets-gcp /usr/local/lib/openbao/plugins/
