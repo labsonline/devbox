@@ -1,17 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 schubert@anselm.es
 #
-# GENERATED FILE NOTICE: openbao.hcl is rendered from this template by
-# host-side envsubst - edit the template and openbao.env, never the
-# rendered openbao.hcl. Substitution is scoped to ${DOMAIN_NAME} so the
-# HCL initialize blocks are passed through untouched.
-#
-#   set -a; source config/openbao/openbao.env; set +a
-#   envsubst '${DOMAIN_NAME}' <config/openbao/openbao.hcl.tmpl >config/openbao/openbao.hcl
-
+# GENERATED FILE NOTICE: openbao.hcl is rendered from this template
 ui = true
 
-api_addr = "https://vault.${DOMAIN_NAME}"
+api_addr = "https://vault.testplay.io"
 plugin_directory = "/usr/local/lib/openbao/plugins"
 
 storage "file" {

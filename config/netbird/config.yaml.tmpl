@@ -1,17 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 schubert@anselm.es
 #
-# GENERATED FILE NOTICE: config.yaml is rendered from this template by
-# host-side envsubst - edit the template and netbird.env, never the
-# rendered config.yaml. It contains secrets - gitignored; never commit it.
-#
-#   set -a; source config/netbird/netbird.env; set +a
-#   envsubst '${DOMAIN_NAME} ${NETBIRD_AUTH_SECRET} ${NETBIRD_ENCRYPTION_KEY}' \
-#     <config/netbird/config.yaml.tmpl >config/netbird/config.yaml
-
+# GENERATED FILE NOTICE: config.yaml is rendered from this template
 server:
   listenAddress: ":80"
-  exposedAddress: "https://vpn.${DOMAIN_NAME}:443"
+  exposedAddress: "https://vpn.sandbox.testplay.io:443"
   stunPorts:
     - 3478
   metricsPort: 9090
