@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: netplan.yaml is rendered from this template by
+# host-side envsubst - edit the template and provision.env, never the
+# rendered netplan.yaml.
+#
+#   set -a; source config/provision.env; set +a
+#   envsubst '${NETPLAN_OAM_MAC} ${NETPLAN_PXE_MAC} ${NETPLAN_NAMESERVER_1} ${NETPLAN_NAMESERVER_2} ${NETPLAN_SEARCH_DOMAIN}' \
+#     <config/netplan.yaml.tmpl >config/netplan.yaml
+network:
+  version: 2
+  ethernets:
+    oam:
+      dhcp4: true
+      dhcp6: true
+      set-name: oam
+      mtu: 1500
+      match:
+        macaddress: ${NETPLAN_OAM_MAC}
+      nameservers:
+        addresses:
+          - ${NETPLAN_NAMESERVER_1}
+          - ${NETPLAN_NAMESERVER_2}
+        search:
+          - ${NETPLAN_SEARCH_DOMAIN}
+    pxe:
+      dhcp4: true
+      dhcp6: true
+      set-name: pxe
+      mtu: 1500
+      match:
+        macaddress: ${NETPLAN_PXE_MAC}
