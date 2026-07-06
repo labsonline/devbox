@@ -269,6 +269,12 @@ vault secrets enable -namespace=sandbox -path=secret kv-v2
 export BAO_ADDR=https://vault.sandbox.testplay.io
 bao status
 bao login -method=userpass username=admin
+
+# TODO: retrieve ssh ca
+# TODO: sign host and ssh keys
+# TODO: use approle
+# TODO: add and retrieve secrets
+# TODO: retrieve oidc client creds
 ```
 
 The container healthcheck hits `/v1/sys/health`, which returns 200 only
