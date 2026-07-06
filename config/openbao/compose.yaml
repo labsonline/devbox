@@ -1,70 +1,5 @@
 ---
 services:
-  traefik:
-    image: traefik:v3.6
-    container_name: traefik
-    restart: unless-stopped
-    cap_add:
-      - NET_BIND_SERVICE
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-      # docker.sock needs to be readable by the traefik process, which runs as a non-root user.
-      - label=disable
-    networks:
-      openbao:
-        ipv4_address: 172.20.0.10
-    ports:
-      - 443:443
-      - 80:80
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./certs:/certs:ro
-      - ./tls.yml:/etc/traefik/dynamic/tls.yml:ro
-    command:
-      # Logging
-      - --log.level=INFO
-      - --accesslog=true
-      # Docker provider
-      - --providers.docker=true
-      - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=netbird
-      # File provider (acme.sh-managed certificates; watch picks up renewals)
-      - --providers.file.directory=/etc/traefik/dynamic
-      - --providers.file.watch=true
-      # Entrypoints
-      - --entrypoints.web.address=:80
-      - --entrypoints.websecure.address=:443
-      # Disable timeouts for long-lived gRPC streams
-      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=0
-      - --entrypoints.websecure.transport.respondingTimeouts.writeTimeout=0
-      - --entrypoints.websecure.transport.respondingTimeouts.idleTimeout=0
-      # HTTP to HTTPS redirect
-      - --entrypoints.web.http.redirections.entrypoint.to=websecure
-      - --entrypoints.web.http.redirections.entrypoint.scheme=https
-      # gRPC transport settings
-      - --serverstransport.forwardingtimeouts.responseheadertimeout=0s
-      - --serverstransport.forwardingtimeouts.idleconntimeout=0s
-      # Backends are dialed by container IP, so their cert hostnames never match
-      - --serverstransport.insecureskipverify=true
-      # Ping endpoint for the healthcheck (internal :8080, not exposed)
-      - --ping=true
-    logging:
-      driver: json-file
-      options:
-        max-size: 500m
-        max-file: "2"
-    healthcheck:
-      start_period: 10s
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      test:
-        - CMD
-        - traefik
-        - healthcheck
-        - --ping
   openbao:
     build:
       context: .
@@ -91,13 +26,13 @@ services:
       - -config=/openbao/config/openbao.hcl
     labels:
       - traefik.enable=true
-      - traefik.http.routers.netbird-dashboard.rule=Host(`vault.sandbox.testplay.io`)
-      - traefik.http.routers.netbird-dashboard.entrypoints=websecure
-      - traefik.http.routers.netbird-dashboard.tls=true
-      - traefik.http.routers.netbird-dashboard.service=dashboard
-      - traefik.http.routers.netbird-dashboard.priority=1
-      - traefik.http.services.dashboard.loadbalancer.server.port=8200
-      - traefik.http.services.dashboard.loadbalancer.server.scheme=https
+      - traefik.docker.network=openbao
+      - traefik.http.routers.openbao.rule=Host(`vault.sandbox.testplay.io`)
+      - traefik.http.routers.openbao.entrypoints=websecure
+      - traefik.http.routers.openbao.tls=true
+      - traefik.http.routers.openbao.service=openbao
+      - traefik.http.services.openbao.loadbalancer.server.port=8200
+      - traefik.http.services.openbao.loadbalancer.server.scheme=https
     logging:
       driver: json-file
       options:
@@ -121,9 +56,6 @@ volumes:
 
 networks:
   openbao:
+    # Owned by the shared ingress stack (config/traefik); deploy that first.
     name: openbao
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.20.0.0/24
-          gateway: 172.20.0.1
+    external: true
