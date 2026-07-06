@@ -22,6 +22,6 @@ $TTL    ${BIND_DEFAULT_TTL}
 ns1 IN  A       ${BIND_NS_IPV4}
 ${BIND_NS_AAAA_LINE}
 
-; VPN record (wg-easy)
-vpn IN A    127.0.0.1
-vpn IN AAAA ::1
+; VPN record
+vpn IN A    127.0.0.1 ; FIXME: ip address
+vpn IN AAAA ::1       ; FIXME: ip address
