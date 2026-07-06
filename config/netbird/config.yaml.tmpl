@@ -6,7 +6,8 @@
 # rendered config.yaml. It contains secrets - gitignored; never commit it.
 #
 #   set -a; source config/netbird/netbird.env; set +a
-#   envsubst <config/netbird/config.yaml.tmpl >config/netbird/config.yaml
+#   envsubst '${DOMAIN_NAME} ${NETBIRD_AUTH_SECRET} ${NETBIRD_ENCRYPTION_KEY}' \
+#     <config/netbird/config.yaml.tmpl >config/netbird/config.yaml
 
 server:
   listenAddress: ":80"
