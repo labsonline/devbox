@@ -69,6 +69,10 @@ cfssl gencert \
   -profile intermediate \
   pki/intermediate.json | \
   cfssljson -bare pki/intermediate
+
+# Generate fullchain CA certificate
+cp pki/intermediate.pem pki/intermediate-full.pem
+cat pki/ca.pem >>pki/intermediate-full.pem
 ```
 
 Leaf certificates (e.g. the OpenBao backend cert) are issued from the
