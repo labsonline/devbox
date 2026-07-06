@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: emulator.conf is rendered from this template by
+# host-side envsubst - edit the template and provision.env, never the
+# rendered emulator.conf.
+#
+#   set -a; source config/provision.env; set +a
+#   envsubst '${SUSHY_LISTEN_IP} ${SUSHY_LISTEN_PORT}' \
+#     <config/emulator.conf.tmpl >config/emulator.conf
+SUSHY_EMULATOR_LISTEN_IP = "${SUSHY_LISTEN_IP}"
+SUSHY_EMULATOR_LISTEN_PORT = ${SUSHY_LISTEN_PORT}
+SUSHY_EMULATOR_SSL_CERT = "hack/cert.pem"
+SUSHY_EMULATOR_SSL_KEY = "hack/key.pem"
+SUSHY_EMULATOR_AUTH_FILE = "hack/htpasswd"
+SUSHY_EMULATOR_LIBVIRT_URI = "qemu:///system"
