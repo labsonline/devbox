@@ -1,0 +1,59 @@
+---
+services:
+  # One-shot init: fix ownership on the two root-owned runtime volumes and
+  # purge stale watchfrr.N crash-log dirs left by previous container runs.
+  # Runs as container root (= docker host user) which can chown within the userns.
+  setup:
+    image: busybox:latest
+    command: >-
+      sh -c 'rm -rf /var/tmp/frr/watchfrr.* 2>/dev/null;
+             chown -R 100:101 /var/lib/frr /var/tmp/frr'
+    volumes:
+      - lib:/var/lib/frr
+      - tmp:/var/tmp/frr
+    restart: "no"
+  frr:
+    image: quay.io/frrouting/frr:${FRR_IMAGE_TAG:-10.2.1}
+    network_mode: host
+    restart: unless-stopped
+    # Run as frr (uid=100, gid=101): zprivs_init sees EUID != 0 and skips
+    # setgroups/setuid entirely, avoiding the docker rootless restriction.
+    # FRR_NO_ROOT=yes is the official bypass for the EUID=0 guard in
+    # frrcommon.sh so watchfrr can still (re)start individual daemons.
+    user: 100:101
+    environment:
+      FRR_NO_ROOT: "yes"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+      - SYS_ADMIN # zebra netlink route installation in host netns
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    volumes:
+      - ${PWD}/config/frr/frr.conf:/etc/frr/frr.conf:ro
+      - ${PWD}/config/frr/daemons:/etc/frr/daemons:ro
+      # run is populated from image content (100:101, mode 2755) on first use.
+      - run:/var/run/frr
+      - lib:/var/lib/frr
+      - tmp:/var/tmp/frr
+    healthcheck:
+      start_period: 10s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      test:
+        - CMD
+        - vtysh
+        - -c
+        - show bgp summary json
+
+volumes:
+  lib:
+  run:
+  tmp:
