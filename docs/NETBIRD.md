@@ -56,8 +56,11 @@ The stack joins the external `netbird` network, so
 [Traefik](TRAEFIK.md#installation) must be up first:
 
 ```sh
+cp config/netbird/dashboard.example.env config/netbird/dashboard.env   # fill in secrets
 docker compose -f config/netbird/compose.yml up -d
 ```
+
+<!-- TODO: configure - groups, networks, nameservers, users, peers -->
 
 ## Usage
 
