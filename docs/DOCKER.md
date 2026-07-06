@@ -1,5 +1,11 @@
 # Docker
 
+Docker Engine install for the sandbox VM (Ubuntu) — the container host
+for the persistent-path infra services ([Traefik](TRAEFIK.md),
+[NetBird](NETBIRD.md), [OpenBao](OPENBAO.md), [BIND9](BIND.md),
+[FRR](FRR.md)). The [autoinstall](AUTOINSTALL.md) image already bakes
+these packages in; use this when preparing a host manually.
+
 ```sh
 # Uninstall old versions
 sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc | cut -f1)
