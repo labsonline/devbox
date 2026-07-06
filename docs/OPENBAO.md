@@ -71,6 +71,197 @@ docker compose -f config/openbao/compose.yaml up -d --build
 ```
 
 <!-- TODO: configuration -->
+## Seting Up Vault
+
+### SSH
+
+```sh
+WORKSPACE="$HOME/workspace"
+CONFIG="$WORKSPACE/modules/config"
+
+SSH="pki/ssh"
+PKI=pki
+
+source config/openbao/openbao.env
+source config/bind/bind.env
+
+# generate ssh ca
+mkdir -p $SSH
+ssh-keygen -t ed25519 -f $SSH/ca -C "Sandbox SSH CA" -N ""
+
+# login to openbao
+vault login -method=userpass username=admin password=$BAO_INITIAL_ADMIN_PASSWORD
+
+# create sandbox namespace
+vault namespace create sandbox
+
+# configure policies
+vault policy write -namespace=sandbox admin $CONFIG/policy/vault/admin.hcl
+vault policy write -namespace=sandbox auth $CONFIG/policy/vault/auth.hcl
+vault policy write -namespace=sandbox oidc $CONFIG/policy/vault/oidc.hcl
+vault policy write -namespace=sandbox pki $CONFIG/policy/vault/pki.hcl
+vault policy write -namespace=sandbox ssh $CONFIG/policy/vault/ssh.hcl
+vault policy write -namespace=sandbox superuser $CONFIG/policy/vault/su.hcl
+
+# configure auth
+vault auth enable -namespace=sandbox approle
+vault auth enable -namespace=sandbox userpass
+vault write -namespace=sandbox sys/auth/userpass/tune listing_visibility=unauth
+
+vault write -namespace=sandbox identity/entity \
+  disabled=false \
+  metadata=email=admin@testplay.io \
+  name=admin \
+  policies=superuser
+ADMIN_ID=$(vault read -namespace=sandbox -field=id identity/entity/name/admin)
+
+vault write -namespace=sandbox identity/group member_entity_ids=$ADMIN_ID name=admins policies=default,admin,ssh
+ADMIN_GROUP_ID=$(vault read -namespace=sandbox -field=id identity/group/name/admins)
+
+vault write -namespace=sandbox identity/group member_group_ids=$ADMIN_GROUP_ID name=users policies=default
+GROUP_ID=$(vault read -namespace=sandbox -field=id identity/group/name/users)
+
+USERPASS_ACCESSOR=$(vault auth list -namespace=sandbox -detailed -format yaml | yq '.userpass/.accessor')
+vault write -namespace=sandbox identity/entity-alias \
+  canonical_id=$ADMIN_ID \
+  mount_accessor=$USERPASS_ACCESSOR \
+  name=admin
+
+# configure admin user
+vault write -namespace=sandbox auth/userpass/users/admin \
+  password=$$BAO_INITIAL_ADMIN_PASSWORD \
+  token_policies=auth \
+  token_ttl=1h
+
+# configure oidc
+vault write -namespace=sandbox identity/oidc/assignment/admins group_ids=$ADMIN_GROUP_ID
+vault write -namespace=sandbox identity/oidc/assignment/users group_ids=$GROUP_ID
+
+vault write -namespace=sandbox identity/oidc/key/default \
+  algorithm=RS256 \
+  allowed_client_ids="*" \
+  rotation_period=1h \
+  verification_ttl=2h
+
+vault write -namespace=sandbox identity/oidc/scope/email template="$(cat $CONFIG/vault/email.hcl | base64)"
+vault write -namespace=sandbox identity/oidc/scope/groups template="$(cat $CONFIG/vault/groups.hcl | base64)"
+vault write -namespace=sandbox identity/oidc/scope/username template="$(cat $CONFIG/vault/username.hcl | base64)"
+
+vault write -namespace=sandbox identity/oidc/provider/default \
+  allowed_client_ids="*" \
+  scopes_supported=groups,email,username \
+  issuer=$BAO_ADDR
+
+vault write -namespace=sandbox identity/oidc/role/default \
+  allowed_redirect_uris="*" \
+  key=default \
+  ttl=1h \
+  template=@$CONFIG/vault/oidc.hcl
+  user_claim=sub
+
+vault write -namespace=sandbox identity/oidc/client/sample \
+  assignments=allow_all \
+  id_token_ttl=1h \
+  redirect_uris=https://localhost:5555/callback,http://localhost:5555/callback \
+
+# create oidc client
+vault write -namespace=sandbox identity/oidc/client/netbird \
+  access_token_ttl=1h \
+  assignments=admins,users \
+  id_token_ttl=30m \
+  key=default \
+  redirect_uris=https://vpn.$DOMAIN_NAME/oauth2/callback \
+  logout_uris=https://vpn.$DOMAIN_NAME/oauth2/logout/callback
+
+# configure mfa
+TOTP_METHOD_ID=$(vault write -namespace=sandbox identity/mfa/method/totp \
+  -format=yaml \
+  algorithm=SHA256 \
+  digits=6 \
+  generate=true \
+  issuer=Vault \
+  key_size=30 \
+  period=30 | yq '.data.method_id')
+
+vault write -f -namespace=sandbox -field=barcode identity/mfa/method/totp/admin-generate \
+  entity_id=$ADMIN_ID \
+  method_id=$TOTP_METHOD_ID | base64 -d > hack/mfa.png
+
+USERPASS_ACCESSOR=$(vault auth list -namespace=sandbox -format=yaml --detailed | yq '.userpass/.accessor')
+vault write -namespace=sandbox identity/mfa/login-enforcement/default auth_method_accessors=$USERPASS_ACCESSOR mfa_method_ids=$TOTP_METHOD_ID
+
+# configure ssh
+vault secrets enable -namespace=sandbox ssh
+vault write -namespace=sandbox ssh/config/ca private_key=@$SSH/ca public_key=@$SSH/ca.pub
+# FIXME: change to envstr(DOMAIN_NAME),*.envstr(DOMAIN_NAME)
+cat $CONFIG/vault/host.hcl |
+  yq '.allowed_domains = "sandbox.testplay.io,*.sandbox.testplay.io"' |
+  vault write -namespace=sandbox ssh/roles/host -
+cat $CONFIG/vault/user.hcl | vault write -namespace=sandbox ssh/roles/user -
+
+# configure pki
+vault secrets enable -namespace=sandbox pki
+
+cp $PKI/ca.pem $PKI/ca-bundle.pem
+cat $PKI/ca-key.pem >>$PKI/ca-bundle.pem
+
+cp $PKI/intermediate-full.pem $PKI/intermediate-bundle.pem
+cat $PKI/intermediate-key.pem >>$PKI/intermediate-bundle.pem
+
+ROOT_CA_ID=$(vault write -namespace=sandbox -format=yaml pki/config/ca pem_bundle=@$PKI/ca-bundle.pem ttl=87600h | yq '.data.imported_issuers[]')
+vault write -namespace=sandbox pki/issuer/$ROOT_CA_ID issuer_name=root
+
+INTERMEDIATE_CA_ID=$(vault write -namespace=sandbox -format=yaml pki/issuers/import/bundle pem_bundle=@$PKI/intermediate-bundle.pem | yq '.data.imported_issuers[]')
+vault write -namespace=sandbox pki/issuer/$INTERMEDIATE_CA_ID issuer_name=intermediate
+vault write -namespace=sandbox pki/root/replace default=intermediate
+
+vault write -namespace=sandbox pki/roles/$DOMAIN_NAME \
+  issuer_ref=intermediate \
+  allowed_domains=$DOMAIN_NAME \
+  allow_bare_domains=true \
+  allow_subdomains=true \
+  allow_localhost=false \
+  allowed_ip_sans=true \
+  allowed_wildcard_certificates=true \
+  enforced_hostnames=true \
+  digital_signature=true \
+  key_agreement=false \
+  key_encipherment=true \
+  server_auth=true \
+  max_ttl=720h
+
+vault write -namespace=sandbox pki/config/cluster aia_path=$BAO_ADDR/v1/pki path=$BAO_ADDR/v1/pki
+vault write -namespace=sandbox pki/config/urls \
+  issuing_certificates=$BAO_ADDR/v1/pki/issuer/$INTERMEDIATE_CA_ID/der \
+  crl_distribution_points=$BAO_ADDR/v1/pki/issuer/$INTERMEDIATE_CA_ID/crl/der \
+  ocsp_servers=$BAO_ADDR/v1/pki/ocsp \
+  enable_templating=true
+
+vault secrets tune -namespace=sandbox \
+  -allowed-response-headers=Last-Modified \
+  -allowed-response-headers=Link \
+  -allowed-response-headers=Location \
+  -allowed-response-headers=Replay-Nonce \
+  -max-lease-ttl=43800h \
+  -passthrough-request-headers=If-Modified-Since \
+  pki
+
+vault write -namespace=sandbox pki/config/acme enabled=true
+
+# cert-manager approle
+vault write -namespace=sandbox  auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME \
+  secret_id_ttl=24h \
+  token_max_ttl=4h \
+  token_ttl=1h \
+  token_policies=pki
+
+# TODO: external-secret approle
+
+# enable kv
+vault secrets enable -namespace=sandbox -path=secret kv-v2
+
+# TODO: add infra credentials
+```
 
 ## Usage
 
