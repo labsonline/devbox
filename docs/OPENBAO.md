@@ -45,16 +45,20 @@ certificate only needs to exist — it comes from the internal PKI
 (chain generation in the [README](../README.md#pki)):
 
 ```sh
+yq '.openbao' config/cert.yaml -o json >pki/openbao.json
+
 cfssl gencert \
   -ca pki/intermediate.pem \
   -ca-key pki/intermediate-key.pem \
   -config pki/openssl.json \
   -profile server pki/openbao.json | cfssljson -bare pki/openbao
 
+mkdir -p config/openbao/certs
 cp pki/openbao.pem config/openbao/certs/tls.crt
 cp pki/openbao-key.pem config/openbao/certs/tls.key
 
 cat pki/intermediate-full.pem >>config/openbao/certs/tls.crt
+chmod 644 config/openbao/certs/*
 ```
 
 ## Installation
