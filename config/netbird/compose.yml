@@ -1,3 +1,4 @@
+---
 services:
   dashboard:
     image: netbirdio/dashboard:${NETBIRD_DASHBOARD_IMAGE_TAG:-v2.90.3}
