@@ -20,6 +20,28 @@ and workloads are deployed per [MANIFESTS.md](MANIFESTS.md).
   `admin`, port 22)
 - [config/cluster/systemd.toml](../config/cluster/systemd.toml) present —
   k0sctl uploads it as a containerd drop-in during apply
+- `yq` (mikefarah v4) installed for the config render
+
+## Render the config
+
+`cluster.yaml` is rendered from
+[cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl) (gitignored
+output, same pattern as `config/bind` and `config/frr`, but rendered
+with yq instead of envsubst): yq substitutes `${VAR}` in every string
+scalar and, when `CLUSTER_BGP_PASSWORD_B64` is empty, prunes the BGP
+auth stanza — the `bgp-cred` Secret file entry and the cilium
+`authSecretRef`.
+
+```sh
+cp config/cluster/cluster.example.env config/cluster/cluster.env   # edit addresses/secrets
+set -a; source config/cluster/cluster.env; set +a
+yq '(.. | select(tag == "!!str")) |= envsubst(nu) |
+  with(select(strenv(CLUSTER_BGP_PASSWORD_B64) == "");
+    del(.spec.hosts[0].files[] | select(.name == "bgp-cred")) |
+    (.spec.k0s.config.spec.extensions.helm.charts[] | select(.name == "cilium") | .values) |=
+      (from_yaml | del(.cilium.bgp.peer.authSecretRef) | to_yaml))' \
+  config/cluster/cluster.yaml.tmpl >config/cluster/cluster.yaml
+```
 
 ## Deploy
 
