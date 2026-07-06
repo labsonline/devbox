@@ -11,15 +11,15 @@ services:
       - no-new-privileges:true
     volumes:
       # Config: read-only.
-      - ./config/bind/named.conf:/etc/bind/named.conf:ro
-      - ./config/bind/named.conf.options:/etc/bind/named.conf.options:ro
+      - ./named.conf:/etc/bind/named.conf:ro
+      - ./named.conf.options:/etc/bind/named.conf.options:ro
       # Keys: contains TSIG secrets; gitignored; rendered by envsubst.
-      - ./config/bind/named.conf.keys:/etc/bind/named.conf.keys:ro
+      - ./named.conf.keys:/etc/bind/named.conf.keys:ro
       # Zone definitions: rendered by envsubst.
-      - ./config/bind/named.conf.local:/etc/bind/named.conf.local:ro
+      - ./named.conf.local:/etc/bind/named.conf.local:ro
       # Zone data: seeded by envsubst; BIND writes journals here.
       # chmod 777 applied after rendering (ephemeral only).
-      - ./config/bind/zones:/var/cache/bind
+      - ./zones:/var/cache/bind
     healthcheck:
       start_period: 10s
       interval: 30s
