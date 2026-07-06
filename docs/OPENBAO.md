@@ -70,6 +70,8 @@ The stack joins the external `openbao` network, so
 docker compose -f config/openbao/compose.yaml up -d --build
 ```
 
+<!-- TODO: configuration -->
+
 ## Usage
 
 ```sh
