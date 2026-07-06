@@ -1,0 +1,191 @@
+---
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: cluster.yaml is rendered from this template by
+# yq - edit the template and cluster.env, never the rendered
+# cluster.yaml. yq substitutes ${VAR} in every string scalar and, when
+# CLUSTER_BGP_PASSWORD_B64 is empty, prunes the BGP auth stanza (the
+# bgp-cred Secret file entry and the cilium authSecretRef).
+#
+#   set -a; source config/cluster/cluster.env; set +a
+#   yq '(.. | select(tag == "!!str")) |= envsubst(nu) |
+#     with(select(strenv(CLUSTER_BGP_PASSWORD_B64) == "");
+#       del(.spec.hosts[0].files[] | select(.name == "bgp-cred")) |
+#       (.spec.k0s.config.spec.extensions.helm.charts[] | select(.name == "cilium") | .values) |=
+#         (from_yaml | del(.cilium.bgp.peer.authSecretRef) | to_yaml))' \
+#     config/cluster/cluster.yaml.tmpl >config/cluster/cluster.yaml
+apiVersion: k0sctl.k0sproject.io/v1beta1
+kind: Cluster
+metadata:
+  name: ${CLUSTER_NAME}
+spec:
+  hosts:
+    - role: controller+worker
+      noTaints: true
+      privateAddress: ${CLUSTER_NODE_IPV4}
+      privateInterface: oam
+      ssh:
+        address: ${CLUSTER_NODE_IPV4}
+        keyPath: ${CLUSTER_SSH_KEY_PATH}
+        port: 22
+        user: ${CLUSTER_SSH_USER}
+      installFlags:
+        - --disable-components=metrics-server,konnectivity-server
+        - --kubelet-extra-args=--cgroup-driver=systemd
+        - --labels=advertise=bgp
+        - --labels=openebs.io/nodeid=${CLUSTER_NAME}
+      files:
+        - name: containerd
+          src: ./systemd.toml
+          dst: /etc/k0s/containerd.d/systemd.toml
+        # Pruned at render time when CLUSTER_BGP_PASSWORD_B64 is empty.
+        - name: bgp-cred
+          data: |
+            apiVersion: v1
+            kind: Secret
+            metadata:
+              name: bgp-cred
+              namespace: kube-system
+            data:
+              password: ${CLUSTER_BGP_PASSWORD_B64}
+          dstDir: /var/lib/k0s/manifests/secrets
+      hooks:
+        apply:
+          before:
+            - echo Preparing ${CLUSTER_NAME} control+worker node
+          after:
+            - echo ${CLUSTER_NAME} control+worker node ready
+  k0s:
+    version: v1.35.4+k0s.0
+    config:
+      apiVersion: k0s.k0sproject.io/v1beta1
+      kind: ClusterConfig
+      metadata:
+        name: ${CLUSTER_NAME}
+      spec:
+        api:
+          address: ${CLUSTER_NODE_IPV4}
+          externalAddress: ${CLUSTER_NODE_IPV4}
+          onlyBindToAddress: true
+          sans:
+            - ${CLUSTER_FQDN}
+            - ${CLUSTER_NODE_IPV4}
+            - ${CLUSTER_NODE_IPV6}
+          extraArgs:
+            kubelet-preferred-address-types: InternalIP,Hostname,ExternalIP
+        storage:
+          etcd:
+            peerAddress: ${CLUSTER_NODE_IPV4}
+        network:
+          provider: custom
+          podCIDR: 10.244.0.0/16
+          serviceCIDR: 10.96.0.0/12
+          primaryAddressFamily: IPv4
+          dualStack:
+            enabled: true
+            IPv6podCIDR: fd00:10:244::0/112
+            IPv6serviceCIDR: fd00:10:96::0/108
+          kubeProxy:
+            # Cilium runs with kubeProxyReplacement: true
+            disabled: true
+        featureGates:
+          - name: UserNamespacesSupport
+            enabled: true
+        extensions:
+          helm:
+            charts:
+              - name: cilium
+                chartname: oci://ghcr.io/labsonline/charts/cni
+                namespace: kube-system
+                order: 1
+                version: 1.0.7
+                values: |
+                  cilium:
+                    enabled: true
+                    kubeProxyReplacement: true
+                    k8sServiceHost: ${CLUSTER_NODE_IPV4}
+                    k8sServicePort: 6443
+                    ipv6:
+                      enabled: true
+                    operator:
+                      replicas: 1
+                    hubble:
+                      relay:
+                        enabled: true
+                      ui:
+                        enabled: true
+                    nodePort:
+                      addresses:
+                        - ${CLUSTER_NODEPORT_RANGE_V4}
+                        - ${CLUSTER_NODEPORT_RANGE_V6}
+                    bpf:
+                      hostLegacyRouting: true
+                    bgp:
+                      enabled: true
+                      peer:
+                        authSecretRef: bgp-cred
+                        addressFamilies:
+                          - afi: ipv4
+                            safi: unicast
+                            advertisements:
+                              matchLabels:
+                                advertise: bgp
+                          - afi: ipv6
+                            safi: unicast
+                            advertisements:
+                              matchLabels:
+                                advertise: bgp
+                      instances:
+                        - name: frr
+                          localASN: 64512
+                          overrides:
+                            enabled: true
+                          peers:
+                            - name: frrv4
+                              peerASN: 64513
+                              peerAddress: ${CLUSTER_BGP_PEER_IPV4}
+                              peerConfigRef:
+                                name: bgp-peer-config
+                            - name: frrv6
+                              peerASN: 64513
+                              peerAddress: ${CLUSTER_BGP_PEER_IPV6}
+                              peerConfigRef:
+                                name: bgp-peer-config
+                    pool:
+                      enabled: true
+                      blocks:
+                        - cidr: 172.30.255.0/24
+                        - cidr: fd00:ff::0/64
+              - name: openebs
+                chartname: oci://ghcr.io/labsonline/charts/csi
+                namespace: kube-system
+                order: 2
+                version: 1.0.7
+                values: |
+                  openebs:
+                    openebs-crds:
+                      csi:
+                        volumeSnapshots:
+                          enabled: true
+                    lvm-localpv:
+                      lvmNode:
+                        kubeletDir: /var/lib/k0s/kubelet/
+                      class:
+                        volgroup: openebs-vg
+                    localpv-provisioner:
+                      hostpathClass:
+                        enabled: false
+                      localpv:
+                        enabled: false
+                    engines:
+                      local:
+                        lvm:
+                          enabled: true
+              - name: fluxcd
+                chartname: oci://ghcr.io/labsonline/charts/flux
+                namespace: sre
+                order: 3
+                version: 2.17.2
+        telemetry:
+          enabled: false
