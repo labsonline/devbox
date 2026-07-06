@@ -31,8 +31,7 @@ untouched:
 
 ```sh
 cp config/openbao/openbao.example.env config/openbao/openbao.env   # set pins/password
-set -a; source config/openbao/openbao.env; set +a
-envsubst '${DOMAIN_NAME}' <config/openbao/openbao.hcl.tmpl >config/openbao/openbao.hcl
+cp config/openbao/openbao.hcl.tmpl config/openbao/openbao.hcl
 ```
 
 `openbao.env` also carries the HSM settings consumed by the entrypoint
