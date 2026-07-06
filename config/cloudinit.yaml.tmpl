@@ -1,0 +1,86 @@
+#cloud-config
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: cloudinit.yaml is rendered from this template by
+# host-side envsubst - edit the template and provision.env, never the
+# rendered cloudinit.yaml. Substitution is scoped: the sha512crypt hash
+# contains $-sequences envsubst must not touch.
+#
+#   set -a; source config/provision.env; set +a
+#   envsubst '${CLOUDINIT_FQDN} ${CLOUDINIT_HOSTNAME} ${CLOUDINIT_PASSWORD_HASH} ${SSH_AUTHORIZED_KEY}' \
+#     <config/cloudinit.yaml.tmpl >config/cloudinit.yaml
+fqdn: ${CLOUDINIT_FQDN}
+hostname: ${CLOUDINIT_HOSTNAME}
+manage_etc_hosts: true
+package_update: true
+package_upgrade: true
+timezone: Etc/UTC
+keyboard:
+  layout: us
+growpart:
+  mode: auto
+  ignore_growroot_disabled: false
+  devices: [/]
+ntp:
+  pools:
+    - 0.pool.ntp.org
+    - 1.pool.ntp.org
+    - 2.pool.ntp.org
+    - 3.pool.ntp.org
+users:
+  - name: rescue
+    hashed_passwd: ${CLOUDINIT_PASSWORD_HASH}
+    groups: adm, cdrom, sudo, dip, plugdev, lxd
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+  - name: admin
+    primary_group: admin
+    groups: adm, cdrom, sudo, dip, plugdev, lxd
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${SSH_AUTHORIZED_KEY}
+packages:
+  - apparmor
+  - apt-transport-https
+  - ca-certificates
+  - cloud-init
+  - conntrack
+  - cron
+  - curl
+  - git
+  - gnupg
+  - gnupg-agent
+  - libseccomp2
+  - net-tools
+  - openssl
+  - python3
+  - python3-pip
+  - qemu-guest-agent
+  - software-properties-common
+  - util-linux
+  - vim
+  - wget
+write_files:
+  - path: /usr/lib/systemd/system/user@.service.d/delegate.conf
+    permissions: "0644"
+    owner: root
+    content: |
+      [Service]
+      Delegate=cpu cpuset io memory pids
+  - path: /etc/environment
+    permissions: "0644"
+    owner: root
+    content: |
+      PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
+      EDITOR="vim"
+      PAGER="cat"
+  - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+    permissions: "0644"
+    owner: root
+    content: |
+      network:
+        config: disabled
