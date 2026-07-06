@@ -33,8 +33,8 @@ defaults to `sandbox.testplay.io`; set `BIND_ZONE` for another
 ```sh
 cp config/bind/bind.example.env config/bind/bind.env   # set BIND_ZONE and BIND_NS_IPV4 at minimum
 # generate TSIG secrets once and append to bind.env
-echo "BIND_TSIG_EXTERNAL_DNS_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env
-echo "BIND_TSIG_CERT_MANAGER_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env
+echo "BIND_TSIG_EXTERNAL_DNS_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env  # FIXME: use sed to update value
+echo "BIND_TSIG_CERT_MANAGER_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env  # FIXME: use sed to update value
 set -a; source config/bind/bind.env; set +a
 export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns1 IN  AAAA    ${BIND_NS_IPV6}"}
 envsubst <config/bind/named.conf.keys.tmpl >config/bind/named.conf.keys
