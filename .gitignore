@@ -101,9 +101,11 @@ $RECYCLE.BIN/
 *.lnk
 
 # Project files
+*.crt
 *.env
 *.json
+*.key
 *.license
 *kubeconfig*
 
-!example.env
+!*example.env
