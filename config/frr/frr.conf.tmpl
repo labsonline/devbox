@@ -2,8 +2,15 @@
 ! Copyright (C) 2026 schubert@anselm.es
 !
 ! GENERATED FILE NOTICE: frr.conf is rendered from this template by
-! render.sh (host-side envsubst) - edit the template and .env, never
-! the rendered frr.conf.
+! host-side envsubst - edit the template and frr.env, never the
+! rendered frr.conf. The optional *_LINE variables are computed in the
+! shell first (see docs/FRR.md):
+!
+!   set -a; source config/frr/frr.env; set +a
+!   export FRR_LISTEN_RANGE_V6_LINE=${FRR_LISTEN_RANGE_V6:+" bgp listen range ${FRR_LISTEN_RANGE_V6} peer-group FABRIC"}
+!   export FRR_ADVERTISE_LINE=${FRR_ADVERTISE_NETWORK:+"  network ${FRR_ADVERTISE_NETWORK}"}
+!   export FRR_ADVERTISE_V6_LINE=${FRR_ADVERTISE_NETWORK_V6:+"  network ${FRR_ADVERTISE_NETWORK_V6}"}
+!   envsubst <config/frr/frr.conf.tmpl >config/frr/frr.conf
 !
 ! Dual-stack eBGP with dynamic neighbors: any speaker in the v4/v6
 ! listen ranges with remote-as ${FRR_PEER_ASN} peers automatically.
