@@ -5,6 +5,7 @@ services:
   # Runs as container root (= docker host user) which can chown within the userns.
   setup:
     image: busybox:latest
+    network_mode: none
     command: >-
       sh -c 'rm -rf /var/tmp/frr/watchfrr.* 2>/dev/null;
              chown -R 100:101 /var/lib/frr /var/tmp/frr'
