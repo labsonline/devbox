@@ -5,9 +5,9 @@ autoinstall answers live in `config/cidata/user-data` (with its
 companion `config/cidata/meta-data`), packed into a seed ISO labelled
 `cidata` that the installer picks up as a second attached volume. This
 is the first step of the **persistent** sandbox path (see
-[RUNBOOK.md](RUNBOOK.md)): install k0s on the resulting VM per
-[CLUSTER.md](CLUSTER.md), then run the infra services directly inside
-the VM from the root [compose.yaml](../compose.yaml).
+[RUNBOOK.md](RUNBOOK.md)): run the infra services directly inside the
+resulting VM from their compose stacks under `config/`, then install
+k0s per [CLUSTER.md](CLUSTER.md).
 
 ## Render the answers
 

@@ -8,9 +8,11 @@ in [config/cluster/cluster.yaml](../config/cluster/cluster.yaml); k0sctl
 connects to the listed hosts over SSH and converges them to that spec.
 This is the long-lived alternative to the ephemeral kind cluster
 described in [KIND.md](KIND.md) and [RUNBOOK.md](RUNBOOK.md). The infra
-services ([FRR](FRR.md), [BIND9](BIND.md), [wg-easy](WIREGUARD.md)) run
-directly inside the VM from the root [compose.yaml](../compose.yaml),
-and workloads are deployed per [MANIFESTS.md](MANIFESTS.md).
+services ([Traefik](TRAEFIK.md), [NetBird](NETBIRD.md),
+[OpenBao](OPENBAO.md), [BIND9](BIND.md), [FRR](FRR.md)) run directly
+inside the VM from their compose stacks under `config/`; the actual
+Kubernetes workloads live in the separate `kubernetes` repo and are
+deployed per its runbook.
 
 ## Prerequisites
 

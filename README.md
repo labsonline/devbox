@@ -1,40 +1,62 @@
 # SandBox
 
-Sandboxed environment used to validate the deployment flow that will be
-packaged as a Kubernetes template leveraging
-[k0rdent](https://k0rdent.github.io/docs/). It supports two paths — an
-ephemeral kind cluster or a persistent k0s VM — with shared infra
-services (FRR, BIND9, wg-easy) run as profiles of the root
-[compose.yaml](compose.yaml), and the actual workloads (the future
-k0rdent ServiceTemplate) deployed from [manifest/](manifest/). Start
-with the [runbook](docs/RUNBOOK.md), which sequences everything.
+Sandboxed environment used to validate the infra side of a deployment
+flow that will be packaged as a Kubernetes template leveraging
+[k0rdent](https://k0rdent.github.io/docs/). This repo covers everything
+up to and including cluster creation — host/VM provisioning, the docker
+infra services (Traefik, NetBird, OpenBao, BIND9, FRR), and the
+clusters themselves — via two paths: an ephemeral kind cluster or a
+persistent k0s VM. The Kubernetes workloads (the future k0rdent
+ServiceTemplate) live in the separate `kubernetes` repo. Start with the
+[runbook](docs/RUNBOOK.md), which sequences everything.
 
 ## Documentation
 
-| Document                              | Purpose                                                           |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| [RUNBOOK.md](docs/RUNBOOK.md)         | End-to-end sequence: environment paths, infra services, workloads |
-| [AUTOINSTALL.md](docs/AUTOINSTALL.md) | Persistent path step 1 — unattended Ubuntu VM via seed ISO        |
-| [CLUSTER.md](docs/CLUSTER.md)         | Persistent path step 2 — k0s cluster via k0sctl                   |
-| [PODMAN.md](docs/PODMAN.md)           | Ephemeral path step 1 — podman host preparation                   |
-| [KIND.md](docs/KIND.md)               | Ephemeral path step 2 — kind network, cluster, and Cilium         |
-| [FRR.md](docs/FRR.md)                 | Infra service — BGP speaker for LoadBalancer reachability         |
-| [BIND.md](docs/BIND.md)               | Infra service — authoritative DNS with RFC2136/TSIG               |
-| [WIREGUARD.md](docs/WIREGUARD.md)     | Infra service — wg-easy road-warrior access                       |
-| [MANIFESTS.md](docs/MANIFESTS.md)     | Workload deployment — the future k0rdent ServiceTemplate          |
+| Document                              | Purpose                                                     |
+| ------------------------------------- | ----------------------------------------------------------- |
+| [RUNBOOK.md](docs/RUNBOOK.md)         | End-to-end sequence: environment paths and infra services   |
+| [KCM.md](docs/KCM.md)                 | kcm cluster-manager host and the Redfish BMC emulator       |
+| [AUTOINSTALL.md](docs/AUTOINSTALL.md) | Persistent path step 1 — unattended Ubuntu VM via seed ISO  |
+| [DOCKER.md](docs/DOCKER.md)           | Persistent path — docker engine on the VM (manual install)  |
+| [CLUSTER.md](docs/CLUSTER.md)         | Persistent path step 2 — k0s cluster via k0sctl             |
+| [PODMAN.md](docs/PODMAN.md)           | Ephemeral path step 1 — podman host preparation             |
+| [KIND.md](docs/KIND.md)               | Ephemeral path step 2 — kind network, cluster, and Cilium   |
+| [TRAEFIK.md](docs/TRAEFIK.md)         | Infra service — shared TLS ingress for the docker stacks    |
+| [NETBIRD.md](docs/NETBIRD.md)         | Infra service — NetBird VPN for road-warrior access         |
+| [OPENBAO.md](docs/OPENBAO.md)         | Infra service — secrets manager with PKCS#11 auto-unseal    |
+| [BIND.md](docs/BIND.md)               | Infra service — authoritative DNS with RFC2136/TSIG         |
+| [FRR.md](docs/FRR.md)                 | Infra service — BGP speaker for LoadBalancer reachability   |
+
+## Configuration rendering
+
+Every config that carries secrets or host-specific values is rendered
+on the host from a committed template into a gitignored file, with
+values from a per-stack env file (copy the committed `*.example.env`
+and fill in the blanks). Two renderers are in use:
+
+- **envsubst**, scoped to an explicit variable list where the target
+  contains `$`-sequences of its own (password hashes, TSIG keys) —
+  bind, frr, netbird, openbao, and the provisioning configs
+- **yq**, where structure matters: it substitutes `${VAR}` in every
+  string scalar and can prune whole stanzas when a variable is empty —
+  `config/cidata/user-data` (CA certs) and
+  `config/cluster/cluster.yaml` (BGP auth)
+
+The exact command lives in each template's header comment and in the
+matching document.
 
 ## PKI
 
 Generate the CA chain (requires `yq`, `cfssl`, and `cfssljson`; inputs
-in [cert.yaml](cert.yaml), outputs under [pki/](pki/)):
+in [config/cert.yaml](config/cert.yaml), outputs under [pki/](pki/)):
 
 ```sh
 # Generate openssl config
-yq '.config' cert.yaml -o json > pki/openssl.json
+yq '.config' config/cert.yaml -o json > pki/openssl.json
 
 # Generate CA and Intermediate CA config
-yq '.ca' cert.yaml -o json > pki/ca.json
-yq '.intermediate' cert.yaml -o json > pki/intermediate.json
+yq '.ca' config/cert.yaml -o json > pki/ca.json
+yq '.intermediate' config/cert.yaml -o json > pki/intermediate.json
 
 # Generate CA certificate and private key
 cfssl genkey -config pki/openssl.json -initca pki/ca.json | cfssljson -bare pki/ca
@@ -49,14 +71,8 @@ cfssl gencert \
   cfssljson -bare pki/intermediate
 ```
 
----
-
-**TODO:**
-
-- [ ] Replace wg-easy with wg-portal
-- [ ] Add TLS to wg-portal
-
----
+Leaf certificates (e.g. the OpenBao backend cert) are issued from the
+intermediate — see [OPENBAO.md](docs/OPENBAO.md#backend-certificate).
 
 ## License
 
