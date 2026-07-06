@@ -10,15 +10,6 @@ autoinstall:
     hostname: sandbox
     username: ubuntu
     password: $6$a4QXAgmGyOMg0zIN$8MlWrRcQIR/MxKpciFkrkr6W9zeJR3RW6ydunNIB0k7hhUb9Y62Qyh3LtGSx1ADNyhDWILoQbk1BsTSAfsTH01
-  network:
-    version: 2
-    ethernets:
-      oam:
-        set-name: oam
-        dhcp4: true
-        dhcp6: true
-        match:
-          macaddress: 00:0C:29:DE:23:45
   storage:
     layout:
       name: lvm
@@ -179,5 +170,11 @@ autoinstall:
           PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
           EDITOR="vim"
           PAGER="cat"
+      - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+        permissions: "0644"
+        owner: root
+        content: |
+          network:
+            config: disabled
     runcmd:
       - update-ca-certificates
