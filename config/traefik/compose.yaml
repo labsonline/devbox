@@ -17,10 +17,9 @@ services:
         ipv4_address: 172.30.0.10
         aliases:
           - vpn.sandbox.testplay.io
+          - vault.sandbox.testplay.io
       openbao:
         ipv4_address: 172.20.0.10
-        aliases:
-          - vault.sandbox.testplay.io
     ports:
       - 443:443
       - 80:80
