@@ -146,10 +146,11 @@ vault write -namespace=sandbox identity/oidc/key/default \
 vault write -namespace=sandbox identity/oidc/scope/email template="$(cat $CONFIG/vault/email.hcl | base64)"
 vault write -namespace=sandbox identity/oidc/scope/groups template="$(cat $CONFIG/vault/groups.hcl | base64)"
 vault write -namespace=sandbox identity/oidc/scope/username template="$(cat $CONFIG/vault/username.hcl | base64)"
+vault write -namespace=sandbox identity/oidc/scope/profile template="$(cat $CONFIG/vault/profile.hcl | base64)"
 
 vault write -namespace=sandbox identity/oidc/provider/default \
   allowed_client_ids="*" \
-  scopes_supported=groups,email,username \
+  scopes_supported=groups,email,username,profile \
   issuer=$BAO_ADDR
 
 vault write -namespace=sandbox identity/oidc/role/default \
