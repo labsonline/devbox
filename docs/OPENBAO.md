@@ -112,7 +112,7 @@ vault write -namespace=sandbox identity/entity \
   disabled=false \
   metadata=email=admin@testplay.io \
   name=admin \
-  policies=superuser
+  policies=auth,superuser
 ADMIN_ID=$(vault read -namespace=sandbox -field=id identity/entity/name/admin)
 
 vault write -namespace=sandbox identity/group member_entity_ids=$ADMIN_ID name=admins policies=default,admin,ssh
@@ -129,9 +129,7 @@ vault write -namespace=sandbox identity/entity-alias \
 
 # configure admin user
 vault write -namespace=sandbox auth/userpass/users/admin \
-  password=$$BAO_INITIAL_ADMIN_PASSWORD \
-  token_policies=auth \
-  token_ttl=1h
+  password=$BAO_INITIAL_ADMIN_PASSWORD
 
 # configure oidc
 vault write -namespace=sandbox identity/oidc/assignment/admins group_ids=$ADMIN_GROUP_ID
