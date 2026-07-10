@@ -4,10 +4,6 @@
 # GENERATED FILE NOTICE: netplan.yaml is rendered from this template by
 # host-side envsubst - edit the template and provision.env, never the
 # rendered netplan.yaml.
-#
-#   set -a; source config/provision.env; set +a
-#   envsubst '${NETPLAN_OAM_MAC} ${NETPLAN_PXE_MAC} ${NETPLAN_NAMESERVER_1} ${NETPLAN_NAMESERVER_2} ${NETPLAN_SEARCH_DOMAIN}' \
-#     <config/netplan.yaml.tmpl >config/netplan.yaml
 network:
   version: 2
   ethernets:

@@ -2,23 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 schubert@anselm.es
 #
-# GENERATED FILE NOTICE: user-data is rendered from this template by
-# yq - edit the template and provision.env, never the rendered
-# user-data. yq substitutes ${VAR} in every string scalar (multi-line
-# values like the CA PEMs land as proper block scalars) and, when the
-# CIDATA_CA_*_PEM vars are empty, prunes the CA write_files entries and
-# the update-ca-certificates runcmd.
-#
-#   set -a; source config/provision.env; set +a
-#   yq '(.. | select(tag == "!!str")) |= envsubst(nu) |
-#     with(select(strenv(CIDATA_CA_ROOT_PEM) == "");
-#       del(.autoinstall["user-data"].write_files[] | select(.path == "/usr/local/share/ca-certificates/ca-root.crt"))) |
-#     with(select(strenv(CIDATA_CA_INTERMEDIATE_PEM) == "");
-#       del(.autoinstall["user-data"].write_files[] | select(.path == "/usr/local/share/ca-certificates/ca-intermediate.crt"))) |
-#     with(select(strenv(CIDATA_CA_ROOT_PEM) == "" and strenv(CIDATA_CA_INTERMEDIATE_PEM) == "");
-#       del(.autoinstall["user-data"].runcmd[] | select(. == "update-ca-certificates")) |
-#       del(.autoinstall["user-data"].runcmd | select(length == 0)))' \
-#     config/cidata/user-data.tmpl >config/cidata/user-data
+# GENERATED FILE NOTICE: user-data is rendered from this template
 autoinstall:
   version: 1
   locale: en_CA

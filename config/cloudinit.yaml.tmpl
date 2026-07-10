@@ -6,10 +6,6 @@
 # host-side envsubst - edit the template and provision.env, never the
 # rendered cloudinit.yaml. Substitution is scoped: the sha512crypt hash
 # contains $-sequences envsubst must not touch.
-#
-#   set -a; source config/provision.env; set +a
-#   envsubst '${CLOUDINIT_FQDN} ${CLOUDINIT_HOSTNAME} ${CLOUDINIT_PASSWORD_HASH} ${SSH_AUTHORIZED_KEY}' \
-#     <config/cloudinit.yaml.tmpl >config/cloudinit.yaml
 fqdn: ${CLOUDINIT_FQDN}
 hostname: ${CLOUDINIT_HOSTNAME}
 manage_etc_hosts: true
