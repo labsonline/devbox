@@ -45,7 +45,7 @@ services:
         - -fs
         - http://127.0.0.1:80/
   netbird:
-    image: netbirdio/netbird-server:${NETBIRD_IMAGE_TAG:-0.74.2}
+    image: netbirdio/netbird-server:${NETBIRD_IMAGE_TAG:-0.74.3}
     container_name: netbird
     restart: unless-stopped
     cap_add:
