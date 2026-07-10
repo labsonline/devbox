@@ -54,3 +54,17 @@ openbao:
   hosts:
     - bao.sandbox.testplay.io
     - vault.sandbox.testplay.io
+redfish:
+  CN: redfish.sandbox.testplay.io
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: ON
+      ST: Toronto
+      O: Sandbox
+      OU: Certificate Authority
+  hosts:
+    - redfish.sandbox.testplay.io
+    - $SUSHY_LISTEN_IP
