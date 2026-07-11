@@ -271,8 +271,18 @@ bao login -method=userpass username=admin
 
 # TODO: retrieve ssh ca
 # TODO: sign host and ssh keys
+
 # TODO: use approle
+vault read -namespace=sandbox -field=role_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/role-id
+vault write -force -namespace=sandbox -field=secret_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/secret-id
+
 # TODO: add and retrieve secrets
+# secret/ is kv-v2: use `kv put`, and write all keys in one call — a
+# second `kv put` to the same path replaces the previous data
+vault kv put -namespace=sandbox -mount=secret maas/tsig \
+  "$BIND_TSIG_CERT_MANAGER_NAME=$BIND_TSIG_CERT_MANAGER_SECRET" \
+  "$BIND_TSIG_EXTERNAL_DNS_NAME=$BIND_TSIG_EXTERNAL_DNS_SECRET"
+
 # TODO: retrieve oidc client creds
 ```
 
