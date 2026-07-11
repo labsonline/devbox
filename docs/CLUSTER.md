@@ -45,6 +45,9 @@ yq '(.. | select(tag == "!!str")) |= envsubst(nu) |
   config/cluster/cluster.yaml.tmpl >config/cluster/cluster.yaml
 ```
 
+> [!IMPORTANT]
+> for **kcm**, remove fluxcd helmchart extension
+
 ## Deploy
 
 ```sh

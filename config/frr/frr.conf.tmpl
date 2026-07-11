@@ -19,6 +19,7 @@ router bgp ${FRR_LOCAL_ASN}
  neighbor FABRIC remote-as ${FRR_PEER_ASN}
  neighbor FABRIC bfd
  neighbor FABRIC timers 15 45
+ ! FIXME: additionally add range for kcm cluster
  bgp listen range ${FRR_LISTEN_RANGE} peer-group FABRIC
 ${FRR_LISTEN_RANGE_V6_LINE}
  !
