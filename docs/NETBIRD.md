@@ -24,8 +24,12 @@ environment.
   gitignored `config.yaml`
 - Image tags pinned via `NETBIRD_IMAGE_TAG` /
   `NETBIRD_DASHBOARD_IMAGE_TAG` with sane defaults
-- Hardened: `cap_drop: ALL` (server adds only `NET_BIND_SERVICE` for its
-  in-container `:80` listener), `no-new-privileges`
+- Hardened: `cap_drop: ALL`, `no-new-privileges`; the server runs as the
+  non-root `65532:65532` (a one-shot `setup` service chowns the data
+  volume, and docker's default `ip_unprivileged_port_start=0` lets it
+  bind `:80` in its own netns with no capabilities). The dashboard image
+  cannot run non-root (supervisord and its init scripts require root),
+  so it keeps a minimal capability set instead
 
 ## Configuration
 
@@ -58,6 +62,19 @@ The stack joins the external `netbird` network, so
 ```sh
 cp config/netbird/dashboard.example.env config/netbird/dashboard.env   # fill in secrets
 docker compose -f config/netbird/compose.yml up -d
+```
+
+To manage the stack with systemd, install
+[config/netbird/netbird.service](../config/netbird/netbird.service)
+(adjust `WorkingDirectory` to where the compose file lives on the
+host). The unit requires `traefik.service` (owner of the external
+network) and loads `netbird.env` via `EnvironmentFile=` for image
+pinning:
+
+```sh
+sudo cp config/netbird/netbird.service /etc/systemd/system/netbird.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now netbird.service
 ```
 
 <!-- TODO: configure - groups, networks, nameservers, users, peers -->
