@@ -10,6 +10,13 @@ services:
       - NET_BIND_SERVICE # bind port 53
     security_opt:
       - no-new-privileges:true
+    # networks:
+    #   - bind
+    # ports:
+    #   - ${BIND_NS_IPV4}:53:53/udp
+    #   - ${BIND_NS_IPV4}:53:53/tcp
+    #   - "[${BIND_NS_IPV6}]:53:53/udp"
+    #   - "[${BIND_NS_IPV6}]:53:53/tcp"
     volumes:
       # Config: read-only.
       - ./named.conf:/etc/bind/named.conf:ro
