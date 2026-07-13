@@ -19,8 +19,11 @@ environment.
   from `BAO_INITIAL_ADMIN_PASSWORD`
 - Own TLS listener on `:8200` with a cfssl-issued certificate from the
   internal PKI (Traefik terminates the public wildcard in front)
-- Hardened: `cap_drop: ALL` + `IPC_LOCK`, `no-new-privileges`
+- Hardened: `cap_drop: ALL` + `IPC_LOCK`, `no-new-privileges`,
+  explicit non-root `user: 100:1000` (openbao:openbao in the image)
 - File storage backend in the `data` named volume
+- systemd-managed via [openbao.service](../config/openbao/openbao.service);
+  enabling it also creates a `vault.service` alias
 
 ## Configuration
 
@@ -67,7 +70,22 @@ The stack joins the external `openbao` network, so
 [Traefik](TRAEFIK.md#installation) must be up first:
 
 ```sh
-docker compose -f config/openbao/compose.yaml up -d --build
+docker compose -f config/openbao/compose.yml up -d --build
+```
+
+To manage the stack with systemd, install
+[config/openbao/openbao.service](../config/openbao/openbao.service)
+(adjust `WorkingDirectory` to where the compose file lives on the
+host). The unit requires `traefik.service` (owner of the external
+network) and uses `docker compose up -d --build --wait`, which blocks
+until the `/v1/sys/health` healthcheck passes — initialized,
+auto-unsealed, and active. Enabling it also creates a `vault.service`
+alias, so `systemctl status/restart vault` work too:
+
+```sh
+sudo cp config/openbao/openbao.service /etc/systemd/system/openbao.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now openbao.service
 ```
 
 <!-- TODO: configuration -->

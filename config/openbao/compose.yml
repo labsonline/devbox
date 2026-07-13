@@ -6,6 +6,10 @@ services:
       dockerfile: Dockerfile
     container_name: openbao
     restart: unless-stopped
+    # The image already drops to this user (USER openbao in the Dockerfile);
+    # pin it here so a base-image change can't silently reintroduce root.
+    # 100:1000 is openbao:openbao in ghcr.io/openbao/openbao-hsm-ubi.
+    user: 100:1000
     cap_add:
       - IPC_LOCK
     cap_drop:
