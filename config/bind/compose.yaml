@@ -1,7 +1,8 @@
----
 services:
   bind:
     image: ubuntu/bind9:${BIND_IMAGE_TAG:-9.20-26.04_edge}
+    container_name: bind
+    restart: unless-stopped
     network_mode: host
     cap_drop:
       - ALL
