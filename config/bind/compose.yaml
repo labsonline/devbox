@@ -42,4 +42,8 @@ services:
         - CMD
         - rndc
         - status
-    restart: unless-stopped
+
+# networks:
+#   bind:
+#     name: bind
+#     external: false
