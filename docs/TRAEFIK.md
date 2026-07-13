@@ -20,8 +20,10 @@ where it fits in the full environment.
   labels and name their network with `traefik.docker.network`
 - File-provider certificate store ([tls.yml](../config/traefik/tls.yml))
   with `watch=true` — renewals are picked up in place, no restart
-- Hardened: `cap_drop: ALL` + `NET_BIND_SERVICE`, `no-new-privileges`,
-  read-only docker socket
+- Hardened: runs as a non-root user (`65532`) with `cap_drop: ALL`,
+  `no-new-privileges`, and a read-only docker socket; the container-netns
+  sysctl `net.ipv4.ip_unprivileged_port_start=0` stands in for
+  `NET_BIND_SERVICE`, which never applies to non-root users
 
 ## Certificates
 
@@ -50,12 +52,43 @@ separate cfssl-issued certificate
 
 ## Installation
 
+The container runs as a non-root user, which reaches the docker socket
+through the host docker group — render that group's GID into
+`traefik.env` (gitignored, next to the compose file) before the first
+`up`. The file must hold the resolved number: neither systemd's
+`EnvironmentFile=` nor compose expands `$( )` or accepts `export`, so
+let the shell run the lookup while writing the file:
+
 ```sh
-docker compose -f config/traefik/compose.yaml up -d
+echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >config/traefik/traefik.env
+
+docker compose --env-file config/traefik/traefik.env \
+  -f config/traefik/compose.yml up -d
 ```
 
-This creates the `netbird` and `openbao` networks; bring up the app
-stacks afterwards.
+On a deployed host the same line targets the unit's working directory,
+e.g. `>/opt/devbox/traefik/traefik.env`; the systemd unit loads it via
+`EnvironmentFile=`. Manual runs must pass `--env-file` (compose only
+auto-reads a file literally named `.env`). This creates the `netbird`
+and `openbao` networks; bring up the app stacks afterwards. If the
+variable is missing, compose refuses to start with a `required variable
+DOCKER_GID` error; if the GID is stale (e.g. the file was copied from
+another host), Traefik starts but the docker provider logs `permission
+denied` on `/var/run/docker.sock` and no routers load.
+
+To manage the stack with systemd, install
+[config/traefik/traefik.service](../config/traefik/traefik.service)
+(adjust `WorkingDirectory` to where the compose file lives on the
+host). The unit loads `traefik.env` via `EnvironmentFile=` and uses
+`docker compose up -d --wait`, so the dependent stacks (NetBird,
+OpenBao — their units order `After=traefik.service`) start against a
+live ingress:
+
+```sh
+sudo cp config/traefik/traefik.service /etc/systemd/system/traefik.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now traefik.service
+```
 
 ## Adding a service
 

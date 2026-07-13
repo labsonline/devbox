@@ -1,0 +1,45 @@
+# Shared Traefik ingress for the docker infra services, managed via
+# docker compose. Owns the netbird and openbao networks, so it must be
+# up before those stacks (their units order After= this one). See
+# docs/TRAEFIK.md for the wildcard certificate setup.
+#
+# Install (adjust WorkingDirectory to where this stack lives on the host):
+#   echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> /opt/devbox/traefik/traefik.env
+#   sudo cp config/traefik/traefik.service /etc/systemd/system/traefik.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now traefik.service
+#
+# On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
+# docs/PODMAN.md) and docker.service with podman.socket in [Unit].
+
+[Unit]
+Description=Traefik ingress (docker compose)
+Documentation=file://%E/../docs/TRAEFIK.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Runs as admin; the user must be in the docker group to reach the socket.
+User=admin
+Group=admin
+WorkingDirectory=/opt/devbox/traefik
+# Compose interpolates ${DOCKER_GID} (host docker group, for the non-root
+# traefik user to reach docker.sock) from the environment; systemd loads it
+# here since compose only auto-reads a file literally named `.env`. Must
+# hold a resolved numeric GID — EnvironmentFile expands no $( ) and accepts
+# no `export`; render it with the echo from the install steps above. '-' so
+# a missing file surfaces as compose's self-explanatory DOCKER_GID
+# interpolation error rather than a unit load failure.
+EnvironmentFile=-/opt/devbox/traefik/traefik.env
+# --wait blocks until the container healthcheck (traefik healthcheck --ping)
+# passes, so dependent stacks start against a live ingress.
+ExecStart=/usr/bin/docker compose -f compose.yml up -d --wait --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.yml down
+ExecReload=/usr/bin/docker compose -f compose.yml restart traefik
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
