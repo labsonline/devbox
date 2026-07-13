@@ -95,6 +95,14 @@ Deploy in this order — Traefik owns the docker networks the NetBird and
 OpenBao stacks join as external; BIND and FRR are independent
 host-network stacks.
 
+Each stack ships a systemd unit (`config/<name>/<name>.service`, install
+steps in each service's page) whose `WorkingDirectory` expects the
+stack at `/opt/devbox/<name>` on the host. The units encode the
+ordering: `netbird.service` and `openbao.service` require and order
+after `traefik.service`, so `systemctl enable --now` brings the
+dependencies up in sequence. Enabling `openbao.service` also creates a
+`vault.service` alias.
+
 ### Traefik
 
 Issue the wildcard certificate and start the shared ingress —
@@ -199,10 +207,10 @@ sudo update-ca-certificates
 ```sh
 k0sctl reset -c config/cluster/cluster.yaml    # or: kind delete cluster
 docker compose -f config/netbird/compose.yml down -v    # -v wipes peers
-docker compose -f config/openbao/compose.yaml down      # keep volumes = keep secrets
-docker compose -f config/traefik/compose.yaml down
-docker compose -f config/frr/compose.yaml down
-docker compose -f config/bind/compose.yaml down
+docker compose -f config/openbao/compose.yml down      # keep volumes = keep secrets
+docker compose -f config/traefik/compose.yml down
+docker compose -f config/frr/compose.yml down
+docker compose -f config/bind/compose.yml down
 rm -f "config/bind/zones/db.${BIND_ZONE}"*   # zone data + journal; keeps db.zone.tmpl
 # remove parent-zone delegation if the zone won't return
 ```
