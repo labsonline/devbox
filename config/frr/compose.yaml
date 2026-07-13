@@ -6,15 +6,21 @@ services:
   setup:
     image: busybox:latest
     network_mode: none
+    restart: "no"
     command: >-
       sh -c 'rm -rf /var/tmp/frr/watchfrr.* 2>/dev/null;
              chown -R 100:101 /var/lib/frr /var/tmp/frr'
     volumes:
       - lib:/var/lib/frr
       - tmp:/var/tmp/frr
-    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
   frr:
     image: quay.io/frrouting/frr:${FRR_IMAGE_TAG:-10.2.1}
+    container_name: frr
     network_mode: host
     restart: unless-stopped
     # Run as frr (uid=100, gid=101): zprivs_init sees EUID != 0 and skips
@@ -43,6 +49,11 @@ services:
       - run:/var/run/frr
       - lib:/var/lib/frr
       - tmp:/var/tmp/frr
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
     healthcheck:
       start_period: 10s
       interval: 30s
