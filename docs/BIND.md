@@ -3,25 +3,57 @@
 Authoritative BIND9 for the sandbox zone. Serves RFC2136 dynamic DNS
 updates to **external-dns** (full zone) and **cert-manager** ACME
 DNS-01 (`_acme-challenge` TXT only), gated by separate TSIG keys with
-least-privilege `update-policy`. Dual-stack; no recursion. Runs from
-its own compose stack
-([config/bind/compose.yaml](../config/bind/compose.yaml)) — on the
+least-privilege `update-policy`. Dual-stack; recursion is limited to
+local networks (VPN clients) and forwarded to upstream resolvers. Runs
+from its own compose stack
+([config/bind/compose.yml](../config/bind/compose.yml)) — on the
 container host for the ephemeral kind environment, or directly inside
 the VM for the persistent k0s environment. See
 [RUNBOOK.md](RUNBOOK.md#bind) for where it fits in the full
 environment.
+
+## Table of Contents
+
+- [Features](#features)
+- [Installation](#installation)
+- [Integration](#integration)
+- [Usage](#usage)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
 
 ## Features
 
 - RFC2136 dynamic updates with per-consumer TSIG (hmac-sha256)
 - `update-policy` least-privilege: cert-manager scoped to TXT records
   only (ACME DNS-01); external-dns gets full zone write
-- TSIG secrets generated with `openssl rand -base64 32` (see
+- TSIG and rndc secrets generated with `openssl rand -base64 32` (see
   Installation)
 - Dual-stack: listens on all IPv4/IPv6 interfaces; optional AAAA glue
 - Config rendered on the host (envsubst) — stock image entrypoint,
-  minimal capabilities (`NET_BIND_SERVICE` only), `no-new-privileges`
-- Zone file seeded on first render; BIND owns it thereafter (journals)
+  non-root (`_daemon_`, uid 584792), all capabilities dropped,
+  `no-new-privileges`
+- Zone file seeded on first render; a one-shot `setup` container hands
+  `zones/` to the container user, and BIND owns it thereafter (journals)
+- Healthcheck via `rndc status` on the localhost control channel,
+  keyed by the rendered `rndc.key`
+
+> [!IMPORTANT]
+> The container runs as the image's non-root `_daemon_` user
+> (uid 584792) with **all** capabilities dropped. Under
+> `network_mode: host` a non-root user cannot bind port 53 by default
+> (ports below 1024 are privileged, and `cap_add` never grants ambient
+> capabilities to a non-root user), so the host must lower the
+> threshold: `net.ipv4.ip_unprivileged_port_start=53`.
+> [bind.service](../config/bind/bind.service) sets it on every start
+> (`ExecStartPre=+`); for manual runs set it once via `sysctl.d` (see
+> Installation). Without it named logs
+> `creating IPv4 interface ... failed; interface ignored` on every
+> interface and serves nothing. Tradeoff: the sysctl is host-wide, so
+> ports ≥ 53 become bindable by any local user — acceptable on a
+> single-purpose sandbox VM. Contrast with [FRR.md](FRR.md): named
+> needs no capabilities at all, so a compose `user:` override works
+> here; FRR's daemons must retain kernel capabilities and therefore
+> start as root and drop to `frr` themselves.
 
 ## Installation
 
@@ -32,18 +64,29 @@ defaults to `sandbox.testplay.io`; set `BIND_ZONE` for another
 
 ```sh
 cp config/bind/bind.example.env config/bind/bind.env   # set BIND_ZONE and BIND_NS_IPV4 at minimum
-# generate TSIG secrets once and append to bind.env
+# generate TSIG and rndc secrets once and append to bind.env
 echo "BIND_TSIG_EXTERNAL_DNS_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env  # FIXME: use sed to update value
 echo "BIND_TSIG_CERT_MANAGER_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env  # FIXME: use sed to update value
+echo "BIND_RNDC_SECRET=$(openssl rand -base64 32)" >>config/bind/bind.env               # FIXME: use sed to update value
 set -a; source config/bind/bind.env; set +a
-export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns1 IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
 envsubst <config/bind/named.conf.keys.tmpl >config/bind/named.conf.keys
 envsubst <config/bind/named.conf.local.tmpl >config/bind/named.conf.local
+envsubst <config/bind/rndc.key.tmpl >config/bind/rndc.key
 envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE}' \
   <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
-chmod 777 config/bind/zones   # BIND writes journals here (ephemeral data only)
-docker compose -f config/bind/compose.yaml up -d
+# allow the non-root container user to bind port 53 (persistent; see note above)
+echo 'net.ipv4.ip_unprivileged_port_start=53' | sudo tee /etc/sysctl.d/90-bind-port53.conf
+sudo sysctl --system
+docker compose -f config/bind/compose.yml up -d
 ```
+
+> [!NOTE]
+> No `chmod`/`chown` on `zones/` is needed: the one-shot `setup`
+> service in the compose stack chowns it to the container user
+> (`_daemon_`, uid 584792) before named starts. Host-side edits to
+> zone data after the first start require `sudo` (see the reset flow
+> below).
 
 After adding secrets to `bind.env`, copy them out for the Kubernetes
 Secret objects (see [Integration](#integration) below).
@@ -54,20 +97,38 @@ After changing `bind.env`, re-render and restart:
 set -a; source config/bind/bind.env; set +a
 envsubst <config/bind/named.conf.keys.tmpl >config/bind/named.conf.keys
 envsubst <config/bind/named.conf.local.tmpl >config/bind/named.conf.local
-docker compose -f config/bind/compose.yaml restart bind
+envsubst <config/bind/rndc.key.tmpl >config/bind/rndc.key
+docker compose -f config/bind/compose.yml restart bind
 ```
+
+To manage the stack with systemd, install
+[config/bind/bind.service](../config/bind/bind.service) (adjust
+`WorkingDirectory` to where the compose file lives on the host):
+
+```sh
+sudo cp config/bind/bind.service /etc/systemd/system/bind.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now bind.service
+```
+
+The unit uses `docker compose up -d --wait`, which blocks until the
+`rndc status` healthcheck passes — so `rndc.key` must be rendered
+before the first start.
 
 To reset zone data, remove the rendered zone file (and its journal) and
 re-seed from the template:
 
 ```sh
-docker compose -f config/bind/compose.yaml down
+docker compose -f config/bind/compose.yml down
+# zones/ is owned by the container user (uid 584792) after first start;
+# take it back before re-seeding (the setup service re-chowns on next up)
+sudo chown -R "$(id -u):$(id -g)" config/bind/zones
 rm -f "config/bind/zones/db.${BIND_ZONE}"*
 set -a; source config/bind/bind.env; set +a
-export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns1 IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
 envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE}' \
   <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
-docker compose -f config/bind/compose.yaml up -d
+docker compose -f config/bind/compose.yml up -d
 ```
 
 > [!CAUTION]
@@ -147,7 +208,7 @@ spec:
 
 ```sh
 # Check BIND status
-docker compose -f config/bind/compose.yaml exec bind rndc status
+docker compose -f config/bind/compose.yml exec bind rndc status
 
 # Verify dynamic update (requires bind-utils / dnsutils on the host)
 nsupdate -y hmac-sha256:<BIND_TSIG_EXTERNAL_DNS_NAME>:<SECRET> <<'EOF'
@@ -159,16 +220,45 @@ EOF
 dig @<BIND_NS_IPV4> test.<BIND_ZONE> A
 
 # Inspect the zone
-docker compose -f config/bind/compose.yaml exec bind rndc dumpdb -zones
+docker compose -f config/bind/compose.yml exec bind rndc dumpdb -zones
 ```
+
+## Troubleshooting
+
+The image supervises named with pebble, and `docker compose logs` only
+shows pebble's supervisor lines (start attempts, backoff, exit codes) —
+not named's own output. To see why named actually failed, read the
+service log:
+
+```sh
+docker compose -f config/bind/compose.yml exec bind pebble logs dns-server
+```
+
+Failure signatures seen in practice:
+
+- `directory '/var/cache/bind' is not writable` — the `setup` service
+  did not run (e.g. `docker compose up bind` alone, or `zones/` was
+  re-chowned on the host after the last `up`)
+- `creating IPv4 interface ... failed; interface ignored` on every
+  interface — named is running but could not bind port 53;
+  `net.ipv4.ip_unprivileged_port_start` was not lowered to 53 (see
+  Installation), or another process holds the port
+- `rndc: neither /etc/bind/rndc.conf nor /etc/bind/rndc.key was found` —
+  `rndc.key` was not rendered or its mount is missing; the healthcheck
+  can never pass without it
+
+The image is chiseled: there is no shell inside the container, so
+`docker exec bind sh` fails. Use `docker top bind` from the host to
+inspect processes, and `pebble logs` / `rndc` for everything else.
 
 ## Development
 
 Commit only: `config/bind/named.conf`, `config/bind/named.conf.options`,
 `config/bind/named.conf.keys.tmpl`, `config/bind/named.conf.local.tmpl`,
-`config/bind/zones/db.zone.tmpl`, `config/bind/compose.yaml`,
+`config/bind/rndc.key.tmpl`, `config/bind/zones/db.zone.tmpl`,
+`config/bind/compose.yml`, `config/bind/bind.service`,
 `config/bind/bind.example.env`, and this document. The rendered
-`named.conf.keys`, `named.conf.local`, `bind.env`, and zone files are
-generated/secret and gitignored.
+`named.conf.keys`, `named.conf.local`, `rndc.key`, `bind.env`, and zone
+files are generated/secret and gitignored.
 When promoting to the monorepo, replace `envsubst` rendering with Jinja2
 from `group_vars/all.yml`; TSIG secrets move to OpenBao.

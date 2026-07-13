@@ -1,4 +1,5 @@
 named.conf.keys
 named.conf.local
+rndc.key
 zones/*
 !zones/*.tmpl

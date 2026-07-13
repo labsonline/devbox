@@ -1,0 +1,43 @@
+# Authoritative BIND9 for the sandbox zone, managed via docker compose.
+# See docs/BIND.md for rendering named.conf.keys / named.conf.local /
+# zone data before first start.
+#
+# Install (adjust WorkingDirectory to where this stack lives on the host):
+#   sudo cp config/bind/bind.service /etc/systemd/system/bind.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now bind.service
+#
+# On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
+# docs/PODMAN.md) and docker.service with podman.socket in [Unit].
+
+[Unit]
+Description=BIND9 (docker compose)
+Documentation=file://%E/../docs/BIND.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Runs as admin; the user must be in the docker group to reach the socket.
+User=admin
+Group=admin
+WorkingDirectory=/opt/devbox/bind
+# Optional: compose only needs BIND_IMAGE_TAG (has a default), but load
+# bind.env if present so image pinning follows the env file.
+EnvironmentFile=-/opt/devbox/bind/bind.env
+# named runs as the image's non-root _daemon_ user (uid 584792) under
+# network_mode: host; lower the privileged-port threshold so it can bind
+# port 53. Host-wide tradeoff: ports >= 53 become bindable by any local
+# user — acceptable on this single-purpose VM. The '+' prefix runs this
+# step with full privileges even though the unit runs as admin.
+ExecStartPre=+/usr/sbin/sysctl -qw net.ipv4.ip_unprivileged_port_start=53
+# --wait blocks until the container healthcheck (rndc status) passes.
+ExecStart=/usr/bin/docker compose -f compose.yml up -d --wait --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.yml down
+ExecReload=/usr/bin/docker compose -f compose.yml restart bind
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
