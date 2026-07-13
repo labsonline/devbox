@@ -28,6 +28,11 @@ services:
       # Zone data: seeded by envsubst; BIND writes journals here.
       # chmod 777 applied after rendering (ephemeral only).
       - ./zones:/var/cache/bind
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
     healthcheck:
       start_period: 10s
       interval: 30s
