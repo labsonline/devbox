@@ -8,7 +8,7 @@
 $ORIGIN ${BIND_ZONE}.
 $TTL    ${BIND_DEFAULT_TTL}
 
-@   IN  SOA ns1.${BIND_ZONE}. hostmaster.${BIND_ZONE}. (
+@   IN  SOA ns.${BIND_ZONE}. hostmaster.${BIND_ZONE}. (
             2000000001  ; serial (managed by BIND after first start)
             3600        ; refresh
             900         ; retry
@@ -16,16 +16,20 @@ $TTL    ${BIND_DEFAULT_TTL}
             ${BIND_DEFAULT_TTL} ) ; negative TTL
 
 ; Name servers
-@   IN  NS  ns1.${BIND_ZONE}.
+@   IN  NS  ns.${BIND_ZONE}.
 
 ; Glue records
-ns1 IN  A       ${BIND_NS_IPV4}
+ns IN  A       ${BIND_NS_IPV4}
 ${BIND_NS_AAAA_LINE}
 
-; VPN record
-vpn IN A    127.0.0.1
-vpn IN AAAA ::1
+; FIXME: VPN record
+;vpn IN A    ${BIND_NS_IPV4}
+;vpn IN AAAA ${BIND_NS_IPV6}
 
-; Vault record
-vault IN A    127.0.0.1
-vault IN AAAA ::1
+; FIXME: Vault record
+;vault IN A    ${BIND_NS_IPV4}
+;vault IN AAAA ${BIND_NS_IPV6}
+
+; FIXME: Redfish record
+;redfish IN A    ${BIND_NS_IPV4}
+;redfish IN AAAA ${BIND_NS_IPV6}
