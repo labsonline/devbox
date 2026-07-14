@@ -19,3 +19,18 @@ zone "${BIND_ZONE}" {
 
   allow-transfer { key "externaldns"; };  // AXFR for external-dns reads
 };
+
+// MAAS-managed subdomain. static-stub (not forward): this server is
+// authoritative for ${BIND_ZONE}, so a forward zone would never be
+// consulted — named answers NXDOMAIN from the parent zone before
+// recursion starts. A static-stub zone claims a real slot in the zone
+// table, overriding parent-zone authority without needing an NS
+// delegation in the (dynamic, re-seeded) zone data.
+zone "maas.${BIND_ZONE}" {
+  type static-stub;
+  forwarders { };  // cancel global "forward only" so server-addresses are queried
+  server-addresses {
+    ${MAAS_DNS_IP};
+    ${MAAS_DNS_IPv6};
+  };
+};
