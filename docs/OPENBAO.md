@@ -119,6 +119,7 @@ vault policy write -namespace=sandbox auth $CONFIG/policy/vault/auth.hcl
 vault policy write -namespace=sandbox oidc $CONFIG/policy/vault/oidc.hcl
 vault policy write -namespace=sandbox pki $CONFIG/policy/vault/pki.hcl
 vault policy write -namespace=sandbox ssh $CONFIG/policy/vault/ssh.hcl
+vault policy write -namespace=sandbox superuser $CONFIG/policy/vault/eso.hcl
 vault policy write -namespace=sandbox superuser $CONFIG/policy/vault/su.hcl
 
 # configure auth
@@ -247,7 +248,7 @@ vault write -namespace=sandbox pki/roles/$DOMAIN_NAME \
   server_auth=true \
   max_ttl=720h
 
-vault write -namespace=sandbox pki/config/cluster aia_path=$BAO_ADDR/v1/pki path=$BAO_ADDR/v1/pki
+vault write -namespace=sandbox pki/config/cluster aia_path=$BAO_ADDR/v1/sandbox/pki path=$BAO_ADDR/v1/sandbox/pki
 vault write -namespace=sandbox pki/config/urls \
   issuing_certificates=$BAO_ADDR/v1/pki/issuer/$INTERMEDIATE_CA_ID/der \
   crl_distribution_points=$BAO_ADDR/v1/pki/issuer/$INTERMEDIATE_CA_ID/crl/der \
@@ -272,7 +273,12 @@ vault write -namespace=sandbox  auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME \
   token_ttl=1h \
   token_policies=pki
 
-# TODO: external-secret approle
+# external-secret approle
+vault write -namespace=sandbox  auth/approle/role/externalsecret \
+  secret_id_ttl=24h \
+  token_max_ttl=4h \
+  token_ttl=1h \
+  token_policies=eso
 
 # enable kv
 vault secrets enable -namespace=sandbox -path=secret kv-v2
@@ -293,6 +299,8 @@ bao login -method=userpass username=admin
 # TODO: use approle
 vault read -namespace=sandbox -field=role_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/role-id
 vault write -force -namespace=sandbox -field=secret_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/secret-id
+vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
+vault write -force -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id
 
 # TODO: add and retrieve secrets
 # secret/ is kv-v2: use `kv put`, and write all keys in one call — a
