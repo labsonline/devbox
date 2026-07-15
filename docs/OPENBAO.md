@@ -116,10 +116,10 @@ vault namespace create sandbox
 # configure policies
 vault policy write -namespace=sandbox admin $CONFIG/policy/vault/admin.hcl
 vault policy write -namespace=sandbox auth $CONFIG/policy/vault/auth.hcl
+vault policy write -namespace=sandbox eso $CONFIG/policy/vault/eso.hcl
 vault policy write -namespace=sandbox oidc $CONFIG/policy/vault/oidc.hcl
 vault policy write -namespace=sandbox pki $CONFIG/policy/vault/pki.hcl
 vault policy write -namespace=sandbox ssh $CONFIG/policy/vault/ssh.hcl
-vault policy write -namespace=sandbox superuser $CONFIG/policy/vault/eso.hcl
 vault policy write -namespace=sandbox superuser $CONFIG/policy/vault/su.hcl
 
 # configure auth
@@ -282,8 +282,6 @@ vault write -namespace=sandbox  auth/approle/role/externalsecret \
 
 # enable kv
 vault secrets enable -namespace=sandbox -path=secret kv-v2
-
-# TODO: add infra credentials
 ```
 
 ## Usage
@@ -296,13 +294,11 @@ bao login -method=userpass username=admin
 # TODO: retrieve ssh ca
 # TODO: sign host and ssh keys
 
-# TODO: use approle
-vault read -namespace=sandbox -field=role_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/role-id
-vault write -force -namespace=sandbox -field=secret_id auth/approle/role/$BIND_TSIG_CERT_MANAGER_NAME/secret-id
+# use approle
 vault read -namespace=sandbox -field=role_id auth/approle/role/externalsecret/role-id
 vault write -force -namespace=sandbox -field=secret_id auth/approle/role/externalsecret/secret-id
 
-# TODO: add and retrieve secrets
+# add and retrieve secrets
 # secret/ is kv-v2: use `kv put`, and write all keys in one call — a
 # second `kv put` to the same path replaces the previous data
 vault kv put -namespace=sandbox -mount=secret maas/tsig \
