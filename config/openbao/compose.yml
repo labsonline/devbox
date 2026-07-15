@@ -23,7 +23,7 @@ services:
     volumes:
       - ./openbao.hcl:/openbao/config/openbao.hcl:ro
       - ./certs:/openbao/certs:ro
-      - data:/openbao/data
+      - data:/openbao/file
       - tokens:/var/lib/softhsm/tokens
     command:
       - server
