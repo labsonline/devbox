@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: netplan.yaml is rendered from this template by
+# host-side envsubst - edit the template and provision.env, never the
+# rendered netplan.yaml.
+network:
+  version: 2
+  bridges:
+    pxe:
+      macaddress: 54:54:00:e9:36:aa
+      interfaces:
+        - pxe1
+        - pxe2
+        - pxe3
+      parameters:
+        stp: false
+        forward-delay: 0
+      addresses:
+        - 10.20.30.254/24
+        - fd10:20:30::254/64
+  ethernets:
+    oam:
+      dhcp4: false
+      dhcp6: false
+      set-name: oam
+      mtu: 1500
+      match:
+        macaddress: 54:54:00:23:93:2c
+      addresses:
+        - 192.168.105.99/24
+        - fd06:55a8:3996:1320:5654:ff:fe23:932c/64
+      routes:
+        - to: default
+          via: 192.168.105.1
+        - to: default
+          via: fe80::341f:1dff:fe14:7564
+          on-link: true
+      nameservers:
+        addresses:
+          - 192.168.105.103
+          - fd06:55a8:3996:1320:5654:ff:fed8:493c
+        search:
+          - maas.sandbox.testplay.io
+          - sandbox.testplay.io
+    pxe1:
+      set-name: pxe1
+      match:
+        macaddress: 54:54:00:e9:36:01
+    pxe2:
+      set-name: pxe2
+      match:
+        macaddress: 54:54:00:e9:36:02
+    pxe3:
+      set-name: pxe3
+      match:
+        macaddress: 54:54:00:e9:36:03
