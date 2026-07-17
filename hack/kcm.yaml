@@ -29,13 +29,13 @@ network:
           - fd06:55a8:3996:1320:5654:ff:fed8:493c
         search:
           - sandbox.testplay.io
-    pxe:
-      dhcp4: false
-      dhcp6: false
-      set-name: pxe
-      mtu: 1500
-      match:
-        macaddress: 54:54:00:9a:ae:44
-      addresses:
-        - 10.20.30.2/24
-        - fd10:20:30::2/64
+    # pxe:
+    #   dhcp4: false
+    #   dhcp6: false
+    #   set-name: pxe
+    #   mtu: 1500
+    #   match:
+    #     macaddress: 54:54:00:9a:ae:44
+    #   addresses:
+    #     - 10.20.30.2/24
+    #     - fd10:20:30::2/64
