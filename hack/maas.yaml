@@ -10,6 +10,7 @@ network:
     pxe:
       macaddress: 54:54:00:e9:36:aa
       interfaces:
+        - pxe0
         - pxe1
         - pxe2
         - pxe3
@@ -43,6 +44,10 @@ network:
         search:
           - maas.sandbox.testplay.io
           - sandbox.testplay.io
+    pxe0:
+      set-name: pxe0
+      match:
+        macaddress: 54:54:00:e9:36:00
     pxe1:
       set-name: pxe1
       match:
