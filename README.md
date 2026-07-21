@@ -16,6 +16,7 @@ ServiceTemplate) live in the separate `kubernetes` repo. Start with the
 | ------------------------------------- | ----------------------------------------------------------- |
 | [RUNBOOK.md](docs/RUNBOOK.md)         | End-to-end sequence: environment paths and infra services   |
 | [KCM.md](docs/KCM.md)                 | kcm cluster-manager host and the Redfish BMC emulator       |
+| [REDFISH.md](docs/REDFISH.md)         | Redfish API walkthrough — media mount, boot override, power |
 | [AUTOINSTALL.md](docs/AUTOINSTALL.md) | Persistent path step 1 — unattended Ubuntu VM via seed ISO  |
 | [DOCKER.md](docs/DOCKER.md)           | Persistent path — docker engine on the VM (manual install)  |
 | [CLUSTER.md](docs/CLUSTER.md)         | Persistent path step 2 — k0s cluster via k0sctl             |
@@ -77,6 +78,8 @@ cat pki/ca.pem >>pki/intermediate-full.pem
 
 Leaf certificates (e.g. the OpenBao backend cert) are issued from the
 intermediate — see [OPENBAO.md](docs/OPENBAO.md#backend-certificate).
+
+---
 
 ## License
 

@@ -53,17 +53,18 @@ interfaces by MAC and renames them to `oam`/`pxe`.
 the local libvirt VMs as Redfish systems, so bare-metal-style tooling
 (Metal3, k0rdent, CAPI providers) can power-cycle them and mount
 virtual media as if they had real BMCs. The rendered `emulator.conf`
-listens on the Mac's vmnet gateway (`192.168.64.1:8443`) with TLS and
+listens on the Mac's vmnet gateway (`192.168.105.1:8443`) with TLS and
 basic auth; certificate, key, and htpasswd files live under `hack/`:
 
 ```sh
 sushy-emulator --config config/emulator.conf
-curl -k -u <user> https://192.168.64.1:8443/redfish/v1/Systems
+curl -k -u <user> https://192.168.105.1:8443/redfish/v1/Systems
 ```
 
 The emulator talks to libvirt at `qemu:///system`. For managing a
 remote hypervisor over SSH instead (URIs, ProxyJump, tunnels), see the
-workspace guides below.
+workspace guides below. For the full API walkthrough — mounting virtual
+media, boot override, and power actions — see [REDFISH.md](REDFISH.md).
 
 ## References
 
