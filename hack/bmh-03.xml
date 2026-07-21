@@ -27,6 +27,11 @@
       <source file="/var/lib/libvirt/images/bmh-03.qcow2"/>
       <target dev="vda" bus="virtio"/>
     </disk>
+    <disk type="file" device="disk">
+      <driver name="qemu" type="qcow2" discard="unmap"/>
+      <source file="/var/lib/libvirt/images/bmh-03-ebs.qcow2"/>
+      <target dev="vdb" bus="virtio"/>
+    </disk>
     <controller type="usb" model="qemu-xhci" ports="15"/>
     <controller type="pci" model="pcie-root"/>
     <controller type="pci" model="pcie-root-port"/>
@@ -49,6 +54,7 @@
         <local address="127.0.0.1" port="11003"/>
       </source>
       <model type="virtio"/>
+      <boot order="2"/>
     </interface>
     <console type="pty"/>
     <channel>

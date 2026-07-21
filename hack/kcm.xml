@@ -27,6 +27,11 @@
       <source file="/var/lib/libvirt/images/kcm.qcow2"/>
       <target dev="vda" bus="virtio"/>
     </disk>
+    <disk type="file" device="disk">
+      <driver name="qemu" type="qcow2" discard="unmap"/>
+      <source file="/var/lib/libvirt/images/kcm-ebs.qcow2"/>
+      <target dev="vdb" bus="virtio"/>
+    </disk>
     <controller type="usb" model="qemu-xhci" ports="15"/>
     <controller type="pci" model="pcie-root"/>
     <controller type="pci" model="pcie-root-port"/>
@@ -43,10 +48,13 @@
     <controller type="pci" model="pcie-root-port"/>
     <controller type="pci" model="pcie-root-port"/>
     <controller type="pci" model="pcie-root-port"/>
-    <interface type="mcast">
+    <interface type="udp">
       <mac address="54:54:00:9a:ae:44"/>
+      <source address="127.0.0.1" port="12000">
+        <local address="127.0.0.1" port="11000"/>
+      </source>
       <model type="virtio"/>
-      <source address="239.255.20.30" port="10300"/>
+      <boot order="2"/>
     </interface>
     <console type="pty"/>
     <channel>

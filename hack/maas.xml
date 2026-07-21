@@ -27,6 +27,17 @@
       <source file="/var/lib/libvirt/images/maas.qcow2"/>
       <target dev="vda" bus="virtio"/>
     </disk>
+    <disk type="file" device="cdrom">
+      <driver name="qemu" type="raw"/>
+      <target dev="sda" bus="scsi"/>
+      <readonly/>
+      <boot order="2"/>
+    </disk>
+    <disk type="file" device="cdrom">
+      <driver name="qemu" type="raw"/>
+      <target dev="sdb" bus="scsi"/>
+      <readonly/>
+    </disk>
     <controller type="usb" model="qemu-xhci" ports="15"/>
     <controller type="pci" model="pcie-root"/>
     <controller type="pci" model="pcie-root-port"/>
@@ -43,6 +54,13 @@
     <controller type="pci" model="pcie-root-port"/>
     <controller type="pci" model="pcie-root-port"/>
     <controller type="pci" model="pcie-root-port"/>
+    <interface type="udp">
+      <mac address="54:54:00:e9:36:00"/>
+      <source address="127.0.0.1" port="11000">
+        <local address="127.0.0.1" port="12000"/>
+      </source>
+      <model type="virtio"/>
+    </interface>
     <interface type="udp">
       <mac address="54:54:00:e9:36:01"/>
       <source address="127.0.0.1" port="11001">
