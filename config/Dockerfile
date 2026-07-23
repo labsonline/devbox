@@ -14,22 +14,50 @@ ENV DEBIAN_FRONTEND=noninteractive
 # checkov:skip=CKV2_DOCKER_1
 RUN <<EOF
 #!/bin/bash
+set -euo pipefail
+
+# Force IPv4 for APT to avoid issues with IPv6-only networks
+# echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
+
+# Workaround for APT repository issues in some environments
+# apt-get update -yq -o Acquire::AllowInsecureRepositories=true
+# apt-get install -y --no-install-recommends --allow-unauthenticated gpgv gnupg
+
+apt-get update -yq
+apt-get install -y --no-install-recommends \
+  apt-transport-https \
+  ca-certificates \
+  curl \
+  gnupg
+
+curl -sSL https://pkgs.netbird.io/debian/public.key | gpg --dearmor --output /usr/share/keyrings/netbird-archive-keyring.gpg
+echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' >/etc/apt/sources.list.d/netbird.list
+
+# FIXME: install ip, dig, ping
 apt-get update -yq
 apt-get install -y --no-install-recommends \
   apparmor \
-  ca-certificates \
-  curl \
+  bind9-dnsutils \
+  cron \
   dbus \
   git \
-  gnupg2 \
-  lvm2 \
+  gnupg-agent \
+  iproute2 \
+  iputils-ping \
+  iputils-tracepath \
+  libseccomp2 \
+  netbird \
   openssl \
   parted \
+  python3 \
+  software-properties-common \
   ssh \
   sudo \
   systemd \
+  systemd-sysv \
   udev \
   unzip \
+  util-linux \
   vim \
   wget \
   zsh
@@ -37,13 +65,14 @@ EOF
 
 # MARK: - Content
 
-COPY config/systemd/journal-to-tty.service /lib/systemd/system/journal-to-tty.service
+COPY config/journal-to-tty.service /lib/systemd/system/journal-to-tty.service
 
 # MARK: - Configuration
 
 RUN <<EOF
 #!/bin/bash
 echo EDITOR='"vim"' >>/etc/environment
+echo PAGER="cat" >>/etc/environment
 
 echo export GPG_TTY='"$(tty)"' >/etc/profile.d/gpg.sh
 
@@ -54,6 +83,14 @@ cp -f /etc/skel/.profile /etc/skel/.zprofile
 
 # Environment Configuration
 systemctl enable journal-to-tty.service
+systemctl set-default multi-user.target
+
+# Machine Boot Configuration
+# Reset machine-id so each `container machine create` from this image gets a
+# fresh one on first boot rather than sharing a baked-in value across instances.
+truncate -s 0 /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+ln -sf /etc/machine-id /var/lib/dbus/machine-id
 
 # User Configuration
 cp -f /etc/skel/.profile /home/ubuntu/.profile
