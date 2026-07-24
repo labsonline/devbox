@@ -43,6 +43,7 @@ apt-get install -y --no-install-recommends \
   git \
   gnupg-agent \
   iproute2 \
+  iptables \
   iputils-ping \
   iputils-tracepath \
   libseccomp2 \
@@ -54,6 +55,7 @@ apt-get install -y --no-install-recommends \
   ssh \
   sudo \
   systemd \
+  systemd-resolved \
   systemd-sysv \
   udev \
   unzip \
