@@ -32,18 +32,20 @@ curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID
 
 # enumerate available media — pick one ID for the installer, a second for
 # the optional autoinstall seed; sushy-tools exposes distinct slots per node
-curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Managers/$NODE_ID/VirtualMedia
+curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID/VirtualMedia
 
 # mount installer virtual media
-curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Managers/$NODE_ID/VirtualMedia/$MEDIA_ID/Actions/VirtualMedia.InsertMedia \
+curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID/VirtualMedia/Cd/Actions/VirtualMedia.InsertMedia \
   -X POST -H "Content-Type: application/json" \
   -d "{\"Image\": \"$MEDIA_URL/$INSTALLER.iso\", \"Inserted\": true, \"WriteProtected\": true}"
 
 # mount optional autoinstall media as a second volume alongside the
 # installer — same pattern as attaching hack/seed.iso in AUTOINSTALL.md
-curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Managers/$NODE_ID/VirtualMedia/$SEED_MEDIA_ID/Actions/VirtualMedia.InsertMedia \
+curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID/VirtualMedia/Floppy/Actions/VirtualMedia.InsertMedia \
   -X POST -H "Content-Type: application/json" \
   -d "{\"Image\": \"$MEDIA_URL/$AUTOINSTALL.iso\", \"Inserted\": true, \"WriteProtected\": true}"
+
+# TODO: add instruction for http cloudinit if no floppy (ex.: aarch64 on libvirt)
 
 # set boot override and power on
 curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID \
@@ -52,7 +54,7 @@ curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID \
 
 curl -sk -u $REDFISH_USERNAME:$REDFISH_PASSWORD $REDFISH_URL/Systems/$NODE_ID/Actions/ComputerSystem.Reset \
   -X POST -H "Content-Type: application/json" \
-  -d '{"ResetType": "ForceRestart"}'
+  -d '{"ResetType": "On"}'
 ```
 
 ## References
