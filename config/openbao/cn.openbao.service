@@ -1,12 +1,12 @@
 # OpenBao secrets manager (custom SoftHSM2 build), managed via docker
 # compose. Joins the external openbao network owned by the Traefik
-# stack, so it requires traefik.service. See docs/OPENBAO.md
+# stack, so it requires cn.traefik.service. See docs/OPENBAO.md
 # for openbao.hcl, openbao.env, and the backend certificate.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):
-#   sudo cp config/openbao/openbao.service /etc/systemd/system/openbao.service
+#   sudo cp config/openbao/cn.openbao.service /etc/systemd/system/cn.openbao.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now openbao.service
+#   sudo systemctl enable --now cn.openbao.service
 # Enabling also creates the vault.service alias (Alias= below), so
 # `systemctl restart vault` etc. work too.
 #
@@ -16,8 +16,8 @@
 [Unit]
 Description=OpenBao secrets manager (docker compose)
 Documentation=file://%E/../docs/OPENBAO.md
-Requires=docker.service traefik.service
-After=docker.service network-online.target traefik.service
+Requires=docker.service cn.traefik.service
+After=docker.service network-online.target cn.traefik.service
 Wants=network-online.target
 
 [Service]

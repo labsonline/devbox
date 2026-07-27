@@ -1,12 +1,12 @@
 # Self-hosted NetBird (combined server + dashboard), managed via docker
 # compose. Joins the external netbird network owned by the Traefik
-# stack, so it requires traefik.service. See docs/NETBIRD.md
+# stack, so it requires cn.traefik.service. See docs/NETBIRD.md
 # for rendering config.yaml and dashboard.env before first start.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):
-#   sudo cp config/netbird/netbird.service /etc/systemd/system/netbird.service
+#   sudo cp config/netbird/cn.netbird.service /etc/systemd/system/cn.netbird.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now netbird.service
+#   sudo systemctl enable --now cn.netbird.service
 #
 # On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
 # docs/PODMAN.md) and docker.service with podman.socket in [Unit].
@@ -14,8 +14,8 @@
 [Unit]
 Description=NetBird VPN (docker compose)
 Documentation=file://%E/../docs/NETBIRD.md
-Requires=docker.service traefik.service
-After=docker.service network-online.target traefik.service
+Requires=docker.service cn.traefik.service
+After=docker.service network-online.target cn.traefik.service
 Wants=network-online.target
 
 [Service]

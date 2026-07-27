@@ -2,9 +2,9 @@
 # See docs/FRR.md for rendering frr.conf before first start.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):
-#   sudo cp config/frr/frr.service /etc/systemd/system/frr.service
+#   sudo cp config/frr/cn.frr.service /etc/systemd/system/cn.frr.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now frr.service
+#   sudo systemctl enable --now cn.frr.service
 #
 # On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
 # docs/PODMAN.md) and docker.service with podman.socket in [Unit].

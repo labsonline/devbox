@@ -4,10 +4,9 @@
 # docs/TRAEFIK.md for the wildcard certificate setup.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):
-#   echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> /opt/devbox/traefik/traefik.env
-#   sudo cp config/traefik/traefik.service /etc/systemd/system/traefik.service
+#   sudo cp config/traefik/cn.traefik.service /etc/systemd/system/cn.traefik.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now traefik.service
+#   sudo systemctl enable --now cn.traefik.service
 #
 # On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
 # docs/PODMAN.md) and docker.service with podman.socket in [Unit].

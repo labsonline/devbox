@@ -3,9 +3,9 @@
 # zone data before first start.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):
-#   sudo cp config/bind/bind.service /etc/systemd/system/bind.service
+#   sudo cp config/bind/cn.bind.service /etc/systemd/system/cn.bind.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now bind.service
+#   sudo systemctl enable --now cn.bind.service
 #
 # On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
 # docs/PODMAN.md) and docker.service with podman.socket in [Unit].
