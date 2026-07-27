@@ -70,6 +70,8 @@ sed -i "s/^BIND_TSIG_CERT_MANAGER_NAME=.*/BIND_TSIG_CERT_MANAGER_NAME=cert-manag
 sed -i "s/^BIND_TSIG_EXTERNAL_DNS_SECRET=.*/BIND_TSIG_EXTERNAL_DNS_SECRET=$(openssl rand -base64 32)/" config/bind/bind.env
 set -a; source config/bind/bind.env; set +a
 export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_PROXY_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_PROXY_WILDCARD_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_VPN_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_VAULT_AAAA_LINE=${BIND_NS_IPV6:+"vault IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_REDFISH_AAAA_LINE=${BIND_REDFISH_IPV6:+"redfish IN  AAAA    ${BIND_REDFISH_IPV6}"}
@@ -77,8 +79,9 @@ export BIND_KCM_AAAA_LINE=${KCM_NS_IPV6:+"kcm IN  AAAA    ${KCM_NS_IPV6}"}
 envsubst <config/bind/named.conf.keys.tmpl >config/bind/named.conf.keys
 envsubst <config/bind/named.conf.local.tmpl >config/bind/named.conf.local
 envsubst <config/bind/rndc.key.tmpl >config/bind/rndc.key
-envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE}' \
-  '${BIND_VPN_AAAA_LINE} ${BIND_VAULT_AAAA_LINE} ${BIND_REDFISH_AAAA_LINE} ${BIND_KCM_AAAA_LINE}' \
+envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE} \
+  ${BIND_PROXY_AAAA_LINE} ${BIND_PROXY_WILDCARD_AAAA_LINE} ${BIND_VPN_AAAA_LINE} ${BIND_VAULT_AAAA_LINE} \
+  ${BIND_REDFISH_AAAA_LINE} ${BIND_KCM_AAAA_LINE}' \
   <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
 # allow the non-root container user to bind port 53 (persistent; see note above)
 echo 'net.ipv4.ip_unprivileged_port_start=53' | sudo tee /etc/sysctl.d/90-bind-port53.conf
