@@ -41,7 +41,7 @@ intermediate:
       O: Sandbox
       OU: Certificate Authority
 openbao:
-  CN: vault.sandbox.testplay.io
+  CN: vault.${DOMAIN_NAME}
   key:
     algo: rsa
     size: 4096
@@ -52,10 +52,10 @@ openbao:
       O: Sandbox
       OU: Certificate Authority
   hosts:
-    - bao.sandbox.testplay.io
-    - vault.sandbox.testplay.io
+    - bao.${DOMAIN_NAME}
+    - vault.${DOMAIN_NAME}
 redfish:
-  CN: redfish.sandbox.testplay.io
+  CN: redfish.${DOMAIN_NAME}
   key:
     algo: rsa
     size: 4096
@@ -66,5 +66,5 @@ redfish:
       O: Sandbox
       OU: Certificate Authority
   hosts:
-    - redfish.sandbox.testplay.io
+    - redfish.${DOMAIN_NAME}
     - $SUSHY_LISTEN_IP

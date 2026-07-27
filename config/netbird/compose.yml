@@ -45,7 +45,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=netbird
-      - traefik.http.routers.netbird-dashboard.rule=Host(`vpn.sandbox.testplay.io`)
+      - traefik.http.routers.netbird-dashboard.rule=Host(`vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
       - traefik.http.routers.netbird-dashboard.entrypoints=websecure
       - traefik.http.routers.netbird-dashboard.tls=true
       - traefik.http.routers.netbird-dashboard.service=netbird-dashboard
@@ -92,19 +92,20 @@ services:
       - data:/var/lib/netbird
       - ./config.yaml:/etc/netbird/config.yaml
     command:
+      - --disable-single-account-mode
       - --config
       - /etc/netbird/config.yaml
     labels:
       - traefik.enable=true
       - traefik.docker.network=netbird
       # gRPC router (needs h2c backend for HTTP/2 cleartext)
-      - traefik.http.routers.netbird-grpc.rule=Host(`vpn.sandbox.testplay.io`) && (PathPrefix(`/signalexchange.SignalExchange/`) || PathPrefix(`/management.ManagementService/`) || PathPrefix(`/management.ProxyService/`))
+      - traefik.http.routers.netbird-grpc.rule=Host(`vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`) && (PathPrefix(`/signalexchange.SignalExchange/`) || PathPrefix(`/management.ManagementService/`) || PathPrefix(`/management.ProxyService/`))
       - traefik.http.routers.netbird-grpc.entrypoints=websecure
       - traefik.http.routers.netbird-grpc.tls=true
       - traefik.http.routers.netbird-grpc.service=netbird-server-h2c
       - traefik.http.routers.netbird-grpc.priority=100
       # Backend router (relay, WebSocket, API, OAuth2)
-      - traefik.http.routers.netbird-backend.rule=Host(`vpn.sandbox.testplay.io`) && (PathPrefix(`/relay`) || PathPrefix(`/ws-proxy/`) || PathPrefix(`/api`) || PathPrefix(`/oauth2`))
+      - traefik.http.routers.netbird-backend.rule=Host(`vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`) && (PathPrefix(`/relay`) || PathPrefix(`/ws-proxy/`) || PathPrefix(`/api`) || PathPrefix(`/oauth2`))
       - traefik.http.routers.netbird-backend.entrypoints=websecure
       - traefik.http.routers.netbird-backend.tls=true
       - traefik.http.routers.netbird-backend.service=netbird-server

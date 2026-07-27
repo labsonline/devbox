@@ -32,8 +32,8 @@ services:
       netbird:
         ipv4_address: 172.30.0.10
         aliases:
-          - vpn.sandbox.testplay.io
-          - vault.sandbox.testplay.io
+          - vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
+          - vault.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
       openbao:
         ipv4_address: 172.20.0.10
     ports:
@@ -41,7 +41,7 @@ services:
       - 80:80
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # Wildcard cert for *.sandbox.testplay.io, shared by all routers; the
+      # Wildcard cert for *.${DOMAIN_NAME:?missing env var DOMAIN_NAME}, shared by all routers; the
       # file provider's watch picks up renewals in place. The openbao backend
       # keeps its own cfssl-issued cert in config/openbao/certs.
       - ./certs:/certs:ro

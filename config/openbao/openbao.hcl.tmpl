@@ -4,7 +4,7 @@
 # GENERATED FILE NOTICE: openbao.hcl is rendered from this template
 ui = true
 
-api_addr = "https://vault.testplay.io"
+api_addr = "https://vault.${DOMAIN_NAME}"
 plugin_directory = "/usr/local/lib/openbao/plugins"
 
 storage "file" {

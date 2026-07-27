@@ -31,7 +31,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=openbao
-      - traefik.http.routers.openbao.rule=Host(`vault.sandbox.testplay.io`)
+      - traefik.http.routers.openbao.rule=Host(`vault.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
       - traefik.http.routers.openbao.entrypoints=websecure
       - traefik.http.routers.openbao.tls=true
       - traefik.http.routers.openbao.service=openbao
