@@ -20,15 +20,16 @@ spec:
         user: ${CLUSTER_SSH_USER}
       installFlags:
         - --disable-components=metrics-server,konnectivity-server
-        - --kubelet-extra-args=--cgroup-driver=systemd
+        - --kubelet-extra-args="--cgroup-driver=systemd --node-ip=${CLUSTER_NODE_IPV4},${CLUSTER_NODE_IPV6}"
         - --labels=advertise=bgp
-        - --labels=openebs.io/nodeid=${CLUSTER_NAME}
+        - --labels=openebs.io/nodeid=$(hostname)
       files:
         - name: containerd
-          src: ./systemd.toml
           dst: /etc/k0s/containerd.d/systemd.toml
+          src: ./systemd.toml
         # Pruned at render time when CLUSTER_BGP_PASSWORD_B64 is empty.
         - name: bgp-cred
+          dstDir: /var/lib/k0s/manifests/secrets
           data: |
             apiVersion: v1
             kind: Secret
@@ -37,13 +38,12 @@ spec:
               namespace: kube-system
             data:
               password: ${CLUSTER_BGP_PASSWORD_B64}
-          dstDir: /var/lib/k0s/manifests/secrets
       hooks:
         apply:
           before:
-            - echo Preparing ${CLUSTER_NAME} control+worker node
+            - echo "Preparing $(hostname) control+worker node"
           after:
-            - echo ${CLUSTER_NAME} control+worker node ready
+            - echo "$(hostname) control+worker node ready"
   k0s:
     version: v1.35.4+k0s.0
     config:
@@ -87,7 +87,7 @@ spec:
                 chartname: oci://ghcr.io/labsonline/charts/cni
                 namespace: kube-system
                 order: 1
-                version: 1.0.7
+                version: 1.0.8
                 values: |
                   cilium:
                     enabled: true
@@ -170,10 +170,10 @@ spec:
                       local:
                         lvm:
                           enabled: true
-              - name: fluxcd
-                chartname: oci://ghcr.io/labsonline/charts/flux
-                namespace: sre
-                order: 3
-                version: 2.17.2
+              # - name: fluxcd
+              #   chartname: oci://ghcr.io/labsonline/charts/flux
+              #   namespace: sre
+              #   order: 3
+              #   version: 2.17.2
         telemetry:
           enabled: false
