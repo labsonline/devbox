@@ -3,7 +3,7 @@
 Shared ingress for the docker infra services. A single Traefik instance
 terminates public TLS on ports 80/443 of the VM and routes by hostname
 to the [NetBird](NETBIRD.md) and [OpenBao](OPENBAO.md) stacks
-(`vpn.sandbox.testplay.io`, `vault.sandbox.testplay.io`). It owns both
+(`vpn.${DOMAIN_NAME}`, `vault.${DOMAIN_NAME}`). It owns both
 docker networks, so it deploys **first**; the app stacks join those
 networks as `external`. See [RUNBOOK.md](RUNBOOK.md#infra-services) for
 where it fits in the full environment.
@@ -27,7 +27,7 @@ where it fits in the full environment.
 
 ## Certificates
 
-A wildcard certificate for `*.sandbox.testplay.io` lives in
+A wildcard certificate for `*.${DOMAIN_NAME}` lives in
 `config/traefik/certs/tls.{crt,key}` (gitignored), issued by acme.sh via
 DNS-01:
 
@@ -35,8 +35,8 @@ DNS-01:
 mkdir -p config/traefik/certs
 acme.sh --issue \
   --dns dns_cf \
-  -d sandbox.testplay.io \
-  -d "*.sandbox.testplay.io" \
+  -d ${DOMAIN_NAME} \
+  -d "*.${DOMAIN_NAME}" \
   --fullchain-file config/traefik/certs/tls.crt \
   --key-file config/traefik/certs/tls.key
 
@@ -98,7 +98,7 @@ Attach the container to one of the Traefik-owned networks and label it:
 labels:
   - traefik.enable=true
   - traefik.docker.network=<network>
-  - traefik.http.routers.<name>.rule=Host(`<host>.sandbox.testplay.io`)
+  - traefik.http.routers.<name>.rule=Host(`<host>.${DOMAIN_NAME}`)
   - traefik.http.routers.<name>.entrypoints=websecure
   - traefik.http.routers.<name>.tls=true
   - traefik.http.routers.<name>.service=<name>
@@ -116,6 +116,6 @@ labels:
 ```sh
 docker logs traefik                  # router/certificate errors surface here
 docker inspect traefik --format '{{.State.Health.Status}}'
-curl -I https://vpn.sandbox.testplay.io
-curl -I https://vault.sandbox.testplay.io
+curl -I https://vpn.${DOMAIN_NAME}
+curl -I https://vault.${DOMAIN_NAME}
 ```
