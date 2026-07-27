@@ -23,7 +23,7 @@ services:
         max-size: 500m
         max-file: "2"
   frr:
-    image: quay.io/frrouting/frr:${FRR_IMAGE_TAG:-10.2.1}
+    image: quay.io/frrouting/frr:${FRR_IMAGE_TAG:?missing env var FRR_IMAGE_TAG}
     container_name: frr
     network_mode: host
     restart: unless-stopped

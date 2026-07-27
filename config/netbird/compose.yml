@@ -18,7 +18,7 @@ services:
         max-size: 500m
         max-file: "2"
   dashboard:
-    image: netbirdio/dashboard:${NETBIRD_DASHBOARD_IMAGE_TAG:-v2.90.3}
+    image: netbirdio/dashboard:${NETBIRD_DASHBOARD_IMAGE_TAG:?missing env var NETBIRD_DASHBOARD_IMAGE_TAG}
     container_name: dashboard
     restart: unless-stopped
     # No `user:` override — it cannot work for this image: supervisord and
@@ -67,7 +67,7 @@ services:
         - -fs
         - http://127.0.0.1:80/
   netbird:
-    image: netbirdio/netbird-server:${NETBIRD_IMAGE_TAG:-0.74.3}
+    image: netbirdio/netbird-server:${NETBIRD_IMAGE_TAG:?missing env var NETBIRD_IMAGE_TAG}
     container_name: netbird
     restart: unless-stopped
     # The image ships no dedicated app user, so pin the conventional

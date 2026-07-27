@@ -1,7 +1,7 @@
 ---
 services:
   traefik:
-    image: traefik:v3.6
+    image: traefik:${TRAEFIK_IMAGE_TAG:?missing env var TRAEFIK_IMAGE_TAG}
     container_name: traefik
     restart: unless-stopped
     # Explicit non-root: the traefik image has no built-in unprivileged user,

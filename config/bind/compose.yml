@@ -19,7 +19,7 @@ services:
         max-size: 500m
         max-file: "2"
   bind:
-    image: ubuntu/bind9:${BIND_IMAGE_TAG:-9.20-26.04_edge}
+    image: ubuntu/bind9:${BIND_IMAGE_TAG:?missing env var BIND_IMAGE_TAG}
     container_name: bind
     restart: unless-stopped
     network_mode: host
