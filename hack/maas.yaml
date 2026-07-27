@@ -30,7 +30,7 @@ network:
         macaddress: 54:54:00:23:93:2c
       addresses:
         - 192.168.105.99/24
-        - fd06:55a8:3996:1320:5654:ff:fe23:932c/64
+        - fd06:55a8:3996:1320::99/64
       routes:
         - to: default
           via: 192.168.105.1
@@ -39,11 +39,10 @@ network:
           on-link: true
       nameservers:
         addresses:
-          - 192.168.105.103
-          - fd06:55a8:3996:1320:5654:ff:fed8:493c
+          - 192.168.105.97
+          - fd06:55a8:3996:1320::97
         search:
-          - maas.sandbox.testplay.io
-          - sandbox.testplay.io
+          - maas.mira.testplay.io
     pxe0:
       set-name: pxe0
       match:
