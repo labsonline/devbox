@@ -77,6 +77,20 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now netbird.service
 ```
 
+## Proxy
+
+```sh
+mkdir -p config/netbird/proxy_certs
+acme.sh --issue \
+  --dns dns_cf \
+  -d px.${DOMAIN_NAME} \
+  -d "*.px.${DOMAIN_NAME}" \
+  --fullchain-file config/netbird/proxy_certs/tls.crt \
+  --key-file config/netbird/proxy_certs/tls.key
+
+chmod 644 config/netbird/proxy_certs/*
+```
+
 <!-- TODO: configure - groups, networks, nameservers, users, peers -->
 
 ## Usage

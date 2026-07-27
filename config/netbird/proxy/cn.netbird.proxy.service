@@ -1,0 +1,34 @@
+# Self-hosted NetBird Reverse-Proxy, managed via docker
+# compose. See docs/NETBIRD.md before first start.
+#
+# Install (adjust WorkingDirectory to where this stack lives on the host):
+#   sudo cp config/netbird/cn.netbird.proxy.service /etc/systemd/system/cn.netbird.proxy.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cn.netbird.proxy.service
+#
+# On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
+# docs/PODMAN.md) and docker.service with podman.socket in [Unit].
+
+[Unit]
+Description=NetBird Reverse Proxy (docker compose)
+Documentation=file://%E/../docs/NETBIRD.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Runs as admin; the user must be in the docker group to reach the socket.
+User=admin
+Group=admin
+WorkingDirectory=/opt/devbox/netbird/proxy
+EnvironmentFile=-/opt/devbox/netbird/proxy/proxy.env
+# --wait blocks until both container healthchecks pass.
+ExecStart=/usr/bin/docker compose -f compose.yml up -d --wait --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.yml down
+ExecReload=/usr/bin/docker compose -f compose.yml restart netbird dashboard
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

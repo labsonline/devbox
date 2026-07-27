@@ -1,0 +1,26 @@
+---
+services:
+  proxy:
+    image: netbirdio/reverse-proxy:latest
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - ./proxy.env
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - certs:/certs
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+    # TODO: healthcheck
+    # healthcheck: {}
+
+volumes:
+  certs:
