@@ -22,14 +22,18 @@ $TTL    ${BIND_DEFAULT_TTL}
 ns IN  A       ${BIND_NS_IPV4}
 ${BIND_NS_AAAA_LINE}
 
-; FIXME: VPN record
+; VPN record
 ;vpn IN A    ${BIND_NS_IPV4}
-;vpn IN AAAA ${BIND_NS_IPV6}
+;${BIND_VPN_AAAA_LINE}
 
-; FIXME: Vault record
+; Vault record
 ;vault IN A    ${BIND_NS_IPV4}
-;vault IN AAAA ${BIND_NS_IPV6}
+;${BIND_VAULT_AAAA_LINE}
 
-; FIXME: Redfish record
-;redfish IN A    ${BIND_NS_IPV4}
-;redfish IN AAAA ${BIND_NS_IPV6}
+; Redfish record
+;redfish IN A    ${BIND_REDFISH_IPV4}
+;${BIND_REDFISH_AAAA_LINE}
+
+; KCM record
+;kcm IN A    ${KCM_NS_IPV4}
+;${BIND_KCM_AAAA_LINE}
