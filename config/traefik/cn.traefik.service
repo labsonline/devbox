@@ -25,6 +25,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/traefik
+EnvironmentFile=-/etc/environment
 # Compose interpolates ${DOCKER_GID} (host docker group, for the non-root
 # traefik user to reach docker.sock) from the environment; systemd loads it
 # here since compose only auto-reads a file literally named `.env`. Must

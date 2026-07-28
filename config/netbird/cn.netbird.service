@@ -25,6 +25,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/netbird
+EnvironmentFile=-/etc/environment
 # Compose interpolates NETBIRD_IMAGE_TAG / NETBIRD_DASHBOARD_IMAGE_TAG
 # (both have defaults); load netbird.env if present so image pinning
 # follows the env file.

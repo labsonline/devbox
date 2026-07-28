@@ -27,6 +27,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/openbao
+EnvironmentFile=-/etc/environment
 # --build keeps the custom SoftHSM2 image current (matches docs).
 # --wait blocks until the healthcheck (/v1/sys/health) passes, i.e.
 # initialized, auto-unsealed, and active.
