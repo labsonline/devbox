@@ -22,7 +22,6 @@ spec:
         - --disable-components=metrics-server,konnectivity-server
         - --kubelet-extra-args="--cgroup-driver=systemd --node-ip=${CLUSTER_NODE_IPV4},${CLUSTER_NODE_IPV6}"
         - --labels=advertise=bgp
-        - --labels=openebs.io/nodeid=$(hostname)
       files:
         - name: containerd
           dst: /etc/k0s/containerd.d/systemd.toml
@@ -39,6 +38,14 @@ spec:
             data:
               password: ${CLUSTER_BGP_PASSWORD_B64}
       hooks:
+        install:
+          after:
+            - |
+              for i in $(seq 1 20); do
+                sudo k0s kubectl label node "$(hostname)" openebs.io/nodeid="$(hostname)" --overwrite && break
+                echo "node not registered yet, retrying ($i/20)..."
+                sleep 3
+              done
         apply:
           before:
             - echo "Preparing $(hostname) control+worker node"
