@@ -24,9 +24,10 @@ ${BIND_NS_AAAA_LINE}
 
 ; Proxy record
 ;px   IN A    ${BIND_NS_IPV4}
-;*px  IN A    ${BIND_NS_IPV4}
+;*.px  IN A    ${BIND_NS_IPV4}
 ;${BIND_PROXY_AAAA_LINE}
 ;${BIND_PROXY_WILDCARD_AAAA_LINE}
+;*.${BIND_ZONE}. IN CNAME px.${BIND_ZONE}.
 
 ; VPN record
 ;vpn IN A    ${BIND_NS_IPV4}
