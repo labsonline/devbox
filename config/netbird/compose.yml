@@ -92,7 +92,6 @@ services:
       - data:/var/lib/netbird
       - ./config.yaml:/etc/netbird/config.yaml
     command:
-      - --disable-single-account-mode
       - --config
       - /etc/netbird/config.yaml
     labels:
