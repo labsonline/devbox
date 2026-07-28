@@ -231,6 +231,18 @@ dig @<BIND_NS_IPV4> test.<BIND_ZONE> A
 docker compose -f config/bind/compose.yml exec bind rndc dumpdb -zones
 ```
 
+### macOS
+
+```sh
+sudo mkdir -p /etc/resolver
+sudo tee /etc/resolver/${BIND_ZONE} <<'EOF'
+domain ${BIND_ZONE}
+search ${BIND_ZONE}
+nameserver ${BIND_NS_IPV4}
+nameserver ${BIND_NS_IPV6}
+EOF
+```
+
 ## Troubleshooting
 
 The image supervises named with pebble, and `docker compose logs` only
