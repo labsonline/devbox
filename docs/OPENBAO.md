@@ -48,7 +48,7 @@ certificate only needs to exist — it comes from the internal PKI
 (chain generation in the [README](../README.md#pki)):
 
 ```sh
-yq '.openbao' config/cert.yaml -o json >pki/openbao.json
+yq '(..|select(tag == "!!str")) |= envsubst(nu) | .openbao' config/cert.yaml -o json >pki/openbao.json
 
 cfssl gencert \
   -ca pki/intermediate.pem \
