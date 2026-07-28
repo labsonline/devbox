@@ -10,14 +10,20 @@ network:
     oam:
       dhcp4: true
       dhcp6: true
+      accept-ra: false
       set-name: oam
       mtu: 1500
       match:
         macaddress: ${NETPLAN_OAM_MAC}
+      routes:
+        - to: default
+          via: ${NETPLAN_OAM_GATEWAY}
+        - to: default
+          via: ${NETPLAN_OAM_GATEWAY_V6}
       nameservers:
         addresses:
-          - ${NETPLAN_NAMESERVER_1}
-          - ${NETPLAN_NAMESERVER_2}
+          - ${NETPLAN_NAMESERVER}
+          - ${NETPLAN_NAMESERVER_V6}
         search:
           - ${NETPLAN_SEARCH_DOMAIN}
     pxe:
