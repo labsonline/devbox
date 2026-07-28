@@ -23,7 +23,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/netbird/proxy
-EnvironmentFile=-/opt/devbox/netbird/proxy/proxy.env
+EnvironmentFile=-/etc/environment
 # --wait blocks until both container healthchecks pass.
 ExecStart=/usr/bin/docker compose -f compose.yml up -d --wait --remove-orphans
 ExecStop=/usr/bin/docker compose -f compose.yml down
