@@ -59,7 +59,10 @@ cp pki/cosmian.pem config/cosmian/certs/server.pem
 cp pki/cosmian-key.pem config/cosmian/certs/server.key
 cp pki/cosmian_client.pem config/cosmian/certs/client.pem
 cp pki/cosmian_client-key.pem config/cosmian/certs/client.key
-chmod 644 config/cosmian/certs/*
+chmod 644 config/cosmian/certs/*.pem
+# the private keys stay closed to other users; the KMS reads them by group
+sudo chgrp 65532 config/cosmian/certs/*.key
+chmod 640 config/cosmian/certs/*.key
 ```
 
 The certificates are copied into the `pki` volume on every start, so
@@ -109,6 +112,7 @@ for the `nethsm` profile):
 ```sh
 docker compose --env-file config/cosmian/cosmian.env \
   -f config/cosmian/compose.yml cp cosmian-softhsm:/pki ./pki/cosmian-kms
+chmod 600 pki/cosmian-kms/*.key pki/cosmian-kms/*.p12
 ```
 
 Check what the KMIP server offers:
@@ -135,12 +139,12 @@ such as one added to the [BIND](BIND.md) zone.
 
 ## Development
 
-Commit only the compose file, Dockerfile, `p11nethsm.conf`,
-`cosmian.example.env` and the unit; `cosmian.env` and `certs/` are
-gitignored. The entrypoint is
-[scripts/cosmian-entrypoint.sh](../scripts/cosmian-entrypoint.sh) and the
-NetHSM provisioner is
-[scripts/cosmian-provision.sh](../scripts/cosmian-provision.sh).
+The compose file, Dockerfile, `p11nethsm.conf`, `cosmian.example.env`
+and the unit live in `config/cosmian/`; `cosmian.env` and `certs/` are
+gitignored and must never be committed. The build also needs
+[scripts/cosmian-entrypoint.sh](../scripts/cosmian-entrypoint.sh),
+[scripts/cosmian-provision.sh](../scripts/cosmian-provision.sh) and
+[tools/kmip_probe.py](../tools/kmip_probe.py).
 
 > [!CAUTION]
 > `down -v` deletes the stored keys, the key-encryption key and the HSM

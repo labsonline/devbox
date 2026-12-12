@@ -18,9 +18,10 @@ fi
 
 API="${NETHSM_URL:-https://nethsm:8443}/api/v1"
 
-# The test instance serves a self-signed certificate, hence -k.
+# The test instance serves a self-signed certificate, hence -k. An HTTP error
+# fails the script.
 request() {
-  curl -k -sS "$@" -H "Content-Type: application/json"
+  curl -k -sS --fail-with-body "$@" -H "Content-Type: application/json"
 }
 
 admin() {
@@ -36,7 +37,8 @@ while ! curl -f -k -s "${API}/health/alive"; do
   sleep 1
 done
 
-if curl -k -s "${API}/health/state" | grep -q "Unprovisioned"; then
+state=$(curl -f -k -sS "${API}/health/state")
+if echo "${state}" | grep -q "Unprovisioned"; then
   echo "NetHSM unprovisioned. Provisioning now!"
   request "${API}/provision" -d "{\"unlockPassphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\", \"adminPassphrase\": \"${NETHSM_ADMIN_PASSPHRASE}\", \"systemTime\": \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\"}"
   admin "${API}/users/operator" -X PUT -d "{\"role\": \"Operator\", \"passphrase\": \"${NETHSM_OPERATOR_PASSPHRASE}\", \"realName\": \"Operator\"}"
@@ -46,7 +48,8 @@ if curl -k -s "${API}/health/state" | grep -q "Unprovisioned"; then
   generate_key cosmian-kek
 else
   echo "NetHSM already provisioned!"
-  if [ "${NETHSM_AUTO_UNLOCK:-}" = "true" ]; then
+  # Unlocking an instance that is not locked is an HTTP error.
+  if [ "${NETHSM_AUTO_UNLOCK:-}" = "true" ] && echo "${state}" | grep -q '"Locked"'; then
     echo "Auto unlocking NetHSM now!"
     request "${API}/unlock" -d "{\"passphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\"}"
   fi
