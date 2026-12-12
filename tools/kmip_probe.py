@@ -85,7 +85,7 @@ def cmd_create(args: argparse.Namespace) -> int:
 
 def cmd_create_hsm(args: argparse.Namespace) -> int:
     # Cosmian creates a key inside an HSM when the request carries the unique
-    # identifier, in the form hsm::<model>::<slot>::<key id>. Only the KMS's HSM
+    # identifier, in the form hsm::<slot>::<key id>. Only the KMS's HSM
     # admin user may do this.
     factory = AttributeFactory()
     attrs = [
@@ -228,7 +228,7 @@ def main() -> int:
     sub.add_parser("query").set_defaults(fn=cmd_query)
     sub.add_parser("create").set_defaults(fn=cmd_create)
     ch = sub.add_parser("create-hsm")
-    ch.add_argument("uid", help="hsm::<model>::<slot>::<key id>")
+    ch.add_argument("uid", help="hsm::<slot>::<key id>")
     ch.set_defaults(fn=cmd_create_hsm)
     cr = sub.add_parser("create-hsm-rsa")
     cr.add_argument("uid", help="hsm::<slot>::<key id> (private key; the public key becomes <uid>_pk)")

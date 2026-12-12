@@ -110,9 +110,12 @@ Copy the client certificate out of the container (use `cosmian-nethsm`
 for the `nethsm` profile):
 
 ```sh
-docker compose --env-file config/cosmian/cosmian.env \
-  -f config/cosmian/compose.yml cp cosmian-softhsm:/pki ./pki/cosmian-kms
-chmod 600 pki/cosmian-kms/*.key pki/cosmian-kms/*.p12
+mkdir -p pki/cosmian-kms
+for f in ca.pem client.pem client.key client.p12; do
+  docker compose --env-file config/cosmian/cosmian.env \
+    -f config/cosmian/compose.yml cp "cosmian-softhsm:/pki/$f" "pki/cosmian-kms/$f"
+done
+chmod 600 pki/cosmian-kms/client.key pki/cosmian-kms/client.p12
 ```
 
 Check what the KMIP server offers:
