@@ -5,7 +5,7 @@ services:
   # host-side `chmod 777 zones` step. Runs as container root, which can chown
   # the bind mount.
   setup:
-    image: busybox:latest
+    image: busybox:1.38.0
     network_mode: none
     restart: "no"
     entrypoint:

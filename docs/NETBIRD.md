@@ -65,31 +65,22 @@ docker compose -f config/netbird/compose.yml up -d
 ```
 
 To manage the stack with systemd, install
-[config/netbird/netbird.service](../config/netbird/netbird.service)
+[config/netbird/cn.netbird.service](../config/netbird/cn.netbird.service)
 (adjust `WorkingDirectory` to where the compose file lives on the
-host). The unit requires `traefik.service` (owner of the external
+host). The unit requires `cn.traefik.service` (owner of the external
 network) and loads `netbird.env` via `EnvironmentFile=` for image
 pinning:
 
 ```sh
-sudo cp config/netbird/netbird.service /etc/systemd/system/netbird.service
+sudo cp config/netbird/cn.netbird.service /etc/systemd/system/cn.netbird.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now netbird.service
+sudo systemctl enable --now cn.netbird.service
 ```
 
-## Proxy
+## Reverse proxy
 
-```sh
-mkdir -p config/netbird/proxy_certs
-acme.sh --issue \
-  --dns dns_cf \
-  -d px.${DOMAIN_NAME} \
-  -d "*.px.${DOMAIN_NAME}" \
-  --fullchain-file config/netbird/proxy_certs/tls.crt \
-  --key-file config/netbird/proxy_certs/tls.key
-
-chmod 644 config/netbird/proxy_certs/*
-```
+The NetBird reverse proxy is not part of this compose stack. Install it
+with the NetBird Helm chart on the cluster.
 
 <!-- TODO: configure - groups, networks, nameservers, users, peers -->
 

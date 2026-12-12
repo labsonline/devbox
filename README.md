@@ -90,7 +90,7 @@ Leaf certificates (e.g. the `redfish` entry in
 - [ ] configure vault with postgres
 - [ ] configure netbird with postgres
 - [ ] configure netbird with crowdsec
-- [ ] configure netbird with reverse-proxy
+- [ ] configure netbird with reverse-proxy (netbird Helm chart)
 - [ ] transition from docker compose to kubernetes with flux
 
 ---
