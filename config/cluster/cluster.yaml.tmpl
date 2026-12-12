@@ -99,6 +99,9 @@ spec:
                 version: 1.1.0
                 values: |
                   cilium:
+                    kubeProxyReplacement: true
+                    k8sServiceHost: ${CLUSTER_NODE_IPV4}
+                    k8sServicePort: 6443
                     # ipv6:
                     #   enabled: true
                     operator:
