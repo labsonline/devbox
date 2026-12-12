@@ -98,7 +98,9 @@ CONFIG="$WORKSPACE/modules/config"
 SSH="pki/ssh"
 PKI=pki
 
-export BAO_INITIAL_ADMIN_PASSWORD="" # admin password set at initialization
+export BAO_ADDR=https://vault.sandbox.testplay.io # your OpenBao server
+export VAULT_ADDR="$BAO_ADDR"                     # read by the vault CLI
+export BAO_INITIAL_ADMIN_PASSWORD="<admin password>" # set at initialization
 source config/bind/bind.env
 
 # generate ssh ca
@@ -106,7 +108,7 @@ mkdir -p $SSH
 ssh-keygen -t ed25519 -f $SSH/ca -C "Sandbox SSH CA" -N ""
 
 # login to openbao
-vault login -method=userpass username=admin password=$BAO_INITIAL_ADMIN_PASSWORD
+vault login -method=userpass username=admin password="$BAO_INITIAL_ADMIN_PASSWORD"
 
 # create sandbox namespace
 vault namespace create sandbox
@@ -146,7 +148,7 @@ vault write -namespace=sandbox identity/entity-alias \
 
 # configure admin user
 vault write -namespace=sandbox auth/userpass/users/admin \
-  password=$BAO_INITIAL_ADMIN_PASSWORD
+  password="$BAO_INITIAL_ADMIN_PASSWORD"
 
 # configure oidc
 vault write -namespace=sandbox identity/oidc/assignment/admins group_ids=$ADMIN_GROUP_ID
