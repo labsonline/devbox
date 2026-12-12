@@ -9,12 +9,8 @@ ci:
       - any-glob-to-any-file:
           # - .github/actions/*
           # - .github/actions/*/**
-          - .github/auto_assign.yml
-          - .github/auto_assign.yml/**
-          - .github/dependabot.yml
-          - .github/dependabot.yml/**
-          - .github/workflows/*
-          - .github/workflows/*/**
+          - .github/*
+          - .github/**
           - .trunk/*
           - .trunk/*/**
 
