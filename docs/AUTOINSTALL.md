@@ -13,27 +13,34 @@ k0s per [CLUSTER.md](CLUSTER.md).
 
 Both files are rendered on the host from templates (same pattern as
 `config/bind` and `config/frr`; the rendered files are gitignored).
-`user-data` is rendered with yq: it substitutes `${VAR}` in every
-string scalar — the CA PEMs arrive whole from `pki/` via env vars, so
-there is no indentation or `$`-mangling risk — and prunes the CA
-write_files/runcmd stanzas when the `CIDATA_CA_*_PEM` vars are empty.
-`meta-data` uses scoped envsubst:
+`user-data` is rendered with yq, which substitutes `${VAR}` in every
+string scalar. `meta-data` uses scoped envsubst. `provision.env` refers
+to `DOMAIN_NAME`, so export it first:
 
 ```sh
 cp config/provision.example.env config/provision.env   # fill in hashes
+export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/provision.env; set +a
-yq '(.. | select(tag == "!!str")) |= envsubst(nu) |
-  with(select(strenv(CIDATA_CA_ROOT_PEM) == "");
-    del(.autoinstall["user-data"].write_files[] | select(.path == "/usr/local/share/ca-certificates/ca-root.crt"))) |
-  with(select(strenv(CIDATA_CA_INTERMEDIATE_PEM) == "");
-    del(.autoinstall["user-data"].write_files[] | select(.path == "/usr/local/share/ca-certificates/ca-intermediate.crt"))) |
-  with(select(strenv(CIDATA_CA_ROOT_PEM) == "" and strenv(CIDATA_CA_INTERMEDIATE_PEM) == "");
-    del(.autoinstall["user-data"].runcmd[] | select(. == "update-ca-certificates")) |
-    del(.autoinstall["user-data"].runcmd | select(length == 0)))' \
+yq '(.. | select(tag == "!!str")) |= envsubst(nu)' \
   config/cidata/user-data.tmpl >config/cidata/user-data
 envsubst '${CIDATA_INSTANCE_ID} ${CIDATA_HOSTNAME}' \
   <config/cidata/meta-data.tmpl >config/cidata/meta-data
 ```
+
+## What gets installed
+
+- Ubuntu on the whole `CIDATA_INSTALL_DISK` (`direct` layout; the
+  example uses `/dev/nvme0n1`, a virtio VM usually has `/dev/vda`)
+- An `admin` user with your SSH key, and a `rescue` console user
+- Base packages only
+
+The template keeps several features commented out, so the installed VM
+does **not** have them:
+
+- Docker: install it afterwards per [DOCKER.md](DOCKER.md)
+- The internal CA in the trust store: import it per the
+  [runbook](RUNBOOK.md#trust-the-internal-ca)
+- The `openebs-vg` volume group on `CIDATA_DATA_DISK`, and the HWE kernel
 
 ## Build the seed ISO
 

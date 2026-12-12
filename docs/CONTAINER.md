@@ -1,5 +1,12 @@
 # Apple Container
 
+## Prerequisites
+
+- Apple [`container`](https://github.com/apple/container) with its
+  services started (`container system start`)
+- The `k8s` plugin, which provides `container k8s`; without it the command
+  reports `unknown command 'k8s'`
+
 ## Create a local Kubernetes cluster on macOS with container
 
 Set the domain that the cluster node resolves for its services:
@@ -8,7 +15,8 @@ Set the domain that the cluster node resolves for its services:
 export DOMAIN_NAME=${DOMAIN_NAME:-svc.local}
 ```
 
-Create the cluster, install the packages, then configure the node:
+Create the cluster, install the packages, then configure the node, running
+from the repository root:
 
 ```sh
 # create the cluster

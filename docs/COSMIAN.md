@@ -147,7 +147,8 @@ the browser and open `https://localhost:9998/ui`.
 > host, check that it rejects requests without a client certificate.
 
 The name `kms.${DOMAIN_NAME}` needs a DNS record pointing at the host,
-such as one added to the [BIND](BIND.md) zone.
+such as one added to the [BIND](BIND.md) zone with `nsupdate`; the zone
+template has no `kms` line.
 
 ## Development
 

@@ -14,7 +14,7 @@ Three rendered configs under `config/` belong to this flow:
 The kcm VM boots Ubuntu with the cloud-init and netplan configs
 supplied out of band (cloud-init's own network config is disabled — the
 netplan file is authoritative). The `oam` interface is management (its
-nameservers point at the FRR/BIND gateway `10.20.0.1`), `pxe` is the
+nameservers come from `NETPLAN_NAMESERVER*`), `pxe` is the
 provisioning network for the machines kcm itself will drive.
 
 > [!NOTE]
@@ -34,18 +34,20 @@ not touch:
 
 ```sh
 cp config/provision.example.env config/provision.env   # fill in hashes
+export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/provision.env; set +a
 envsubst '${CLOUDINIT_FQDN} ${CLOUDINIT_HOSTNAME} ${CLOUDINIT_PASSWORD_HASH} ${SSH_AUTHORIZED_KEY}' \
   <config/cloudinit.yaml.tmpl >config/cloudinit.yaml
-envsubst '${NETPLAN_OAM_MAC} ${NETPLAN_PXE_MAC} ${NETPLAN_NAMESERVER_1} ${NETPLAN_NAMESERVER_2} ${NETPLAN_SEARCH_DOMAIN}' \
+envsubst '${NETPLAN_OAM_MAC} ${NETPLAN_PXE_MAC} ${NETPLAN_OAM_GATEWAY} ${NETPLAN_OAM_GATEWAY_V6} ${NETPLAN_NAMESERVER} ${NETPLAN_NAMESERVER_V6} ${NETPLAN_SEARCH_DOMAIN}' \
   <config/netplan.yaml.tmpl >config/netplan.yaml
 envsubst '${SUSHY_LISTEN_IP} ${SUSHY_LISTEN_PORT}' \
   <config/emulator.conf.tmpl >config/emulator.conf
 ```
 
-The MAC addresses in `provision.env` (`52:54:00:00:90:10`/`…:11`) must
-match the NICs of the libvirt domain definition — netplan matches
-interfaces by MAC and renames them to `oam`/`pxe`.
+Set `NETPLAN_OAM_MAC` and `NETPLAN_PXE_MAC` to the MAC addresses of the
+VM's NICs (`virsh domiflist kcm`): netplan matches interfaces by MAC and
+renames them to `oam`/`pxe`. The committed `hack/kcm.xml` defines one
+NIC, so add a second for `pxe`.
 
 ## Redfish BMC emulator
 
@@ -53,8 +55,11 @@ interfaces by MAC and renames them to `oam`/`pxe`.
 the local libvirt VMs as Redfish systems, so bare-metal-style tooling
 (Metal3, k0rdent, CAPI providers) can power-cycle them and mount
 virtual media as if they had real BMCs. The rendered `emulator.conf`
-listens on the Mac's vmnet gateway (`192.168.105.1:8443`) with TLS and
-basic auth; certificate, key, and htpasswd files live under `hack/`:
+listens on `SUSHY_LISTEN_IP:SUSHY_LISTEN_PORT` (for example the Mac's
+vmnet gateway, `192.168.105.1:8443`) with TLS and basic auth. It reads
+`tls.crt`, `tls.key` and `htpasswd` from `/opt/sushy-tools/`, which you
+provide; the `redfish` entry in
+[config/cert.yaml](../config/cert.yaml) describes the certificate.
 
 ```sh
 sushy-emulator --config config/emulator.conf

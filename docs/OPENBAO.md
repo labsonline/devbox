@@ -127,6 +127,9 @@ Configure exactly one auto-unseal stanza:
 
 ## Setting up the vault
 
+These steps read policy and template files from a separate `modules/config`
+checkout (`$CONFIG`), which is not part of this repository.
+
 ### SSH
 
 ```sh
@@ -212,7 +215,7 @@ vault write -namespace=sandbox identity/oidc/role/default \
   allowed_redirect_uris="*" \
   key=default \
   ttl=1h \
-  template=@$CONFIG/vault/oidc.hcl
+  template=@$CONFIG/vault/oidc.hcl \
   user_claim=sub
 
 vault write -namespace=sandbox identity/oidc/client/sample \

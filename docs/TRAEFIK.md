@@ -51,23 +51,28 @@ hostnames never match — Traefik skips backend verification
 ## Installation
 
 The container runs as a non-root user, which reaches the docker socket
-through the host docker group — render that group's GID into
-`traefik.env` (gitignored, next to the compose file) before the first
+through the host docker group. Copy the example env file (gitignored,
+next to the compose file) and set that group's GID in it before the first
 `up`. The file must hold the resolved number: neither systemd's
 `EnvironmentFile=` nor compose expands `$( )` or accepts `export`, so
-let the shell run the lookup while writing the file:
+let the shell run the lookup while writing it. `DOMAIN_NAME` comes from
+the environment:
 
 ```sh
-echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >config/traefik/traefik.env
+cp config/traefik/traefik.example.env config/traefik/traefik.env
+sed -i "s|^DOCKER_GID=.*|DOCKER_GID=$(stat -c %g /var/run/docker.sock)|" \
+  config/traefik/traefik.env
 
+export DOMAIN_NAME=sandbox.testplay.io
 docker compose --env-file config/traefik/traefik.env \
   -f config/traefik/compose.yml up -d
 ```
 
-On a deployed host the same line targets the unit's working directory,
-e.g. `>/opt/devbox/traefik/traefik.env`; the systemd unit loads it via
-`EnvironmentFile=`. Manual runs must pass `--env-file` (compose only
-auto-reads a file literally named `.env`). This creates the `netbird`
+On a deployed host, edit the copy in the unit's working directory
+(`/opt/devbox/traefik/traefik.env`); the systemd unit loads it through
+`EnvironmentFile=` and reads `DOMAIN_NAME` from `/etc/environment`.
+Manual runs must pass `--env-file` (compose only auto-reads a file
+literally named `.env`). This creates the `netbird`
 and `cosmian` networks; bring up the app stacks afterwards. If the
 variable is missing, compose refuses to start with a `required variable
 DOCKER_GID` error; if the GID is stale (e.g. the file was copied from

@@ -54,13 +54,13 @@ template lines are computed as `*_LINE` variables in the shell and
 rendered empty when the corresponding `frr.env` value is unset.
 
 ```sh
-cp config/frr/frr.example.env config/frr/frr.env   # edit ASNs, router-id, bridge prefixes
+cp config/frr/frr.example.env config/frr/frr.env   # set router-id and bridge prefixes
 set -a; source config/frr/frr.env; set +a
 export FRR_LISTEN_RANGE_V6_LINE=${FRR_LISTEN_RANGE_V6:+" bgp listen range ${FRR_LISTEN_RANGE_V6} peer-group FABRIC"}
 export FRR_ADVERTISE_LINE=${FRR_ADVERTISE_NETWORK:+"  network ${FRR_ADVERTISE_NETWORK}"}
 export FRR_ADVERTISE_V6_LINE=${FRR_ADVERTISE_NETWORK_V6:+"  network ${FRR_ADVERTISE_NETWORK_V6}"}
 envsubst <config/frr/frr.conf.tmpl >config/frr/frr.conf
-docker compose -f config/frr/compose.yml up -d
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml up -d
 ```
 
 After changing `frr.env`, re-render (same `set -a` / `export` lines as
@@ -68,7 +68,7 @@ above) and restart:
 
 ```sh
 envsubst <config/frr/frr.conf.tmpl >config/frr/frr.conf
-docker compose -f config/frr/compose.yml restart frr
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml restart frr
 ```
 
 `config/frr/frr.conf` and `frr.env` are generated/secret and
@@ -90,14 +90,14 @@ sudo systemctl enable --now cn.frr.service
 ## Usage
 
 ```sh
-docker compose -f config/frr/compose.yml exec frr vtysh -c 'show bgp summary'
-docker compose -f config/frr/compose.yml exec frr vtysh -c 'show ip route bgp'
-docker compose -f config/frr/compose.yml exec frr vtysh -c 'show ipv6 route bgp'
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml exec frr vtysh -c 'show bgp summary'
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml exec frr vtysh -c 'show ip route bgp'
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml exec frr vtysh -c 'show ipv6 route bgp'
 ip route | grep bgp ; ip -6 route | grep bgp   # on the container host
 ```
 
-Expect sessions = nodes × 2 families in `show bgp summary`, and one
-host route per LoadBalancer IP once services exist.
+Expect one session per node and address family in `show bgp summary`,
+and one host route per LoadBalancer IP once services exist.
 
 A handful of one-time startup log lines are expected and harmless:
 each daemon flips `state -> down` once before its first connect, and
@@ -107,8 +107,9 @@ still root, before the zprivs drop).
 
 ## Development
 
-Values in `frr.example.env` are kind/Cilium defaults; the template is
-the single source of truth for FRR syntax. Optional lines (v6 listen
+`frr.example.env` sets the image tag, hostname and ASNs; the router-id
+and listen ranges are empty and must be filled in. The template is the
+single source of truth for FRR syntax. Optional lines (v6 listen
 range, advertisements) are computed as `*_LINE` variables in the shell
 and dropped when empty. When promoting to the monorepo, replace
 `envsubst` with Jinja2 rendering from `group_vars/all.yml`.

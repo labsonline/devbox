@@ -34,6 +34,7 @@ environment.
   `no-new-privileges`
 - Zone file seeded on first render; a one-shot `setup` container hands
   `zones/` to the container user, and BIND owns it thereafter (journals)
+- A `maas.<zone>` static-stub zone that hands that subdomain to MAAS DNS
 - Healthcheck via `rndc status` on the localhost control channel,
   keyed by the rendered `rndc.key`
 
@@ -63,11 +64,14 @@ defaults to `sandbox.testplay.io`; set `BIND_ZONE` for another
 `<environment>.<domain>`.
 
 ```sh
-cp config/bind/bind.example.env config/bind/bind.env   # set BIND_ZONE and BIND_NS_IPV4 at minimum
-# generate TSIG and rndc secrets once and append to bind.env
-sed -i "s/^BIND_TSIG_EXTERNAL_DNS_NAME=.*/BIND_TSIG_EXTERNAL_DNS_NAME=external-dns.${BIND_ZONE}/" config/bind/bind.env
-sed -i "s/^BIND_TSIG_CERT_MANAGER_NAME=.*/BIND_TSIG_CERT_MANAGER_NAME=cert-manager.${BIND_ZONE}/" config/bind/bind.env
-sed -i "s/^BIND_TSIG_EXTERNAL_DNS_SECRET=.*/BIND_TSIG_EXTERNAL_DNS_SECRET=$(openssl rand -base64 32)/" config/bind/bind.env
+cp config/bind/bind.example.env config/bind/bind.env   # set BIND_NS_IPV4 and the MAAS_DNS_* at minimum
+# generate the TSIG and rndc secrets once; keep the default key names,
+# because named.conf.local.tmpl refers to the key "externaldns"
+for name in BIND_TSIG_EXTERNAL_DNS_SECRET BIND_TSIG_CERT_MANAGER_SECRET BIND_RNDC_SECRET; do
+  sed -i.bak "s|^${name}=.*|${name}=\"$(openssl rand -base64 32)\"|" config/bind/bind.env
+done
+rm config/bind/bind.env.bak
+export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/bind/bind.env; set +a
 export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_PROXY_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
@@ -86,8 +90,15 @@ envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE} 
 # allow the non-root container user to bind port 53 (persistent; see note above)
 echo 'net.ipv4.ip_unprivileged_port_start=53' | sudo tee /etc/sysctl.d/90-bind-port53.conf
 sudo sysctl --system
-docker compose -f config/bind/compose.yml up -d
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml up -d
 ```
+
+Without MAAS, delete the `maas.<zone>` block from the rendered
+`named.conf.local`: empty `MAAS_DNS_*` values stop named from starting.
+
+The seeded zone holds only the `ns` record; the other records in
+`db.zone.tmpl` are commented out. Uncomment the ones you need before the
+first start.
 
 > [!NOTE]
 > No `chmod`/`chown` on `zones/` is needed: the one-shot `setup`
@@ -106,7 +117,7 @@ set -a; source config/bind/bind.env; set +a
 envsubst <config/bind/named.conf.keys.tmpl >config/bind/named.conf.keys
 envsubst <config/bind/named.conf.local.tmpl >config/bind/named.conf.local
 envsubst <config/bind/rndc.key.tmpl >config/bind/rndc.key
-docker compose -f config/bind/compose.yml restart bind
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml restart bind
 ```
 
 To manage the stack with systemd, install
@@ -127,7 +138,7 @@ To reset zone data, remove the rendered zone file (and its journal) and
 re-seed from the template:
 
 ```sh
-docker compose -f config/bind/compose.yml down
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml down
 # zones/ is owned by the container user (uid 584792) after first start;
 # take it back before re-seeding (the setup service re-chowns on next up)
 sudo chown -R "$(id -u):$(id -g)" config/bind/zones
@@ -136,7 +147,7 @@ set -a; source config/bind/bind.env; set +a
 export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
 envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE}' \
   <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
-docker compose -f config/bind/compose.yml up -d
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml up -d
 ```
 
 > [!CAUTION]
@@ -216,7 +227,7 @@ spec:
 
 ```sh
 # Check BIND status
-docker compose -f config/bind/compose.yml exec bind rndc status
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml exec bind rndc status
 
 # Verify dynamic update (requires bind-utils / dnsutils on the host)
 nsupdate -y hmac-sha256:<BIND_TSIG_EXTERNAL_DNS_NAME>:<SECRET> <<'EOF'
@@ -228,14 +239,14 @@ EOF
 dig @<BIND_NS_IPV4> test.<BIND_ZONE> A
 
 # Inspect the zone
-docker compose -f config/bind/compose.yml exec bind rndc dumpdb -zones
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml exec bind rndc dumpdb -zones
 ```
 
 ### macOS
 
 ```sh
 sudo mkdir -p /etc/resolver
-sudo tee /etc/resolver/${BIND_ZONE} <<'EOF'
+sudo tee /etc/resolver/${BIND_ZONE} <<EOF
 domain ${BIND_ZONE}
 search ${BIND_ZONE}
 nameserver ${BIND_NS_IPV4}
@@ -251,7 +262,7 @@ not named's own output. To see why named actually failed, read the
 service log:
 
 ```sh
-docker compose -f config/bind/compose.yml exec bind pebble logs dns-server
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml exec bind pebble logs dns-server
 ```
 
 Failure signatures seen in practice:

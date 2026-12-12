@@ -19,7 +19,7 @@ environment path:
   the container host, kind + Cilium ([KIND.md](KIND.md)).
 
 Each infra service is its own compose stack under `config/<service>/`,
-configured from a per-stack env file rendered from the committed
+configured from a per-stack env file copied from the committed
 `*.example.env` (see the [README](../README.md#configuration-rendering)
 for the template convention).
 
@@ -30,9 +30,9 @@ flowchart LR
   le[Let's Encrypt] -->|udp+tcp 53| bind
   traefik -->|h2c / http| netbird[NetBird server + dashboard]
   traefik -->|https| cosmian[Cosmian KMS :9998]
-  cilium[k0s node / Cilium] -->|eBGP v4+v6| frr[FRR, host net]
-  cilium -->|RFC2136 TSIG| bind[BIND9, host net]
-  frr -->|LB routes| kernel[VM kernel]
+  cilium[kind node / Cilium] -->|eBGP| frr[FRR, host net]
+  workloads[cluster workloads] -->|RFC2136 TSIG| bind[BIND9, host net]
+  frr -->|LB routes| kernel[host kernel]
   kernel --> cilium
 ```
 
@@ -54,15 +54,18 @@ flowchart LR
 | sandbox VM (`oam`)         | `192.168.17.138`              | `fd00:192:168:17::138`  |
 | kind network               | `10.20.0.0/16`                | `fd00:10:20::/64`       |
 | kind bridge gateway (=FRR) | `10.20.0.1`                   | `fd00:10:20::1`         |
-| LB pool (Cilium)           | `172.30.255.0/24`             | `fd00:ff::/64`          |
+| LB pool (Cilium, kind)     | `172.30.255.0/24`             | `fd00:ff::/64`          |
 | Pod subnet                 | `10.244.0.0/16`               | `fd00:10:244::/112`     |
-| Service subnet             | `10.96.0.0/12`                | `fd00:10:96::/108`      |
+| Service subnet (k0s)       | `10.96.0.0/12`                | `fd00:10:96::/108`      |
 | `netbird` docker network   | `172.30.0.0/24` (traefik .10) | —                       |
 | `cosmian` docker network   | `172.20.0.0/24` (traefik .10) | —                       |
 
+Both clusters are IPv4-only as committed; the IPv6 column applies once
+dual-stack is enabled. kind uses its own default service subnet.
+
 ASNs: FRR `64513`, Cilium `64512`. Zone: `sandbox.testplay.io` — the
 examples use it throughout, but it stays configurable via
-`DOMAIN_NAME` in the per-stack env files, following the
+`DOMAIN_NAME` in the environment, following the
 `<environment>.<domain>` pattern. The zone must be publicly delegated
 for Let's Encrypt — see [BIND](#bind) below.
 
@@ -73,8 +76,8 @@ for Let's Encrypt — see [BIND](#bind) below.
 1. (Optional) Provision the `kcm` cluster-manager host and the Redfish
    BMC emulator — [KCM.md](KCM.md).
 2. Provision the sandbox VM with the autoinstall seed ISO —
-   [AUTOINSTALL.md](AUTOINSTALL.md). Docker is baked in
-   ([DOCKER.md](DOCKER.md) covers manual installs).
+   [AUTOINSTALL.md](AUTOINSTALL.md), then install Docker —
+   [DOCKER.md](DOCKER.md).
 3. Run the [infra services](#infra-services) inside the VM, then create
    the cluster — [CLUSTER.md](CLUSTER.md).
 
@@ -128,19 +131,24 @@ Generate the TSIG secrets, render, and start —
 and `BIND_NS_IPV4` to the **public** IP: it feeds the NS glue record,
 and Let's Encrypt must reach it.
 
+The seeded zone holds only the `ns` record. Before the first start,
+uncomment the records you need in
+[db.zone.tmpl](../config/bind/zones/db.zone.tmpl) (`vpn` for NetBird),
+or add them later with `nsupdate`.
+
 At the parent zone (registrar or your authoritative DNS for the parent
 domain):
 
 ```text
-sandbox.testplay.io.        NS    ns1.sandbox.testplay.io.
-ns1.sandbox.testplay.io.    A     <PUBLIC IP>
+sandbox.testplay.io.        NS    ns.sandbox.testplay.io.
+ns.sandbox.testplay.io.     A     <PUBLIC IP>
 ```
 
 Verify delegation end-to-end before wiring cert-manager:
 
 ```sh
 dig +trace sandbox.testplay.io SOA          # must land on your BIND
-dig @1.1.1.1 ns1.sandbox.testplay.io A      # public resolution of the glue
+dig @1.1.1.1 ns.sandbox.testplay.io A       # public resolution of the glue
 ```
 
 The TSIG secrets appended to `config/bind/bind.env` are needed for the
@@ -150,26 +158,25 @@ Kubernetes Secrets in the workload repo — the contract is documented in
 ### FRR
 
 Render the config and start the BGP speaker —
-[FRR.md](FRR.md#installation). Sessions establish once the cluster
-exists; expect sessions = nodes × 2 families in `show bgp summary`, and
-one host route per LoadBalancer IP.
+[FRR.md](FRR.md#installation). Sessions establish once a cluster with BGP
+enabled exists, which as committed means the [kind](KIND.md) cluster.
+Expect one session per node in `show bgp summary`, and one host route per
+LoadBalancer IP.
 
-Test with a dual-stack LoadBalancer (after the [cluster](#cluster) is
-up):
+Test with a LoadBalancer (after the [cluster](#cluster) is up):
 
 ```sh
 kubectl create deploy echo --image=ealen/echo-server:0.9.2 --port 80
-kubectl expose deploy echo --type LoadBalancer --port 80 \
-  --overrides '{"spec":{"ipFamilyPolicy":"PreferDualStack","ipFamilies":["IPv4","IPv6"]}}'
-kubectl get svc echo   # expect one IP from each pool block
-curl http://<v4 LB IP>/ ; curl "http://[<v6 LB IP>]/"
+kubectl expose deploy echo --type LoadBalancer --port 80
+kubectl get svc echo   # expect an IP from the pool
+curl http://<LB IP>/
 ```
 
 ## Cluster
 
 - **Persistent**: render `cluster.yaml` and apply with k0sctl —
-  [CLUSTER.md](CLUSTER.md). Cilium, OpenEBS, and Flux install as part
-  of cluster creation.
+  [CLUSTER.md](CLUSTER.md). Cilium, OpenEBS, and Envoy Gateway install
+  as part of cluster creation.
 - **Ephemeral**: create the kind network, the cluster, and Cilium from
   the same OCI chart — [KIND.md](KIND.md).
 
@@ -184,8 +191,7 @@ separate `kubernetes` repo; follow its runbook from here.
 
 Import the sandbox Root CA (`pki/ca.pem`, generated per the
 [README](../README.md#pki)) so TLS clients trust certificates issued by
-the internal PKI. The autoinstalled VM already trusts it via
-`user-data`.
+the internal PKI. No VM imports it automatically.
 
 **macOS** — adds to the System keychain and marks as trusted root:
 
@@ -205,13 +211,16 @@ sudo update-ca-certificates
 
 ```sh
 k0sctl reset -c config/cluster/cluster.yaml    # or: kind delete cluster
-docker compose -f config/netbird/compose.yml down -v    # -v wipes peers
+export DOMAIN_NAME=sandbox.testplay.io
+docker compose --env-file config/netbird/netbird.env \
+  -f config/netbird/compose.yml down -v    # -v wipes peers
 docker compose --env-file config/cosmian/cosmian.env \
   -f config/cosmian/compose.yml down    # keep volumes = keep keys
-docker compose -f config/traefik/compose.yml down
-docker compose -f config/frr/compose.yml down
-docker compose -f config/bind/compose.yml down
-rm -f "config/bind/zones/db.${BIND_ZONE}"*   # zone data + journal; keeps db.zone.tmpl
+docker compose --env-file config/traefik/traefik.env \
+  -f config/traefik/compose.yml down
+docker compose --env-file config/frr/frr.env -f config/frr/compose.yml down
+docker compose --env-file config/bind/bind.env -f config/bind/compose.yml down
+rm -f "config/bind/zones/db.${BIND_ZONE:?}"*   # zone data + journal; keeps db.zone.tmpl
 # remove parent-zone delegation if the zone won't return
 ```
 
@@ -230,11 +239,11 @@ rm -f "config/bind/zones/db.${BIND_ZONE}"*   # zone data + journal; keeps db.zon
   assumes the image runs as root; if upstream switches to a non-root
   user, move `server.listenAddress` to an unprivileged port and update
   the two `loadbalancer.server.port` labels.
-- **BGP sessions Idle**: confirm the peering network has both subnets
-  and existed before the cluster ([KIND.md](KIND.md#networks)), and the
-  node carries the `advertise=bgp` label.
-- **v6 session up, no v6 routes**: service missing
-  `ipFamilies: [IPv4, IPv6]`, or the pool's v6 block is exhausted.
+- **BGP sessions Idle**: confirm the peering network has the expected
+  subnet and existed before the cluster ([KIND.md](KIND.md#networks)), and
+  that `cilium.bgpControlPlane.enabled` is `true`.
+- **LoadBalancer IP not routed**: check the advertisement selector in the
+  Cilium values ([KIND.md](KIND.md#cilium)).
 - **LE validation fails, internal lookups work**: delegation — re-run
   `dig +trace sandbox.testplay.io SOA` from outside; check router 53
   forwards and, on macOS, the gvproxy expose (it does not survive
