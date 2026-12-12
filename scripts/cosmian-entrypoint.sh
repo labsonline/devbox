@@ -36,16 +36,18 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$KMIP_PORT") 2>/dev/null; }
 server_p12() {
   openssl pkcs12 -export -inkey /pki/server.key -in /pki/server.pem -certfile /pki/ca.pem \
     -out /pki/server.p12 -passout "pass:$p12_password"
-  chmod 0644 /pki/server.p12
+  chmod 0600 /pki/server.p12
 }
 
 # Copy the mounted certificates on every start, so renewals apply on restart.
 install_pki() {
-  local f
+  local f mode
   log "using the certificates mounted in /certs"
   for f in ca.pem server.pem server.key client.pem client.key; do
     [[ -r /certs/$f ]] || { echo "error: /certs/$f is missing or unreadable" >&2; exit 1; }
-    install -m 0644 "/certs/$f" "/pki/$f"
+    mode=0644
+    [[ $f == *.key ]] && mode=0600
+    install -m "$mode" "/certs/$f" "/pki/$f"
   done
   rm -f /pki/client.p12
   server_p12
@@ -62,7 +64,7 @@ make_pki() {
     printf 'subjectAltName=DNS:localhost,DNS:cosmian,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n' >"$d/$n.ext"
     openssl x509 -req -in "$d/$n.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" -CAcreateserial -out "$d/$n.pem" -days 30 -extfile "$d/$n.ext" 2>/dev/null
   done
-  chmod 0644 "$d"/*.key
+  chmod 0600 "$d"/*.key
   server_p12
 }
 
@@ -82,7 +84,7 @@ fi
 if [[ ! -s /pki/client.p12 ]]; then
   openssl pkcs12 -export -inkey /pki/client.key -in /pki/client.pem -certfile /pki/ca.pem -name "$hsm_admin" \
     -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out /pki/client.p12 -passout "pass:$p12_password"
-  chmod 0644 /pki/client.p12
+  chmod 0600 /pki/client.p12
 fi
 mkdir -p /state /var/lib/cosmian-kms
 
