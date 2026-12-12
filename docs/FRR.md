@@ -75,16 +75,16 @@ docker compose -f config/frr/compose.yml restart frr
 gitignored — commit only the template and `frr.example.env`.
 
 To manage the stack with systemd, install
-[config/frr/frr.service](../config/frr/frr.service) (adjust
+[config/frr/cn.frr.service](../config/frr/cn.frr.service) (adjust
 `WorkingDirectory` to where the compose file lives on the host). The
 unit loads `frr.env` via `EnvironmentFile=` and uses `docker compose
 up -d --wait`, which blocks until the `show bgp summary` healthcheck
 passes — so `frr.conf` must be rendered before the first start:
 
 ```sh
-sudo cp config/frr/frr.service /etc/systemd/system/frr.service
+sudo cp config/frr/cn.frr.service /etc/systemd/system/cn.frr.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now frr.service
+sudo systemctl enable --now cn.frr.service
 ```
 
 ## Usage
