@@ -2,7 +2,7 @@
 
 Ephemeral dual-stack single-node kind cluster — the disposable
 counterpart to the k0s cluster in [CLUSTER.md](CLUSTER.md). The cluster
-config ([config/kind.yaml](../config/kind.yaml)) disables the default
+config ([config/kind.example.yaml](../config/kind.example.yaml)) disables the default
 CNI and kube-proxy: Cilium provides both, plus the BGP control plane
 that peers with [FRR](FRR.md). Commands below use docker; on podman,
 substitute `podman network create` and prefix `kind create cluster`
@@ -33,7 +33,11 @@ change all three together.
 
 ## Cluster
 
+Copy the committed example to the gitignored `config/kind.yaml` and
+adjust it if needed:
+
 ```sh
+cp config/kind.example.yaml config/kind.yaml
 kind create cluster --config config/kind.yaml
 ```
 
@@ -42,7 +46,7 @@ The node stays `NotReady` until Cilium is installed — expected with
 
 ### Lifting values from cluster.yaml
 
-[config/kind.yaml](../config/kind.yaml) is not tuned by hand — its
+[config/kind.example.yaml](../config/kind.example.yaml) is not tuned by hand — its
 values are lifted from the persistent k0s cluster's
 [config/cluster/cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl)
 (`spec.k0s.config.spec`) so the ephemeral cluster mirrors what runs in
@@ -172,4 +176,4 @@ kind delete cluster
 ```
 
 The cluster name `kind` (the default, kubectl context `kind-kind`)
-comes from [config/kind.yaml](../config/kind.yaml).
+comes from [config/kind.example.yaml](../config/kind.example.yaml).

@@ -1,5 +1,13 @@
-#!/bin/bash
-set -euo pipefail
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+set -Eeuo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "usage: container.sh"
+  echo "Run inside the cluster node: opens the NodePort range 1-32767 on kube-apiserver."
+  exit 0
+fi
 
 IPv4_ADDR=$(ip -br addr show eth0 | awk '{ print $3 }' | cut -d / -f 1)
 
