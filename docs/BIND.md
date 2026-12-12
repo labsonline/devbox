@@ -74,8 +74,8 @@ rm config/bind/bind.env.bak
 export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/bind/bind.env; set +a
 export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
-export BIND_PROXY_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
-export BIND_PROXY_WILDCARD_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_PROXY_AAAA_LINE=${BIND_NS_IPV6:+"px IN  AAAA    ${BIND_NS_IPV6}"}
+export BIND_PROXY_WILDCARD_AAAA_LINE=${BIND_NS_IPV6:+"*.px IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_VPN_AAAA_LINE=${BIND_NS_IPV6:+"vpn IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_VAULT_AAAA_LINE=${BIND_NS_IPV6:+"vault IN  AAAA    ${BIND_NS_IPV6}"}
 export BIND_REDFISH_AAAA_LINE=${BIND_REDFISH_IPV6:+"redfish IN  AAAA    ${BIND_REDFISH_IPV6}"}
@@ -85,7 +85,7 @@ envsubst <config/bind/named.conf.local.tmpl >config/bind/named.conf.local
 envsubst <config/bind/rndc.key.tmpl >config/bind/rndc.key
 envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE} \
   ${BIND_PROXY_AAAA_LINE} ${BIND_PROXY_WILDCARD_AAAA_LINE} ${BIND_VPN_AAAA_LINE} ${BIND_VAULT_AAAA_LINE} \
-  ${BIND_REDFISH_AAAA_LINE} ${BIND_KCM_AAAA_LINE}' \
+  ${BIND_REDFISH_IPV4} ${BIND_REDFISH_AAAA_LINE} ${KCM_NS_IPV4} ${BIND_KCM_AAAA_LINE}' \
   <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
 # allow the non-root container user to bind port 53 (persistent; see note above)
 echo 'net.ipv4.ip_unprivileged_port_start=53' | sudo tee /etc/sysctl.d/90-bind-port53.conf
@@ -96,9 +96,23 @@ docker compose --env-file config/bind/bind.env -f config/bind/compose.yml up -d
 Without MAAS, delete the `maas.<zone>` block from the rendered
 `named.conf.local`: empty `MAAS_DNS_*` values stop named from starting.
 
-The seeded zone holds only the `ns` record; the other records in
-`db.zone.tmpl` are commented out. Uncomment the ones you need before the
-first start.
+### Optional records
+
+The seeded zone holds only the `ns` record. To publish others, remove the
+leading `;` from their lines in
+[db.zone.tmpl](../config/bind/zones/db.zone.tmpl) before the first start:
+
+| Records       | Names                              | Variables in `bind.env`                  |
+| ------------- | ---------------------------------- | ---------------------------------------- |
+| Proxy         | `px`, `*.px`, and a `*` wildcard   | `BIND_NS_IPV4`, `BIND_NS_IPV6`           |
+| VPN (NetBird) | `vpn`                              | `BIND_NS_IPV4`, `BIND_NS_IPV6`           |
+| Vault         | `vault`                            | `BIND_NS_IPV4`, `BIND_NS_IPV6`           |
+| Redfish       | `redfish`                          | `BIND_REDFISH_IPV4`, `BIND_REDFISH_IPV6` |
+| KCM           | `kcm`                              | `KCM_NS_IPV4`, `KCM_NS_IPV6`             |
+
+Uncomment an `AAAA` line only when its IPv6 variable is set. The last
+proxy line is a `*` wildcard `CNAME` that points every unlisted name at
+`px`.
 
 > [!NOTE]
 > No `chmod`/`chown` on `zones/` is needed: the one-shot `setup`
@@ -142,11 +156,9 @@ docker compose --env-file config/bind/bind.env -f config/bind/compose.yml down
 # zones/ is owned by the container user (uid 584792) after first start;
 # take it back before re-seeding (the setup service re-chowns on next up)
 sudo chown -R "$(id -u):$(id -g)" config/bind/zones
-rm -f "config/bind/zones/db.${BIND_ZONE}"*
-set -a; source config/bind/bind.env; set +a
-export BIND_NS_AAAA_LINE=${BIND_NS_IPV6:+"ns IN  AAAA    ${BIND_NS_IPV6}"}
-envsubst '${BIND_ZONE} ${BIND_DEFAULT_TTL} ${BIND_NS_IPV4} ${BIND_NS_AAAA_LINE}' \
-  <config/bind/zones/db.zone.tmpl >"config/bind/zones/db.${BIND_ZONE}"
+rm -f "config/bind/zones/db.${BIND_ZONE:?}"*
+# now repeat the "export BIND_*_AAAA_LINE" lines and the zone envsubst
+# command from the installation block above
 docker compose --env-file config/bind/bind.env -f config/bind/compose.yml up -d
 ```
 

@@ -51,9 +51,32 @@ i='$i' yq '(.. | select(tag == "!!str")) |= envsubst(nu)' \
 Every variable in `cluster.example.env` must be defined, although the
 IPv6, BGP and nodePort values are only used by commented-out settings.
 
-> [!NOTE]
-> Re-enabling BGP also requires `cilium.bgpControlPlane.enabled: true`
-> in the Cilium values (see [KIND.md](KIND.md#cilium)).
+## Optional settings
+
+The [template](../config/cluster/cluster.yaml.tmpl) keeps these commented
+out. Uncomment one, set its variables in `cluster.env`, and render again.
+Where a key reads `[]` (`featureGates`), remove the `[]` as well. None of
+these have been tested.
+
+| Setting                                    | Effect                                        | Also needed                                                               |
+| ------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------- |
+| `privateAddress`, `privateInterface`       | Uses the `oam` interface for cluster traffic  | A node with an `oam` interface                                            |
+| `--node-ip` kubelet argument, IPv6 SAN     | Gives the node IPv4 and IPv6 addresses        | `CLUSTER_NODE_IPV6`; replace the existing `--kubelet-extra-args`          |
+| `podCIDR`, `serviceCIDR`, `dualStack`      | Sets the pod and service networks, dual-stack | The `--node-ip` argument and `cilium.ipv6.enabled`                        |
+| `onlyBindToAddress`, `etcd.peerAddress`    | Binds the API and etcd to the node address    | Nothing                                                                   |
+| `service-node-port-range`                  | Allows nodePorts from 1                       | Nothing                                                                   |
+| `featureGates`                             | Enables `UserNamespacesSupport`               | Nothing                                                                   |
+| `cilium.hubble`                            | Deploys Hubble relay and UI                   | Nothing                                                                   |
+| `cilium.nodePort`, `bpf.hostLegacyRouting` | Limits nodePort addresses; routes via host    | `CLUSTER_NODEPORT_RANGE_V4` and `_V6` set to CIDRs                        |
+| `cilium.bgp` and `cilium.pool`             | Peers with FRR and assigns LoadBalancer IPs   | `bgpControlPlane.enabled: true`, `CLUSTER_BGP_PEER_*`, an advert selector |
+| `bgp-cred` file and `authSecretRef`        | Authenticates the BGP session                 | `CLUSTER_BGP_PASSWORD_B64`; the same password in `frr.conf.tmpl`          |
+| OpenEBS `values`                           | Uses LVM volumes from `openebs-vg`            | The volume group on the node ([AUTOINSTALL.md](AUTOINSTALL.md))           |
+| Envoy `proxies` and `parametersRef`        | Serves the gateway on nodePorts 80 and 443    | `service-node-port-range`                                                 |
+| Envoy `deployment`                         | Sets gateway controller resources             | Values for `resources`                                                    |
+
+The advertisement selector is shown with the other BGP values in
+[KIND.md](KIND.md#cilium). The `advertise=bgp` install flag only labels
+the node, and Cilium does not need it.
 
 ## Deploy
 

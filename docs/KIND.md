@@ -54,6 +54,20 @@ equivalents to the Cilium values (`ipv6.enabled`, an `ipv6` address
 family, a peer at `fd00:10:20::1` and a pool block) and set
 `FRR_LISTEN_RANGE_V6`.
 
+### Optional settings
+
+[kind.example.yaml](../config/kind.example.yaml) keeps these commented
+out. Uncomment them in `config/kind.yaml` before creating the cluster, and
+remove the `{}` or `[]` after the parent key.
+
+| Setting                   | Effect                                      | Also needed                                                          |
+| ------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| `featureGates`            | Enables `UserNamespacesSupport`             | Nothing                                                              |
+| `containerdConfigPatches` | Adds a local registry mirror, keeps layers  | A registry on port 5000 for the mirror                               |
+| Node `labels`             | Labels the node for OpenStack workloads     | Nothing; `advertise: bgp` has no effect with the values below        |
+| `extraMounts`             | Mounts the Docker socket or an audit policy | The socket gives pods control of the host; no policy file is shipped |
+| `kubeadmConfigPatches`    | API audit logging, wider nodePort range     | An audit policy mounted by `extraMounts`; untested                   |
+
 ### Node address
 
 The node's IPv4 address is Cilium's `k8sServiceHost`:

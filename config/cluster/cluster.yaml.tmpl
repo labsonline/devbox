@@ -27,7 +27,8 @@ spec:
         - name: containerd
           dst: /etc/k0s/containerd.d/systemd.toml
           src: ./systemd.toml
-        # Pruned at render time when CLUSTER_BGP_PASSWORD_B64 is empty.
+        # Optional BGP password, with CLUSTER_BGP_PASSWORD_B64 set
+        # (docs/CLUSTER.md).
         # - name: bgp-cred
         #   dstDir: /var/lib/k0s/manifests/secrets
         #   data: |

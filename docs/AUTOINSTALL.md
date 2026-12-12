@@ -42,6 +42,21 @@ does **not** have them:
   [runbook](RUNBOOK.md#trust-the-internal-ca)
 - The `openebs-vg` volume group on `CIDATA_DATA_DISK`, and the HWE kernel
 
+## Optional settings
+
+To enable one, uncomment it in
+[user-data.tmpl](../config/cidata/user-data.tmpl) and render again. Where
+a key reads `[]` (`late-commands`, `runcmd`), remove the `[]` as well,
+otherwise the file is not valid YAML.
+
+| Setting                                    | Effect                                  | Also needed                                                         |
+| ------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------- |
+| `storage.layout` with `name: lvm`          | Installs Ubuntu on LVM                  | Replace the `direct` layout; keep only one                          |
+| `kernel.flavor: hwe`                       | Installs the hardware enablement kernel | Nothing                                                             |
+| `apt.sources.docker.list` and `packages`   | Installs Docker, `conntrack` and tools  | Untested: rewrite `source` as a one-line `deb` entry for a `.list`  |
+| `late-commands` (`pvcreate`, `vgcreate`)   | Creates `openebs-vg` for OpenEBS LVM    | `CIDATA_DATA_DISK` set to an empty disk; its data is lost           |
+| Two CA `write_files` entries and `runcmd`  | Adds the internal CA to the trust store | `CIDATA_CA_ROOT_PEM` and `CIDATA_CA_INTERMEDIATE_PEM` set           |
+
 ## Build the seed ISO
 
 ```sh
