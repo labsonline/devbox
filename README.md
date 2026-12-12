@@ -82,6 +82,18 @@ intermediate — see [OPENBAO.md](docs/OPENBAO.md#backend-certificate).
 
 ---
 
+## Todo
+
+- [ ] add postgres
+- [ ] add crowdsec
+- [ ] configure vault with postgres
+- [ ] configure netbird with postgres
+- [ ] configure netbird with crowdsec
+- [ ] configure netbird with reverse-proxy
+- [ ] transistion from docker compose to kubernetes with flux
+
+---
+
 ## License
 
 Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>

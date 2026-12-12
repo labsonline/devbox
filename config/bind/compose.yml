@@ -8,9 +8,14 @@ services:
     image: busybox:latest
     network_mode: none
     restart: "no"
-    command: >-
-      sh -c 'chown -R 584792:584792 /var/cache/bind;
-             chmod 755 /var/cache/bind'
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        set -eo pipefail
+        chown -R 584792:584792 /var/cache/bind
+        chmod 755 /var/cache/bind
     volumes:
       - ./zones:/var/cache/bind
     logging:

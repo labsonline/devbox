@@ -7,9 +7,14 @@ services:
     image: busybox:latest
     network_mode: none
     restart: "no"
-    command: >-
-      sh -c 'chown -R 65532:65532 /var/lib/netbird;
-             chmod 755 /var/lib/netbird'
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        set -eo pipefail
+        chown -R 65532:65532 /var/lib/netbird
+        chmod 755 /var/lib/netbird
     volumes:
       - data:/var/lib/netbird
     logging:

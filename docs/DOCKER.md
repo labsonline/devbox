@@ -34,5 +34,5 @@ sudo apt update
 sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 # Add your user to the docker group to run docker commands without sudo.
-sudo usermod -aG docker $USER
+sudo usermod -aG docker $USERNAME
 ```
