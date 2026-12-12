@@ -45,9 +45,15 @@ envsubst '${SUSHY_LISTEN_IP} ${SUSHY_LISTEN_PORT}' \
 ```
 
 Set `NETPLAN_OAM_MAC` and `NETPLAN_PXE_MAC` to the MAC addresses of the
-VM's NICs (`virsh domiflist kcm`): netplan matches interfaces by MAC and
-renames them to `oam`/`pxe`. The committed `hack/kcm.xml` defines one
-NIC, so add a second for `pxe`.
+VM's NICs: netplan matches interfaces by MAC and renames them to
+`oam`/`pxe`. The committed [hack/kcm.xml](../hack/kcm.xml) defines two:
+
+| MAC                 | Defined as                                   | Use for |
+| ------------------- | -------------------------------------------- | ------- |
+| `54:54:00:d4:0b:c7` | QEMU argument, `vmnet-shared` network `mgmt` | `oam`   |
+| `54:54:00:9a:ae:44` | libvirt UDP interface, in the boot order     | `pxe`   |
+
+`virsh domiflist kcm` does not list the NIC defined by a QEMU argument.
 
 ## Redfish BMC emulator
 
