@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# Provision (or unlock) the NetHSM test instance of config/cosmian/compose.yml and
+# create its keys. POSIX sh: it runs in the curl image, which has no bash.
+# Passphrases must not contain quotes or backslashes (they are embedded in JSON).
+set -eu
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  echo "usage: NETHSM_UNLOCK_PASSPHRASE=... NETHSM_ADMIN_PASSPHRASE=... NETHSM_OPERATOR_PASSPHRASE=... cosmian-provision.sh"
+  exit 0
+fi
+
+: "${NETHSM_UNLOCK_PASSPHRASE:?NETHSM_UNLOCK_PASSPHRASE is not set}"
+: "${NETHSM_ADMIN_PASSPHRASE:?NETHSM_ADMIN_PASSPHRASE is not set}"
+: "${NETHSM_OPERATOR_PASSPHRASE:?NETHSM_OPERATOR_PASSPHRASE is not set}"
+
+API="${NETHSM_URL:-https://nethsm:8443}/api/v1"
+
+# The test instance serves a self-signed certificate, hence -k.
+request() {
+  curl -k -sS "$@" -H "Content-Type: application/json"
+}
+
+admin() {
+  request -u "admin:${NETHSM_ADMIN_PASSPHRASE}" "$@"
+}
+
+generate_key() {
+  admin "${API}/keys/generate" -d "{\"mechanisms\": [\"RSA_Decryption_OAEP_SHA256\"], \"type\": \"RSA\", \"length\": 2048, \"id\": \"$1\", \"label\": \"$1\"}"
+}
+
+while ! curl -f -k -s "${API}/health/alive"; do
+  echo "Waiting for NetHSM to be alive..."
+  sleep 1
+done
+
+if curl -k -s "${API}/health/state" | grep -q "Unprovisioned"; then
+  echo "NetHSM unprovisioned. Provisioning now!"
+  request "${API}/provision" -d "{\"unlockPassphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\", \"adminPassphrase\": \"${NETHSM_ADMIN_PASSPHRASE}\", \"systemTime\": \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\"}"
+  admin "${API}/users/operator" -X PUT -d "{\"role\": \"Operator\", \"passphrase\": \"${NETHSM_OPERATOR_PASSPHRASE}\", \"realName\": \"Operator\"}"
+  # Seal key for OpenBao (docs/OPENBAO.md).
+  generate_key bao-root-rsa
+  # Key-encryption key for Cosmian KMS. Used only when COSMIAN_KEK is set.
+  generate_key cosmian-kek
+else
+  echo "NetHSM already provisioned!"
+  if [ "${NETHSM_AUTO_UNLOCK:-}" = "true" ]; then
+    echo "Auto unlocking NetHSM now!"
+    request "${API}/unlock" -d "{\"passphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\"}"
+  fi
+  while ! curl -f -k -s "${API}/health/ready"; do
+    echo "Waiting for NetHSM to be ready..."
+    sleep 1
+  done
+fi
+echo "Finished provisioning!"

@@ -2,7 +2,7 @@
 
 Docker Engine install for the sandbox VM (Ubuntu) — the container host
 for the persistent-path infra services ([Traefik](TRAEFIK.md),
-[NetBird](NETBIRD.md), [BIND9](BIND.md),
+[NetBird](NETBIRD.md), [Cosmian KMS](COSMIAN.md), [BIND9](BIND.md),
 [FRR](FRR.md)). The [autoinstall](AUTOINSTALL.md) image already bakes
 these packages in; use this when preparing a host manually.
 

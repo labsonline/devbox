@@ -29,6 +29,7 @@ flowchart LR
   client -->|udp 3478 STUN| netbird
   le[Let's Encrypt] -->|udp+tcp 53| bind
   traefik -->|h2c / http| netbird[NetBird server + dashboard]
+  traefik -->|https| cosmian[Cosmian KMS :9998]
   cilium[k0s node / Cilium] -->|eBGP v4+v6| frr[FRR, host net]
   cilium -->|RFC2136 TSIG| bind[BIND9, host net]
   frr -->|LB routes| kernel[VM kernel]
@@ -57,6 +58,7 @@ flowchart LR
 | Pod subnet                 | `10.244.0.0/16`               | `fd00:10:244::/112`     |
 | Service subnet             | `10.96.0.0/12`                | `fd00:10:96::/108`      |
 | `netbird` docker network   | `172.30.0.0/24` (traefik .10) | —                       |
+| `cosmian` docker network   | `172.20.0.0/24` (traefik .10) | —                       |
 
 ASNs: FRR `64513`, Cilium `64512`. Zone: `sandbox.testplay.io` — the
 examples use it throughout, but it stays configurable via
@@ -89,22 +91,22 @@ persistent path), plus a firewall allowance on macOS.
 
 ## Infra services
 
-Deploy in this order — Traefik owns the docker network the NetBird
-stack joins as external; BIND and FRR are independent host-network
-stacks.
+Deploy in this order — Traefik owns the docker networks the NetBird
+and Cosmian stacks join as external; BIND and FRR are independent
+host-network stacks.
 
 Each stack ships a systemd unit (`config/<name>/cn.<name>.service`,
 install steps in each service's page) whose `WorkingDirectory` expects
 the stack at `/opt/devbox/<name>` on the host. The units encode the
-ordering: `cn.netbird.service` requires and orders after
-`cn.traefik.service`, so `systemctl enable --now` brings the
+ordering: `cn.netbird.service` and `cn.cosmian.service` require and
+order after `cn.traefik.service`, so `systemctl enable --now` brings the
 dependencies up in sequence.
 
 ### Traefik
 
 Issue the wildcard certificate and start the shared ingress —
 [TRAEFIK.md](TRAEFIK.md). Verify: `docker logs traefik` shows no router
-conflicts, and the hostname answers on 443.
+conflicts, and both hostnames answer on 443.
 
 ### NetBird
 
@@ -112,6 +114,12 @@ Render `config.yaml`, then start the VPN stack —
 [NETBIRD.md](NETBIRD.md). Browse `https://vpn.sandbox.testplay.io`,
 create the admin user, and enroll a client with
 `netbird up --management-url https://vpn.sandbox.testplay.io`.
+
+### Cosmian KMS
+
+Fill in `cosmian.env` and start the key manager —
+[COSMIAN.md](COSMIAN.md). Verify `docker inspect cosmian` reports
+healthy.
 
 ### BIND
 
@@ -198,6 +206,8 @@ sudo update-ca-certificates
 ```sh
 k0sctl reset -c config/cluster/cluster.yaml    # or: kind delete cluster
 docker compose -f config/netbird/compose.yml down -v    # -v wipes peers
+docker compose --env-file config/cosmian/cosmian.env \
+  -f config/cosmian/compose.yml down    # keep volumes = keep keys
 docker compose -f config/traefik/compose.yml down
 docker compose -f config/frr/compose.yml down
 docker compose -f config/bind/compose.yml down
@@ -208,7 +218,8 @@ rm -f "config/bind/zones/db.${BIND_ZONE}"*   # zone data + journal; keeps db.zon
 > [!CAUTION]
 > `down -v` on the NetBird stack deletes the `data` volume (all peers
 > and their keys); removing the rendered zone files destroys every
-> dynamic record BIND accepted. Both are unrecoverable.
+> dynamic record BIND accepted; and removing the Cosmian volumes destroys
+> the stored keys and the HSM token. All are unrecoverable.
 
 ## Troubleshooting
 

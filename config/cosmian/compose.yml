@@ -1,0 +1,254 @@
+---
+# Cosmian KMS with a local HSM, selected with compose profiles:
+#
+#   softhsm      Cosmian KMS + SoftHSM2 (default; arm64 and amd64)
+#   nethsm       Cosmian KMS + a NetHSM test instance (amd64 only; untested)
+#   nethsm-only  the NetHSM test instance alone, for running Cosmian KMS in
+#                Kubernetes against a NetHSM over the network
+#
+# Pick one with COMPOSE_PROFILES in cosmian.env; the KMS profiles publish the
+# same ports. See docs/COSMIAN.md.
+services:
+  # One-shot init: hand the KMS volumes to the image's non-root user. Runs as
+  # container root, which can chown the named volumes.
+  setup:
+    profiles: [softhsm, nethsm]
+    image: busybox:1.38.0
+    network_mode: none
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        set -eo pipefail
+        chown -R 65532:65532 /volumes
+    volumes:
+      - softhsm-pki:/volumes/softhsm-pki
+      - softhsm-state:/volumes/softhsm-state
+      - softhsm-kms-db:/volumes/softhsm-kms-db
+      - softhsm-tokens:/volumes/softhsm-tokens
+      - nethsm-pki:/volumes/nethsm-pki
+      - nethsm-state:/volumes/nethsm-state
+      - nethsm-kms-db:/volumes/nethsm-kms-db
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+
+  cosmian-softhsm:
+    profiles: [softhsm]
+    build:
+      context: .
+      target: softhsm
+      args:
+        COSMIAN_IMAGE_TAG: ${COSMIAN_IMAGE_TAG:?missing env var COSMIAN_IMAGE_TAG}
+      # Override for hosts where scripts/ and tools/ are not two levels up.
+      additional_contexts:
+        scripts: ${COSMIAN_SCRIPTS_DIR:-../../scripts}
+        tools: ${COSMIAN_TOOLS_DIR:-../../tools}
+    image: cosmian-kms-softhsm:${COSMIAN_IMAGE_TAG:?missing env var COSMIAN_IMAGE_TAG}
+    container_name: cosmian
+    restart: unless-stopped
+    user: 65532:65532
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      TOKEN_PIN: ${TOKEN_PIN:?missing env var TOKEN_PIN}
+      PKI_P12_PASSWORD: ${PKI_P12_PASSWORD:?missing env var PKI_P12_PASSWORD}
+    networks:
+      - default
+      - cosmian
+    ports:
+      - 5696:5696
+      - 9998:9998
+    volumes:
+      # Optional devbox-CA certificates; empty means a generated dev PKI.
+      - ./certs:/certs:ro
+      - softhsm-pki:/pki
+      - softhsm-state:/state
+      - softhsm-kms-db:/var/lib/cosmian-kms
+      - softhsm-tokens:/var/lib/softhsm/tokens
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=cosmian
+      - traefik.http.routers.cosmian.rule=Host(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
+      - traefik.http.routers.cosmian.entrypoints=websecure
+      - traefik.http.routers.cosmian.tls=true
+      - traefik.http.routers.cosmian.service=cosmian
+      - traefik.http.services.cosmian.loadbalancer.server.port=9998
+      - traefik.http.services.cosmian.loadbalancer.server.scheme=https
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+    healthcheck:
+      start_period: 60s
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      # A real mutual-TLS handshake, so the KMS does not log a failed handshake
+      # on every check.
+      test:
+        - CMD-SHELL
+        - openssl s_client -connect 127.0.0.1:5696 -cert /pki/client.pem -key /pki/client.key -CAfile /pki/ca.pem -verify_return_error </dev/null >/dev/null 2>&1
+
+  cosmian-nethsm:
+    profiles: [nethsm]
+    # UNTESTED: a key-encryption key is used only when COSMIAN_KEK names an RSA
+    # key that exists on the NetHSM (the provisioner creates `cosmian-kek`).
+    platform: linux/amd64
+    build:
+      context: .
+      target: nethsm
+      platforms:
+        - linux/amd64
+      args:
+        COSMIAN_IMAGE_TAG: ${COSMIAN_IMAGE_TAG:?missing env var COSMIAN_IMAGE_TAG}
+      additional_contexts:
+        scripts: ${COSMIAN_SCRIPTS_DIR:-../../scripts}
+        tools: ${COSMIAN_TOOLS_DIR:-../../tools}
+    image: cosmian-kms-nethsm:${COSMIAN_IMAGE_TAG:?missing env var COSMIAN_IMAGE_TAG}
+    container_name: cosmian
+    restart: unless-stopped
+    user: 65532:65532
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      nethsm-provisioner:
+        condition: service_completed_successfully
+    environment:
+      NETHSM_OPERATOR_PASSPHRASE: ${NETHSM_OPERATOR_PASSPHRASE:-}
+      PKI_P12_PASSWORD: ${PKI_P12_PASSWORD:?missing env var PKI_P12_PASSWORD}
+      COSMIAN_KEK: ${COSMIAN_KEK:-}
+      KEK_WRAP_ALG: ${KEK_WRAP_ALG:-}
+    configs:
+      - source: p11nethsm
+        target: /etc/nitrokey/p11nethsm.conf
+    networks:
+      - default
+      - cosmian
+    ports:
+      - 5696:5696
+      - 9998:9998
+    volumes:
+      - ./certs:/certs:ro
+      - nethsm-pki:/pki
+      - nethsm-state:/state
+      - nethsm-kms-db:/var/lib/cosmian-kms
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=cosmian
+      - traefik.http.routers.cosmian.rule=Host(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
+      - traefik.http.routers.cosmian.entrypoints=websecure
+      - traefik.http.routers.cosmian.tls=true
+      - traefik.http.routers.cosmian.service=cosmian
+      - traefik.http.services.cosmian.loadbalancer.server.port=9998
+      - traefik.http.services.cosmian.loadbalancer.server.scheme=https
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+    healthcheck:
+      start_period: 60s
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      test:
+        - CMD-SHELL
+        - openssl s_client -connect 127.0.0.1:5696 -cert /pki/client.pem -key /pki/client.key -CAfile /pki/ca.pem -verify_return_error </dev/null >/dev/null 2>&1
+
+  # Test image: its capability and user needs are unverified, so it is not
+  # hardened.
+  nethsm:
+    profiles: [nethsm, nethsm-only]
+    image: nitrokey/nethsm:${NETHSM_IMAGE_TAG:?missing env var NETHSM_IMAGE_TAG}
+    container_name: nethsm
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - 8443:8443
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+
+  # Browse the NetHSM REST API (the test image ships no web UI). The spec is
+  # fetched by your browser from Nitrokey's demo host; in "Servers" pick or type
+  # https://localhost:8443/api/v1 (accept the self-signed certificate at that
+  # address first). Try it out is untested.
+  nethsm-api-docs:
+    profiles: [nethsm, nethsm-only]
+    image: swaggerapi/swagger-ui:v5.32.1
+    restart: unless-stopped
+    environment:
+      SWAGGER_JSON_URL: https://nethsmdemo.nitrokey.com/api_docs/nethsm-api.yaml
+    ports:
+      - 8081:8080
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+
+  nethsm-provisioner:
+    profiles: [nethsm, nethsm-only]
+    image: curlimages/curl:8.24.0
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - nethsm
+    environment:
+      NETHSM_URL: https://nethsm:8443
+      NETHSM_AUTO_UNLOCK: "true"
+      NETHSM_UNLOCK_PASSPHRASE: ${NETHSM_UNLOCK_PASSPHRASE:-}
+      NETHSM_ADMIN_PASSPHRASE: ${NETHSM_ADMIN_PASSPHRASE:-}
+      NETHSM_OPERATOR_PASSPHRASE: ${NETHSM_OPERATOR_PASSPHRASE:-}
+    configs:
+      - source: provision
+        target: /provision.sh
+    command:
+      - /bin/sh
+      - /provision.sh
+    logging:
+      driver: json-file
+      options:
+        max-size: 500m
+        max-file: "2"
+
+volumes:
+  softhsm-pki:
+  softhsm-state:
+  softhsm-kms-db:
+  softhsm-tokens:
+  nethsm-pki:
+  nethsm-state:
+  nethsm-kms-db:
+
+configs:
+  p11nethsm:
+    file: ./p11nethsm.conf
+  provision:
+    file: ${COSMIAN_SCRIPTS_DIR:-../../scripts}/cosmian-provision.sh
+
+networks:
+  cosmian:
+    # Owned by the shared ingress stack (config/traefik); deploy that first.
+    name: cosmian
+    external: true
