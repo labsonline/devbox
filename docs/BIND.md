@@ -156,6 +156,8 @@ docker compose --env-file config/bind/bind.env -f config/bind/compose.yml down
 # zones/ is owned by the container user (uid 584792) after first start;
 # take it back before re-seeding (the setup service re-chowns on next up)
 sudo chown -R "$(id -u):$(id -g)" config/bind/zones
+export DOMAIN_NAME=sandbox.testplay.io
+set -a; source config/bind/bind.env; set +a
 rm -f "config/bind/zones/db.${BIND_ZONE:?}"*
 # now repeat the "export BIND_*_AAAA_LINE" lines and the zone envsubst
 # command from the installation block above

@@ -220,6 +220,7 @@ docker compose --env-file config/traefik/traefik.env \
   -f config/traefik/compose.yml down
 docker compose --env-file config/frr/frr.env -f config/frr/compose.yml down
 docker compose --env-file config/bind/bind.env -f config/bind/compose.yml down
+set -a; source config/bind/bind.env; set +a      # sets BIND_ZONE
 rm -f "config/bind/zones/db.${BIND_ZONE:?}"*   # zone data + journal; keeps db.zone.tmpl
 # remove parent-zone delegation if the zone won't return
 ```
