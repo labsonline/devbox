@@ -2,10 +2,9 @@
 
 Shared ingress for the docker infra services. A single Traefik instance
 terminates public TLS on ports 80/443 of the VM and routes by hostname
-to the [NetBird](NETBIRD.md) and [OpenBao](OPENBAO.md) stacks
-(`vpn.${DOMAIN_NAME}`, `vault.${DOMAIN_NAME}`). It owns both
-docker networks, so it deploys **first**; the app stacks join those
-networks as `external`. See [RUNBOOK.md](RUNBOOK.md#infra-services) for
+to the [NetBird](NETBIRD.md) stack (`vpn.${DOMAIN_NAME}`). It owns
+the docker network, so it deploys **first**; the app stack joins it as
+`external`. See [RUNBOOK.md](RUNBOOK.md#infra-services) for
 where it fits in the full environment.
 
 ## Features
@@ -13,9 +12,8 @@ where it fits in the full environment.
 - One TLS entrypoint for every service: wildcard certificate, HTTP→HTTPS
   redirect, and gRPC-friendly timeouts (disabled for NetBird's
   long-lived streams)
-- Owns the `netbird` (`172.30.0.0/24`) and `openbao` (`172.20.0.0/24`)
-  bridge networks with fixed addresses (`.10` in each) — NetBird trusts
-  `172.30.0.10` as its reverse proxy
+- Owns the `netbird` (`172.30.0.0/24`) bridge network with a fixed
+  address (`.10`) — NetBird trusts `172.30.0.10` as its reverse proxy
 - Docker provider with `exposedbydefault=false`: services opt in via
   labels and name their network with `traefik.docker.network`
 - File-provider certificate store ([tls.yml](../config/traefik/tls.yml))
@@ -46,9 +44,7 @@ chmod 644 config/traefik/certs/*
 Renewals overwrite the same files and the file provider's watch reloads
 them live. Backends are dialed by container IP, so their certificate
 hostnames never match — Traefik skips backend verification
-(`serverstransport.insecureskipverify`). OpenBao's own listener keeps a
-separate cfssl-issued certificate
-([OPENBAO.md](OPENBAO.md#backend-certificate)).
+(`serverstransport.insecureskipverify`).
 
 ## Installation
 
@@ -70,24 +66,23 @@ On a deployed host the same line targets the unit's working directory,
 e.g. `>/opt/devbox/traefik/traefik.env`; the systemd unit loads it via
 `EnvironmentFile=`. Manual runs must pass `--env-file` (compose only
 auto-reads a file literally named `.env`). This creates the `netbird`
-and `openbao` networks; bring up the app stacks afterwards. If the
+network; bring up the app stacks afterwards. If the
 variable is missing, compose refuses to start with a `required variable
 DOCKER_GID` error; if the GID is stale (e.g. the file was copied from
 another host), Traefik starts but the docker provider logs `permission
 denied` on `/var/run/docker.sock` and no routers load.
 
 To manage the stack with systemd, install
-[config/traefik/traefik.service](../config/traefik/traefik.service)
+[config/traefik/cn.traefik.service](../config/traefik/cn.traefik.service)
 (adjust `WorkingDirectory` to where the compose file lives on the
 host). The unit loads `traefik.env` via `EnvironmentFile=` and uses
-`docker compose up -d --wait`, so the dependent stacks (NetBird,
-OpenBao — their units order `After=traefik.service`) start against a
-live ingress:
+`docker compose up -d --wait`, so the dependent stack (NetBird, whose
+unit orders `After=cn.traefik.service`) starts against a live ingress:
 
 ```sh
-sudo cp config/traefik/traefik.service /etc/systemd/system/traefik.service
+sudo cp config/traefik/cn.traefik.service /etc/systemd/system/cn.traefik.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now traefik.service
+sudo systemctl enable --now cn.traefik.service
 ```
 
 ## Adding a service
@@ -108,7 +103,7 @@ labels:
 > [!IMPORTANT]
 > Router and service names are global across the docker daemon — every
 > stack Traefik watches shares one namespace. Prefix them with the stack
-> name (`netbird-dashboard`, `openbao`) or Traefik rejects the duplicate
+> name (`netbird-dashboard`, `netbird-grpc`) or Traefik rejects the duplicate
 > definition and takes one of the sites down.
 
 ## Usage
@@ -117,5 +112,4 @@ labels:
 docker logs traefik                  # router/certificate errors surface here
 docker inspect traefik --format '{{.State.Health.Status}}'
 curl -I https://vpn.${DOMAIN_NAME}
-curl -I https://vault.${DOMAIN_NAME}
 ```

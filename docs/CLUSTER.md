@@ -9,7 +9,7 @@ connects to the listed hosts over SSH and converges them to that spec.
 This is the long-lived alternative to the ephemeral kind cluster
 described in [KIND.md](KIND.md) and [RUNBOOK.md](RUNBOOK.md). The infra
 services ([Traefik](TRAEFIK.md), [NetBird](NETBIRD.md),
-[OpenBao](OPENBAO.md), [BIND9](BIND.md), [FRR](FRR.md)) run directly
+[BIND9](BIND.md), [FRR](FRR.md)) run directly
 inside the VM from their compose stacks under `config/`; the actual
 Kubernetes workloads live in the separate `kubernetes` repo and are
 deployed per its runbook.

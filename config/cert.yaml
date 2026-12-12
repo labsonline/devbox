@@ -40,20 +40,6 @@ intermediate:
       ST: ON
       O: Sandbox
       OU: Certificate Authority
-openbao:
-  CN: vault.${DOMAIN_NAME}
-  key:
-    algo: rsa
-    size: 4096
-  names:
-    - C: CA
-      L: ON
-      ST: Toronto
-      O: Sandbox
-      OU: Certificate Authority
-  hosts:
-    - bao.${DOMAIN_NAME}
-    - vault.${DOMAIN_NAME}
 redfish:
   CN: redfish.${DOMAIN_NAME}
   key:

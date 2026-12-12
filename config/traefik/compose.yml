@@ -33,17 +33,13 @@ services:
         ipv4_address: 172.30.0.10
         aliases:
           - vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
-          - vault.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
-      openbao:
-        ipv4_address: 172.20.0.10
     ports:
       - 443:443
       - 80:80
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Wildcard cert for *.${DOMAIN_NAME:?missing env var DOMAIN_NAME}, shared by all routers; the
-      # file provider's watch picks up renewals in place. The openbao backend
-      # keeps its own cfssl-issued cert in config/openbao/certs.
+      # file provider's watch picks up renewals in place.
       - ./certs:/certs:ro
       - ./tls.yml:/etc/traefik/dynamic/tls.yml:ro
     command:
@@ -89,8 +85,8 @@ services:
         - healthcheck
         - --ping
 
-# This stack owns both app networks; deploy it before netbird and openbao,
-# which reference them as external.
+# This stack owns the app network; deploy it before netbird, which
+# references it as external.
 networks:
   netbird:
     name: netbird
@@ -99,10 +95,3 @@ networks:
       config:
         - subnet: 172.30.0.0/24
           gateway: 172.30.0.1
-  openbao:
-    name: openbao
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.20.0.0/24
-          gateway: 172.20.0.1

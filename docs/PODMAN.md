@@ -4,7 +4,7 @@ Host prerequisites for running the ephemeral stack ([FRR](FRR.md),
 [BIND9](BIND.md), [kind](KIND.md)) under podman. On macOS the
 containers run inside the podman machine VM, so kernel settings belong
 there; on Linux they apply to the host itself. The persistent-path
-services (Traefik, NetBird, OpenBao) run inside the sandbox VM under
+services (Traefik, NetBird) run inside the sandbox VM under
 docker instead — see [DOCKER.md](DOCKER.md). The full bring-up sequence
 is in [RUNBOOK.md](RUNBOOK.md).
 

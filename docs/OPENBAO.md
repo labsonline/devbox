@@ -1,95 +1,93 @@
 # OpenBao
 
-Secrets manager for the sandbox, served behind the shared
-[Traefik](TRAEFIK.md) ingress at `vault.sandbox.testplay.io`. The image
-is a custom build ([Dockerfile](../config/openbao/Dockerfile)) of
-`openbao-hsm-ubi` with SoftHSM2 compiled in: the PKCS#11 seal
-auto-unseals OpenBao from a software HSM token, and an entrypoint
-wrapper bootstraps the token and its RSA/HMAC keys on first start. See
-[RUNBOOK.md](RUNBOOK.md#infra-services) for where it fits in the full
-environment.
+Configuration reference for [OpenBao](https://openbao.org), the sandbox
+secrets manager. This repository no longer runs OpenBao with docker
+compose; use these settings and steps to configure an instance deployed
+elsewhere, such as with the OpenBao Helm chart on the cluster.
 
-## Features
+## Server configuration
 
-- PKCS#11 (SoftHSM2) auto-unseal — no manual unseal after restarts;
-  token material persists in the `tokens` named volume
-- Declarative first-start setup via `initialize` stanzas in
-  [openbao.hcl.tmpl](../config/openbao/openbao.hcl.tmpl): userpass
-  auth, a `superuser` policy, and an admin user whose password comes
-  from `BAO_INITIAL_ADMIN_PASSWORD`
-- Own TLS listener on `:8200` with a cfssl-issued certificate from the
-  internal PKI (Traefik terminates the public wildcard in front)
-- Hardened: `cap_drop: ALL` + `IPC_LOCK`, `no-new-privileges`,
-  explicit non-root `user: 100:1000` (openbao:openbao in the image)
-- File storage backend in the `data` named volume
-- systemd-managed via [openbao.service](../config/openbao/openbao.service);
-  enabling it also creates a `vault.service` alias
+The former compose stack rendered this `openbao.hcl`, substituting only
+`${DOMAIN_NAME}`. Adjust paths and the listener to the deployment. The
+`initialize` stanzas enable userpass auth, create a `superuser` policy
+and create an admin user whose password comes from
+`BAO_INITIAL_ADMIN_PASSWORD`.
 
-## Configuration
+```hcl
+ui = true
 
-`openbao.hcl` is rendered on the host from the template (gitignored,
-same pattern as `config/bind` and `config/frr`). Substitution is scoped
-to `${DOMAIN_NAME}` so the HCL `initialize` blocks pass through
-untouched:
+api_addr = "https://vault.${DOMAIN_NAME}"
+plugin_directory = "/usr/local/lib/openbao/plugins"
 
-```sh
-cp config/openbao/openbao.example.env config/openbao/openbao.env   # set pins/password
-cp config/openbao/openbao.hcl.tmpl config/openbao/openbao.hcl
+storage "file" {
+  path = "/openbao/file"
+}
+
+listener "tcp" {
+  tls_disable = 0
+  tls_cert_file = "/openbao/certs/tls.crt"
+  tls_key_file  = "/openbao/certs/tls.key"
+  address = "[::]:8200"
+  cluster_address = "[::]:8201"
+  telemetry {
+    unauthenticated_metrics_access = "true"
+  }
+}
+
+# Enable userpass auth
+initialize "auth" {
+  request "enable-userpass" {
+    operation = "update"
+    path      = "sys/auth/userpass"
+    data = {
+      type = "userpass"
+    }
+  }
+}
+
+# Create an admin policy
+initialize "policy" {
+  request "superuser-policy" {
+    operation = "update"
+    path      = "sys/policies/acl/superuser"
+    data = {
+      policy = "path \"*\" { capabilities = [\"create\",\"read\",\"update\",\"delete\",\"list\",\"sudo\"] }"
+    }
+  }
+}
+
+# Create admin user with password from env var (or swap to file source)
+initialize "identity" {
+  request "admin-user" {
+    operation = "update"
+    path      = "auth/userpass/users/admin"
+    data = {
+      password = {
+        eval_type   = "string"
+        eval_source = "env"
+        env_var     = "BAO_INITIAL_ADMIN_PASSWORD"
+        require_present = true
+      }
+      token_policies = ["superuser"]
+    }
+  }
+}
 ```
 
-`openbao.env` also carries the HSM settings consumed by the entrypoint
-(`BAO_HSM_PIN`, `BAO_HSM_SO_PIN`, key labels, `BAO_HSM_GENERATE_KEY`)
-and `BAO_INITIAL_ADMIN_PASSWORD`.
+## Seal
 
-## Backend certificate
+Configure exactly one auto-unseal stanza:
 
-Traefik dials the backend with verification disabled, so this
-certificate only needs to exist — it comes from the internal PKI
-(chain generation in the [README](../README.md#pki)):
+- `seal "kmip"` against [Cosmian KMS](COSMIAN.md) on port `5696`, with
+  an AES-GCM or RSA-OAEP key and a client certificate the KMS trusts.
+  `tools/kmip_probe.py` checks that a KMIP server offers what the seal
+  needs.
+- `seal "pkcs11"` against a NetHSM with the NetHSM PKCS#11 library
+  (`key_label = "bao-root-rsa"`, `slot = "0"`). The `nethsm-only`
+  profile of the [Cosmian stack](COSMIAN.md) creates that key on a test
+  instance.
 
-```sh
-yq '(..|select(tag == "!!str")) |= envsubst(nu) | .openbao' config/cert.yaml -o json >pki/openbao.json
-
-cfssl gencert \
-  -ca pki/intermediate.pem \
-  -ca-key pki/intermediate-key.pem \
-  -config pki/openssl.json \
-  -profile server pki/openbao.json | cfssljson -bare pki/openbao
-
-mkdir -p config/openbao/certs
-cp pki/openbao.pem config/openbao/certs/tls.crt
-cp pki/openbao-key.pem config/openbao/certs/tls.key
-
-cat pki/intermediate-full.pem >>config/openbao/certs/tls.crt
-chmod 644 config/openbao/certs/*
-```
-
-## Installation
-
-The stack joins the external `openbao` network, so
-[Traefik](TRAEFIK.md#installation) must be up first:
-
-```sh
-docker compose -f config/openbao/compose.yml up -d --build
-```
-
-To manage the stack with systemd, install
-[config/openbao/openbao.service](../config/openbao/openbao.service)
-(adjust `WorkingDirectory` to where the compose file lives on the
-host). The unit requires `traefik.service` (owner of the external
-network) and uses `docker compose up -d --build --wait`, which blocks
-until the `/v1/sys/health` healthcheck passes — initialized,
-auto-unsealed, and active. Enabling it also creates a `vault.service`
-alias, so `systemctl status/restart vault` work too:
-
-```sh
-sudo cp config/openbao/openbao.service /etc/systemd/system/openbao.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now openbao.service
-```
-
-<!-- TODO: configuration -->
-## Seting Up Vault
+## Setting up the vault
 
 ### SSH
 
@@ -100,7 +98,7 @@ CONFIG="$WORKSPACE/modules/config"
 SSH="pki/ssh"
 PKI=pki
 
-source config/openbao/openbao.env
+export BAO_INITIAL_ADMIN_PASSWORD="" # admin password set at initialization
 source config/bind/bind.env
 
 # generate ssh ca
@@ -307,18 +305,3 @@ vault kv put -namespace=sandbox -mount=secret maas/tsig \
 
 # TODO: retrieve oidc client creds
 ```
-
-The container healthcheck hits `/v1/sys/health`, which returns 200 only
-when initialized, unsealed, and active — the container reports
-unhealthy while sealed or before first initialization. With the PKCS#11
-seal this resolves itself once auto-unseal completes; a persistently
-unhealthy container usually means the HSM token or pins in
-`openbao.env` do not match the `tokens` volume.
-
-## Development
-
-Commit only the template, `openbao.example.env`, the Dockerfile,
-entrypoint, and compose file; the rendered `openbao.hcl`,
-`openbao.env`, and `certs/` are gitignored. The `data` and `tokens`
-volumes together are the complete state — losing `tokens` loses the
-unseal keys.
