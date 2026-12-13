@@ -78,6 +78,40 @@ The advertisement selector is shown with the other BGP values in
 [KIND.md](KIND.md#cilium). The `advertise=bgp` install flag only labels
 the node, and Cilium does not need it.
 
+## Audit and admission control
+
+The template can turn on API server auditing and two admission controls. All
+of it is commented out and has not been tested.
+
+| File                                               | Purpose                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| [policy.yaml](../config/cluster/policy.yaml)       | Audit policy                                                             |
+| [config.yaml](../config/cluster/config.yaml)       | Pod Security defaults (`baseline`) and the static policy directory       |
+| [protect.yaml](../config/cluster/protect.yaml)     | Static policy that locks protected admission objects and PSA labels      |
+| [vap.yaml](../config/cluster/vap.yaml)             | Policy against host access from pods, applied through the API            |
+
+To enable it, uncomment the four `audit-*` and `admission-*` entries under
+`files` and the six matching `extraArgs` in the template, then render and
+deploy. The static policy needs Kubernetes 1.37, or 1.36 with the
+`ManifestBasedAdmissionControlConfig` feature gate.
+
+Apply the host access policy once the cluster is up:
+
+```sh
+kubectl apply -f config/cluster/vap.yaml
+```
+
+> [!WARNING]
+> With `protect.yaml` active, nobody can update or delete the objects in
+> `vap.yaml`, and nobody can change a namespace's
+> `pod-security.kubernetes.io/enforce` label. Set that label when you create
+> the namespace. To change either, first remove
+> `/etc/k0s/admission/policies/protect.yaml` from the node.
+
+Both policies exempt `kube-system`, where the three charts are installed.
+The Pod Security exemptions do not include `kyverno` or `falco`, which
+`vap.yaml` does exempt: label those namespaces when you create them.
+
 ## Deploy
 
 ```sh
