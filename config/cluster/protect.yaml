@@ -1,0 +1,37 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-platform-admission.static.k8s.io
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["admissionregistration.k8s.io"]
+      apiVersions: ["*"]
+      operations: ["UPDATE", "DELETE"]
+      resources: ["validatingadmissionpolicies","validatingadmissionpolicybindings","validatingwebhookconfigurations","mutatingwebhookconfigurations"]
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE"]
+      resources: ["namespaces"]
+  # Opt-in: uncomment to let the GitOps agent change protected objects. Anyone with
+  # system:masters can impersonate it, so this also opens the lock to them.
+  # matchConditions:
+  # - name: not-gitops-agent           # your KCM/Sveltos applier identity
+  #   expression: "request.userInfo.username != 'system:serviceaccount:projectsveltos:sveltos-applier'"
+  validations:
+  - expression: >-
+      request.resource.resource == 'namespaces'
+        ? object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') ==
+          oldObject.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('')
+        : oldObject.metadata.?labels[?'platform.example.com/protected'].orValue('') != 'true'
+    message: "protected admission objects and PSA enforce labels are change-controlled"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-platform-admission-binding.static.k8s.io
+spec:
+  policyName: protect-platform-admission.static.k8s.io
+  validationActions: ["Deny"]

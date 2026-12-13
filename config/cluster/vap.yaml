@@ -1,0 +1,69 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: deny-node-access-pods
+  labels:
+    platform.example.com/protected: "true"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE"]
+      resources: ["pods/ephemeralcontainers"]
+  # Opt-in: uncomment to let a break-glass group skip this policy. Anyone with
+  # system:masters can impersonate the group, so this also lets them skip it.
+  # matchConditions:
+  # - name: not-break-glass            # a dedicated group, NOT system:masters
+  #   expression: "!('platform:breakglass-node' in request.userInfo.groups)"
+  variables:
+  # Anyone who can create pods, or workloads, in these namespaces skips the
+  # host-access rule. Limit that with RBAC; this policy does not.
+  - name: infraNS                    # hard-coded: relabelling cannot extend it
+    expression: "['kube-system','rook-ceph','ceph-lcm-mirantis','openstack','osh-system','kyverno','falco']"
+  - name: exempt
+    expression: "namespaceObject.metadata.name in variables.infraNS"
+  - name: ctrs
+    expression: >-
+      object.spec.containers + object.spec.?initContainers.orValue([]) +
+      object.spec.?ephemeralContainers.orValue([])
+  - name: hostAccess
+    expression: >-
+      object.spec.?hostPID.orValue(false) || object.spec.?hostIPC.orValue(false) ||
+      object.spec.?hostNetwork.orValue(false) ||
+      object.spec.?volumes.orValue([]).exists(v, has(v.hostPath)) ||
+      variables.ctrs.exists(c, c.?securityContext.?privileged.orValue(false))
+  - name: interactive
+    expression: "variables.ctrs.exists(c, c.?stdin.orValue(false) || c.?tty.orValue(false))"
+  - name: isHuman
+    expression: "!request.userInfo.username.startsWith('system:')"
+  validations:
+  - expression: "variables.exempt || !variables.hostAccess"
+    message: "host namespaces, privileged containers and hostPath are denied outside infrastructure namespaces"
+  - expression: "!(variables.hostAccess && variables.interactive)"
+    message: "interactive pods with host access (kubectl debug node pattern) are denied in every namespace"
+  - expression: "!(request.operation == 'CREATE' && variables.isHuman && has(object.spec.nodeName))"
+    message: "direct nodeName pinning by users is denied; use the scheduler"
+  - expression: >-
+      !has(request.subResource) || request.subResource != 'ephemeralcontainers' ||
+      (!variables.exempt &&
+       object.spec.ephemeralContainers.all(c,
+         !c.?securityContext.?privileged.orValue(false) &&
+         c.?securityContext.?capabilities.?add.orValue([]).size() == 0))
+    message: "ephemeral containers: none in infrastructure namespaces; elsewhere no privilege or added capabilities (use --profile=baseline|restricted)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: deny-node-access-pods
+  labels:
+    platform.example.com/protected: "true"
+spec:
+  policyName: deny-node-access-pods
+  validationActions: ["Deny", "Audit"]

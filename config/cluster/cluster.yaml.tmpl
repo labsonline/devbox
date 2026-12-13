@@ -27,10 +27,29 @@ spec:
         - name: containerd
           dst: /etc/k0s/containerd.d/systemd.toml
           src: ./systemd.toml
+        # - name: audit-log-dir
+        #   dst: /etc/systemd/system/k0scontroller.service.d/20-audit-log-dir.conf
+        #   perm: "0644"
+        #   data: |
+        #     [Service]
+        #     ExecStartPre=/usr/bin/install -d -o kube-apiserver -g kube-apiserver -m 0750 /var/log/kubernetes
+        # - name: audit-policy
+        #   dst: /var/lib/k0s/policy.yaml
+        #   src: ./policy.yaml
+        #   perm: "0644"
+        # - name: admission-config
+        #   dst: /etc/k0s/admission/config.yaml
+        #   src: ./config.yaml
+        #   perm: "0644"
+        # - name: admission-protect
+        #   dst: /etc/k0s/admission/policies/protect.yaml
+        #   src: ./protect.yaml
+        #   perm: "0644"
         # Optional BGP password, with CLUSTER_BGP_PASSWORD_B64 set
         # (docs/CLUSTER.md).
         # - name: bgp-cred
         #   dstDir: /var/lib/k0s/manifests/secrets
+        #   perm: "0644"
         #   data: |
         #     apiVersion: v1
         #     kind: Secret
@@ -70,6 +89,12 @@ spec:
             - ${CLUSTER_NODE_IPV4}
             # - ${CLUSTER_NODE_IPV6}
           extraArgs:
+            # audit-log-maxage: "30"
+            # audit-log-maxbackup: "10"
+            # audit-log-maxsize: "100"
+            # audit-log-path: /var/log/kubernetes/audit.log
+            # audit-policy-file: /var/lib/k0s/policy.yaml
+            # admission-control-config-file: /etc/k0s/admission/config.yaml
             kubelet-preferred-address-types: InternalIP,Hostname,ExternalIP
             # service-node-port-range: 1-32767
         # storage:

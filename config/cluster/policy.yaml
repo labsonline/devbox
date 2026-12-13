@@ -1,0 +1,22 @@
+---
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]
+rules:
+  - level: Metadata
+    resources: [{group: "", resources: ["secrets", "configmaps", "serviceaccounts/token"]}]
+  - level: RequestResponse
+    resources: [{group: "", resources: ["pods/ephemeralcontainers"]}]
+  - level: RequestResponse
+    verbs: ["create", "update", "patch"]
+    resources: [{group: "", resources: ["pods"]}]
+  - level: Request
+    resources: [{group: "", resources: ["pods/exec", "pods/attach", "pods/portforward", "nodes/proxy"]}]
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    resources:
+      - {group: "admissionregistration.k8s.io"}
+      - {group: "kyverno.io"}
+      - {group: "rbac.authorization.k8s.io"}
+      - {group: "", resources: ["namespaces"]}
+  - level: Metadata
