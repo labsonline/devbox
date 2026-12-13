@@ -81,7 +81,8 @@ the node, and Cilium does not need it.
 ## Audit and admission control
 
 The template can turn on API server auditing and two admission controls. All
-of it is commented out and has not been tested.
+of it is commented out by default and has been validated on a sandbox
+cluster.
 
 | File                                               | Purpose                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------ |
