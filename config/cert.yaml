@@ -25,8 +25,8 @@ ca:
     size: 4096
   names:
     - C: CA
-      L: ON
-      ST: Toronto
+      L: Toronto
+      ST: ON
       O: Sandbox
       OU: Certificate Authority
 intermediate:
@@ -36,8 +36,8 @@ intermediate:
     size: 4096
   names:
     - C: CA
-      L: ON
-      ST: Toronto
+      L: Toronto
+      ST: ON
       O: Sandbox
       OU: Certificate Authority
 openbao:
@@ -61,8 +61,8 @@ redfish:
     size: 4096
   names:
     - C: CA
-      L: ON
-      ST: Toronto
+      L: Toronto
+      ST: ON
       O: Sandbox
       OU: Certificate Authority
   hosts:
