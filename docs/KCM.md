@@ -36,7 +36,7 @@ not touch:
 cp config/provision.example.env config/provision.env   # fill in hashes
 export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/provision.env; set +a
-envsubst '${CLOUDINIT_FQDN} ${CLOUDINIT_HOSTNAME} ${CLOUDINIT_PASSWORD_HASH} ${SSH_AUTHORIZED_KEY}' \
+envsubst '${CLOUDINIT_FQDN} ${CLOUDINIT_HOSTNAME} ${CLOUDINIT_PASSWORD_HASH} ${SSH_AUTHORIZED_KEY} ${DOMAIN_NAME}' \
   <config/cloudinit.yaml.tmpl >config/cloudinit.yaml
 envsubst '${NETPLAN_OAM_MAC} ${NETPLAN_PXE_MAC} ${NETPLAN_OAM_GATEWAY} ${NETPLAN_OAM_GATEWAY_V6} ${NETPLAN_NAMESERVER} ${NETPLAN_NAMESERVER_V6} ${NETPLAN_SEARCH_DOMAIN}' \
   <config/netplan.yaml.tmpl >config/netplan.yaml
