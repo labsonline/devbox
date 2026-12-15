@@ -54,8 +54,8 @@ cosmian:
     size: 4096
   names:
     - C: CA
-      L: ON
-      ST: Toronto
+      L: Toronto
+      ST: ON
       O: Sandbox
       OU: Certificate Authority
   hosts:
@@ -71,8 +71,8 @@ cosmian_client:
     size: 4096
   names:
     - C: CA
-      L: ON
-      ST: Toronto
+      L: Toronto
+      ST: ON
       O: Sandbox
       OU: Certificate Authority
 redfish:
