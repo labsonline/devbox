@@ -109,9 +109,21 @@ kubectl apply -f config/cluster/vap.yaml
 > the namespace. To change either, first remove
 > `/etc/k0s/admission/policies/protect.yaml` from the node.
 
-Both policies exempt `kube-system`, where the three charts are installed.
-The Pod Security exemptions do not include `kyverno` or `falco`, which
-`vap.yaml` does exempt: label those namespaces when you create them.
+The Pod Security defaults exempt `kube-system`, where the three charts are
+installed, but not `kyverno` or `falco`: label those namespaces when you
+create them. `protect.yaml` has no namespace exemption.
+
+`vap.yaml` exempts its infrastructure namespaces, `kube-system` included,
+from the host access rule only. It still denies interactive pods with host
+access in every namespace, users setting `nodeName`, and ephemeral
+containers in those namespaces.
+
+Two limits to know about:
+
+- `vap.yaml` does not cover `pods/binding`, so anyone allowed to create
+  bindings can still choose a pod's node.
+- The audit log records pod specs in full, including inline environment
+  values. Restrict access to it.
 
 ## Deploy
 
