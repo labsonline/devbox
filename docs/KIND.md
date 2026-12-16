@@ -73,7 +73,8 @@ remove the `{}` or `[]` after the parent key.
 The node's IPv4 address is Cilium's `k8sServiceHost`:
 
 ```sh
-NODE_IPV4=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+NODE_IPV4=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' |
+  tr ' ' '\n' | grep -v ':') # a dual-stack node also has an IPv6 address
 ```
 
 On the [network above](#networks) it is normally `10.20.0.2`.
