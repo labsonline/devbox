@@ -335,7 +335,7 @@ vault secrets enable -namespace=sandbox -path=secret kv-v2
 ## Usage
 
 ```sh
-export BAO_ADDR=https://vault.sandbox.testplay.io
+export BAO_ADDR="https://<openbao host>:8200" # your OpenBao server
 bao status
 bao login -method=userpass username=admin
 
