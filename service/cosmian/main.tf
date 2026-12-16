@@ -20,7 +20,7 @@ resource "docker_network" "this" {
   name  = var.network_name
 
   labels {
-    label = local.network_label
+    label = var.network_label
     value = "managed"
   }
 
