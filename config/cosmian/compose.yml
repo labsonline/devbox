@@ -180,6 +180,8 @@ services:
     restart: unless-stopped
     ports:
       - 8443:8443
+    volumes:
+      - nethsm-data:/data
     logging:
       driver: json-file
       options:
@@ -237,6 +239,7 @@ volumes:
   softhsm-state:
   softhsm-kms-db:
   softhsm-tokens:
+  nethsm-data:
   nethsm-pki:
   nethsm-state:
   nethsm-kms-db:
