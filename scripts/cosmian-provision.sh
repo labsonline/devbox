@@ -24,8 +24,14 @@ request() {
   curl -k -sS --fail-with-body "$@" -H "Content-Type: application/json"
 }
 
+# Passphrases reach curl through stdin or a private file, never as arguments,
+# which other processes can read.
+auth=$(mktemp)
+trap 'rm -f "$auth"' EXIT
+printf 'user = "admin:%s"\n' "$NETHSM_ADMIN_PASSPHRASE" >"$auth"
+
 admin() {
-  request -u "admin:${NETHSM_ADMIN_PASSPHRASE}" "$@"
+  request -K "$auth" "$@"
 }
 
 generate_key() {
@@ -40,8 +46,12 @@ done
 state=$(curl -f -k -sS "${API}/health/state")
 if echo "${state}" | grep -q "Unprovisioned"; then
   echo "NetHSM unprovisioned. Provisioning now!"
-  request "${API}/provision" -d "{\"unlockPassphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\", \"adminPassphrase\": \"${NETHSM_ADMIN_PASSPHRASE}\", \"systemTime\": \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\"}"
-  admin "${API}/users/operator" -X PUT -d "{\"role\": \"Operator\", \"passphrase\": \"${NETHSM_OPERATOR_PASSPHRASE}\", \"realName\": \"Operator\"}"
+  request "${API}/provision" --data-binary @- <<JSON
+{"unlockPassphrase": "${NETHSM_UNLOCK_PASSPHRASE}", "adminPassphrase": "${NETHSM_ADMIN_PASSPHRASE}", "systemTime": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"}
+JSON
+  admin "${API}/users/operator" -X PUT --data-binary @- <<JSON
+{"role": "Operator", "passphrase": "${NETHSM_OPERATOR_PASSPHRASE}", "realName": "Operator"}
+JSON
   # Seal key for OpenBao (docs/OPENBAO.md).
   generate_key bao-root-rsa
   # Key-encryption key for Cosmian KMS. Used only when COSMIAN_KEK is set.
@@ -51,7 +61,9 @@ else
   # Unlocking an instance that is not locked is an HTTP error.
   if [ "${NETHSM_AUTO_UNLOCK:-}" = "true" ] && echo "${state}" | grep -q '"Locked"'; then
     echo "Auto unlocking NetHSM now!"
-    request "${API}/unlock" -d "{\"passphrase\": \"${NETHSM_UNLOCK_PASSPHRASE}\"}"
+    request "${API}/unlock" --data-binary @- <<JSON
+{"passphrase": "${NETHSM_UNLOCK_PASSPHRASE}"}
+JSON
   fi
   while ! curl -f -k -s "${API}/health/ready"; do
     echo "Waiting for NetHSM to be ready..."
