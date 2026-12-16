@@ -140,10 +140,11 @@ For the web UI, import `client.p12` (password `PKI_P12_PASSWORD`) into
 the browser and open `https://localhost:9998/ui`.
 
 > [!IMPORTANT]
-> Client-certificate login does not work through `kms.${DOMAIN_NAME}`,
-> because Traefik terminates TLS; use port `9998`. Before exposing the
-> host, check that `https://kms.${DOMAIN_NAME}` rejects unauthenticated
-> requests. Never give Traefik the admin client certificate.
+> Traefik passes TLS for `kms.${DOMAIN_NAME}` through to the KMS, so
+> client-certificate login also works there. The browser sees the KMS's own
+> certificate, and the generated development one does not name this host:
+> use [devbox CA certificates](#certificates) for it. Before exposing the
+> host, check that it rejects requests without a client certificate.
 
 The name `kms.${DOMAIN_NAME}` needs a DNS record pointing at the host,
 such as one added to the [BIND](BIND.md) zone.
