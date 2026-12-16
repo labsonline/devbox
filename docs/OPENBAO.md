@@ -30,8 +30,10 @@ docker run --rm -v openbao_data:/data -v openbao_tokens:/tokens \
   tar xzf /backup/openbao-volumes.tar.gz -C /
 ```
 
-A server with a different seal cannot unseal this data without an OpenBao
-seal migration.
+Treat the archive as a way back, not as a way to move: it can be unsealed
+only by a server with the former SoftHSM seal, such as the old stack from
+an earlier commit of this repository. The seals in this document cannot
+unseal it, and no seal migration is described here.
 
 > [!CAUTION]
 > `docker compose down -v` and `docker volume prune --all` delete these
