@@ -14,15 +14,22 @@ the stack and back both up before you remove anything:
 
 ```sh
 sudo systemctl disable --now cn.openbao.service
-umask 077
+BACKUP="$HOME/openbao-backup" # outside this repository
+mkdir -p -m 700 "$BACKUP"
 docker run --rm -v openbao_data:/data:ro -v openbao_tokens:/tokens:ro \
-  -v "$PWD:/backup" busybox:1.38.0 \
-  tar czf /backup/openbao-volumes.tar.gz -C / data tokens
+  -v "$BACKUP:/backup" busybox:1.38.0 \
+  sh -c 'umask 077 && tar czf /backup/openbao-volumes.tar.gz -C / data tokens'
 ```
 
-To restore, create both volumes empty and extract the archive into them
-with `tar xzf /backup/openbao-volumes.tar.gz -C /`, mounting them
-read-write. Keep the archive out of this repository: it holds the keys.
+The archive holds the keys: keep it out of any repository. To restore it
+into two new, empty volumes:
+
+```sh
+docker run --rm -v openbao_data:/data -v openbao_tokens:/tokens \
+  -v "$BACKUP:/backup:ro" busybox:1.38.0 \
+  tar xzf /backup/openbao-volumes.tar.gz -C /
+```
+
 A server with a different seal cannot unseal this data without an OpenBao
 seal migration.
 
