@@ -5,6 +5,31 @@ secrets manager. This repository no longer runs OpenBao with docker
 compose; use these settings and steps to configure an instance deployed
 elsewhere, such as with the OpenBao Helm chart on the cluster.
 
+## Keep the data of an existing compose stack
+
+The former stack kept its whole state in two volumes: `openbao_data` (the
+vault) and `openbao_tokens` (the SoftHSM token with the unseal keys).
+Losing either one loses every secret. On a host that still runs it, stop
+the stack and back both up before you remove anything:
+
+```sh
+sudo systemctl disable --now cn.openbao.service
+umask 077
+docker run --rm -v openbao_data:/data:ro -v openbao_tokens:/tokens:ro \
+  -v "$PWD:/backup" busybox:1.38.0 \
+  tar czf /backup/openbao-volumes.tar.gz -C / data tokens
+```
+
+To restore, create both volumes empty and extract the archive into them
+with `tar xzf /backup/openbao-volumes.tar.gz -C /`, mounting them
+read-write. Keep the archive out of this repository: it holds the keys.
+A server with a different seal cannot unseal this data without an OpenBao
+seal migration.
+
+> [!CAUTION]
+> `docker compose down -v` and `docker volume prune --all` delete these
+> volumes.
+
 ## Server configuration
 
 The former compose stack rendered this `openbao.hcl`, substituting only
@@ -12,6 +37,10 @@ The former compose stack rendered this `openbao.hcl`, substituting only
 `initialize` stanzas enable userpass auth, create a `superuser` policy
 and create an admin user whose password comes from
 `BAO_INITIAL_ADMIN_PASSWORD`.
+
+The `file` storage backend keeps the whole vault under `/openbao/file`.
+Mount durable storage there (a PersistentVolumeClaim on Kubernetes), or
+the data is lost when the server is rescheduled.
 
 ```hcl
 ui = true
