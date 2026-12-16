@@ -14,3 +14,11 @@ repos:
       - id: end-of-file-fixer # Ensures files end with a newline
       - id: trailing-whitespace # Removes trailing whitespace from lines
         args: [--markdown-linebreak-ext=md]
+
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check
+        language: system
+        files: \.(tf|tfvars|tftest\.hcl)$
