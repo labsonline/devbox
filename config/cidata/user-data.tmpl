@@ -78,6 +78,7 @@ autoinstall:
     package_upgrade: true
     users:
       - name: admin
+        shell: /bin/bash
         groups: adm, cdrom, sudo, dip, plugdev, lxd
         sudo: ALL=(ALL) NOPASSWD:ALL
         lock_passwd: true
