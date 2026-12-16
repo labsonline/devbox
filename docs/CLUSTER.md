@@ -118,10 +118,12 @@ from the host access rule only. It still denies interactive pods with host
 access in every namespace, users setting `nodeName`, and ephemeral
 containers in those namespaces.
 
-Two limits to know about:
+Three limits to know about:
 
 - `vap.yaml` does not cover `pods/binding`, so anyone allowed to create
   bindings can still choose a pod's node.
+- The `nodeName` rule skips every user name that starts with `system:`,
+  which includes all service accounts.
 - The audit log records pod specs in full, including inline environment
   values. Restrict access to it.
 
