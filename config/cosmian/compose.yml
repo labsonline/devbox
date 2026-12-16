@@ -78,12 +78,11 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=cosmian
-      - traefik.http.routers.cosmian.rule=Host(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
-      - traefik.http.routers.cosmian.entrypoints=websecure
-      - traefik.http.routers.cosmian.tls=true
-      - traefik.http.routers.cosmian.service=cosmian
-      - traefik.http.services.cosmian.loadbalancer.server.port=9998
-      - traefik.http.services.cosmian.loadbalancer.server.scheme=https
+      - traefik.tcp.routers.cosmian.rule=HostSNI(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
+      - traefik.tcp.routers.cosmian.entrypoints=websecure
+      - traefik.tcp.routers.cosmian.tls.passthrough=true
+      - traefik.tcp.routers.cosmian.service=cosmian
+      - traefik.tcp.services.cosmian.loadbalancer.server.port=9998
     logging:
       driver: json-file
       options:
@@ -150,12 +149,11 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=cosmian
-      - traefik.http.routers.cosmian.rule=Host(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
-      - traefik.http.routers.cosmian.entrypoints=websecure
-      - traefik.http.routers.cosmian.tls=true
-      - traefik.http.routers.cosmian.service=cosmian
-      - traefik.http.services.cosmian.loadbalancer.server.port=9998
-      - traefik.http.services.cosmian.loadbalancer.server.scheme=https
+      - traefik.tcp.routers.cosmian.rule=HostSNI(`kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}`)
+      - traefik.tcp.routers.cosmian.entrypoints=websecure
+      - traefik.tcp.routers.cosmian.tls.passthrough=true
+      - traefik.tcp.routers.cosmian.service=cosmian
+      - traefik.tcp.services.cosmian.loadbalancer.server.port=9998
     logging:
       driver: json-file
       options:
