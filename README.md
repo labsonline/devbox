@@ -23,6 +23,7 @@ ServiceTemplate) live in the separate `kubernetes` repo. Start with the
 | [CLUSTER.md](docs/CLUSTER.md)         | Persistent path step 2 — k0s cluster via k0sctl             |
 | [PODMAN.md](docs/PODMAN.md)           | Ephemeral path step 1 — podman host preparation             |
 | [KIND.md](docs/KIND.md)               | Ephemeral path step 2 — kind network, cluster, and Cilium   |
+| [CONTAINER.md](docs/CONTAINER.md)     | Ephemeral cluster on macOS with Apple `container`           |
 | [TRAEFIK.md](docs/TRAEFIK.md)         | Infra service — shared TLS ingress for the docker stacks    |
 | [NETBIRD.md](docs/NETBIRD.md)         | Infra service — NetBird VPN for road-warrior access         |
 | [OPENBAO.md](docs/OPENBAO.md)         | Infra service — secrets manager with PKCS#11 auto-unseal    |
@@ -79,6 +80,18 @@ cat pki/ca.pem >>pki/intermediate-full.pem
 
 Leaf certificates (e.g. the OpenBao backend cert) are issued from the
 intermediate — see [OPENBAO.md](docs/OPENBAO.md#backend-certificate).
+
+---
+
+## Todo
+
+- [ ] add postgres
+- [ ] add crowdsec
+- [ ] configure vault with postgres
+- [ ] configure netbird with postgres
+- [ ] configure netbird with crowdsec
+- [ ] configure netbird with reverse-proxy
+- [ ] transition from docker compose to kubernetes with flux
 
 ---
 

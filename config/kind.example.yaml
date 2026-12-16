@@ -10,11 +10,11 @@ networking:
   apiServerPort: 6443
   disableDefaultCNI: true
   kubeProxyMode: none
-  ipFamily: dual
-  podSubnet: 10.244.0.0/16,fd00:10:244::/112
-  serviceSubnet: 10.96.0.0/12,fd00:10:96::/108
-featureGates:
-  UserNamespacesSupport: true
+  # ipFamily: dual
+  # podSubnet: 10.244.0.0/16,fd00:10:244::/112
+  # serviceSubnet: 10.96.0.0/12,fd00:10:96::/108
+featureGates: {}
+  # UserNamespacesSupport: true
 containerdConfigPatches: []
   # - |-
   #   [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5000"]
@@ -29,22 +29,27 @@ nodes:
       # openstack-control-plane: enabled
       # openstack-gateway: enabled
       # openvswitch: enabled
-      advertise: bgp
-      openebs.io/nodeid: kind
+      # advertise: bgp
+      openebs.io/nodeid: kind-control-plane
     extraMounts: []
+      # Mount Docker socket for Docker-in-Docker scenarios
+      # This allows pods to interact with the host Docker daemon
+      # WARNING: This provides privileged access to the host Docker daemon
+      # - hostPath: /var/run/docker.sock
+      #   containerPath: /var/run/docker.sock
       # - hostPath: ./config/audit-policy.yaml
       #   containerPath: /etc/kubernetes/policies/audit-policy.yaml
       #   readOnly: true
-    extraPortMappings: []
-      # - containerPort: 80
-      #   hostPort: 80
-      #   protocol: TCP
-      #   listenAddress: 0.0.0.0  # Accept connections from any interface
-      # - containerPort: 443
-      #   hostPort: 443
-      #   protocol: TCP
-      #   listenAddress: 0.0.0.0  # Accept connections from any interface
-    kubeadmConfigPatches:
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+        listenAddress: 0.0.0.0  # Accept connections from any interface
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP
+        listenAddress: 0.0.0.0  # Accept connections from any interface
+    kubeadmConfigPatches: []
       # - |
       #   kind: ClusterConfiguration
       #   apiServer:
@@ -62,8 +67,12 @@ nodes:
       #           mountPath: "/var/log/kubernetes"
       #           readOnly: false
       #           pathType: DirectoryOrCreate
-      - |
-        kind: ClusterConfiguration
-        controllerManager:
-          extraArgs:
-            node-cidr-mask-size-ipv6: "120"
+      # - |
+      #   kind: ClusterConfiguration
+      #   apiServer:
+      #       extraArgs:
+      #         - name: service-node-port-range
+      #           value: 1-32767
+      #   controllerManager:
+      #     extraArgs:
+      #       node-cidr-mask-size-ipv6: "120"

@@ -44,7 +44,7 @@ environment.
 > (ports below 1024 are privileged, and `cap_add` never grants ambient
 > capabilities to a non-root user), so the host must lower the
 > threshold: `net.ipv4.ip_unprivileged_port_start=53`.
-> [bind.service](../config/bind/bind.service) sets it on every start
+> [cn.bind.service](../config/bind/cn.bind.service) sets it on every start
 > (`ExecStartPre=+`); for manual runs set it once via `sysctl.d` (see
 > Installation). Without it named logs
 > `creating IPv4 interface ... failed; interface ignored` on every
@@ -110,13 +110,13 @@ docker compose -f config/bind/compose.yml restart bind
 ```
 
 To manage the stack with systemd, install
-[config/bind/bind.service](../config/bind/bind.service) (adjust
+[config/bind/cn.bind.service](../config/bind/cn.bind.service) (adjust
 `WorkingDirectory` to where the compose file lives on the host):
 
 ```sh
-sudo cp config/bind/bind.service /etc/systemd/system/bind.service
+sudo cp config/bind/cn.bind.service /etc/systemd/system/cn.bind.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now bind.service
+sudo systemctl enable --now cn.bind.service
 ```
 
 The unit uses `docker compose up -d --wait`, which blocks until the
@@ -276,7 +276,7 @@ inspect processes, and `pebble logs` / `rndc` for everything else.
 Commit only: `config/bind/named.conf`, `config/bind/named.conf.options`,
 `config/bind/named.conf.keys.tmpl`, `config/bind/named.conf.local.tmpl`,
 `config/bind/rndc.key.tmpl`, `config/bind/zones/db.zone.tmpl`,
-`config/bind/compose.yml`, `config/bind/bind.service`,
+`config/bind/compose.yml`, `config/bind/cn.bind.service`,
 `config/bind/bind.example.env`, and this document. The rendered
 `named.conf.keys`, `named.conf.local`, `rndc.key`, `bind.env`, and zone
 files are generated/secret and gitignored.

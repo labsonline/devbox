@@ -8,11 +8,16 @@ services:
     image: busybox:latest
     network_mode: none
     restart: "no"
-    command: >-
-      sh -c 'rm -rf /var/tmp/frr/watchfrr.* 2>/dev/null;
-             chown -R 100:101 /var/run/frr /var/lib/frr /var/tmp/frr;
-             chmod -R g+w /var/run/frr /var/lib/frr /var/tmp/frr;
-             chmod g+s /var/run/frr /var/lib/frr /var/tmp/frr'
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        set -eo pipefail
+        rm -rf /var/tmp/frr/watchfrr.* 2>/dev/null
+        chown -R 100:101 /var/run/frr /var/lib/frr /var/tmp/frr
+        chmod -R g+w /var/run/frr /var/lib/frr /var/tmp/frr
+        chmod g+s /var/run/frr /var/lib/frr /var/tmp/frr
     volumes:
       - run:/var/run/frr
       - lib:/var/lib/frr
