@@ -24,12 +24,12 @@ variable "encryption_key" {
 
 variable "server_image_tag" {
   type    = string
-  default = "0.75.0"
+  default = "0.85.1"
 }
 
 variable "dashboard_image_tag" {
   type    = string
-  default = "v2.90.7"
+  default = "v2.102.1"
 }
 
 variable "network_name" {
