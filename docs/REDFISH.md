@@ -3,7 +3,7 @@
 Client-side walkthrough for driving the [sushy-tools](https://docs.openstack.org/sushy-tools/latest/)
 Redfish emulator set up in [KCM.md](KCM.md#redfish-bmc-emulator): listing
 the libvirt "bare metal" systems it exposes (`bmh-01`/`bmh-02`/`bmh-03`,
-`kcm`, `maas`, `ucp`), mounting virtual media, and power-cycling a node the
+`kcm`, `maas`), mounting virtual media, and power-cycling a node the
 same way a real BMC would be driven. This is the manual/scripted
 counterpart to the [autoinstall](AUTOINSTALL.md) seed-ISO flow in the
 [RUNBOOK.md](RUNBOOK.md) persistent path — instead of attaching media to a

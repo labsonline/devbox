@@ -72,7 +72,7 @@ write_files:
     owner: root
     content: |
       PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
-      DOMAIN_NAME="${DOMAIN_NAME:?Missing DOMAIN_NAME env var}"
+      DOMAIN_NAME="${DOMAIN_NAME}"
       EDITOR="vim"
       PAGER="cat"
   - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg

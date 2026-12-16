@@ -40,14 +40,14 @@ and fill in the blanks). Two renderers are in use:
 
 - **envsubst**, scoped to an explicit variable list where the target
   contains `$`-sequences of its own (password hashes, TSIG keys) —
-  bind, frr, netbird, and the provisioning configs
-- **yq**, where structure matters: it substitutes `${VAR}` in every
-  string scalar and can prune whole stanzas when a variable is empty —
-  `config/cidata/user-data` (CA certs) and
-  `config/cluster/cluster.yaml` (BGP auth)
+  bind, frr, netbird, and the kcm host configs
+- **yq**, which substitutes `${VAR}` in every string scalar of a YAML
+  document — `config/cidata/user-data` and
+  `config/cluster/cluster.yaml`
 
-The exact command lives in each template's header comment and in the
-matching document.
+Traefik and Cosmian KMS need no rendering: compose reads their env files
+directly. Most env files refer to `DOMAIN_NAME`, so export it before
+sourcing them. The exact commands are in the matching document.
 
 ## PKI
 
@@ -81,18 +81,6 @@ cat pki/ca.pem >>pki/intermediate-full.pem
 
 Leaf certificates (e.g. the `redfish` entry in
 [config/cert.yaml](config/cert.yaml)) are issued from the intermediate.
-
----
-
-## Todo
-
-- [ ] add postgres
-- [ ] add crowdsec
-- [ ] configure vault with postgres
-- [ ] configure netbird with postgres
-- [ ] configure netbird with crowdsec
-- [ ] configure netbird with reverse-proxy (netbird Helm chart)
-- [ ] transition from docker compose to kubernetes with flux
 
 ---
 

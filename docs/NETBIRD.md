@@ -22,8 +22,8 @@ environment.
 - Secrets (`authSecret`, sqlite `encryptionKey`) rendered from
   [config.yaml.tmpl](../config/netbird/config.yaml.tmpl) into the
   gitignored `config.yaml`
-- Image tags pinned via `NETBIRD_IMAGE_TAG` /
-  `NETBIRD_DASHBOARD_IMAGE_TAG` with sane defaults
+- Image tags pinned via `NETBIRD_IMAGE_TAG` and
+  `NETBIRD_DASHBOARD_IMAGE_TAG` in `netbird.env` (both required)
 - Hardened: `cap_drop: ALL`, `no-new-privileges`; the server runs as the
   non-root `65532:65532` (a one-shot `setup` service chowns the data
   volume, and docker's default `ip_unprivileged_port_start=0` lets it
@@ -39,6 +39,7 @@ so envsubst cannot mangle anything else:
 
 ```sh
 cp config/netbird/netbird.example.env config/netbird/netbird.env   # fill in secrets
+export DOMAIN_NAME=sandbox.testplay.io
 set -a; source config/netbird/netbird.env; set +a
 envsubst '${DOMAIN_NAME} ${NETBIRD_AUTH_SECRET} ${NETBIRD_ENCRYPTION_KEY}' \
   <config/netbird/config.yaml.tmpl >config/netbird/config.yaml
@@ -47,7 +48,7 @@ envsubst '${DOMAIN_NAME} ${NETBIRD_AUTH_SECRET} ${NETBIRD_ENCRYPTION_KEY}' \
 Generate the two secrets with `openssl rand -base64 32`. The dashboard
 reads its OIDC settings from `dashboard.env` (copy
 `dashboard.example.env`; the defaults target the embedded IdP at
-`https://vpn.sandbox.testplay.io/oauth2`).
+`https://vpn.${DOMAIN_NAME}/oauth2`).
 
 > [!CAUTION]
 > Changing `NETBIRD_ENCRYPTION_KEY` after first start orphans the
@@ -60,8 +61,10 @@ The stack joins the external `netbird` network, so
 [Traefik](TRAEFIK.md#installation) must be up first:
 
 ```sh
-cp config/netbird/dashboard.example.env config/netbird/dashboard.env   # fill in secrets
-docker compose -f config/netbird/compose.yml up -d
+cp config/netbird/dashboard.example.env config/netbird/dashboard.env
+export DOMAIN_NAME=sandbox.testplay.io
+docker compose --env-file config/netbird/netbird.env \
+  -f config/netbird/compose.yml up -d
 ```
 
 To manage the stack with systemd, install

@@ -23,7 +23,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/frr
-# Compose interpolates FRR_IMAGE_TAG (has a default); load frr.env if
+# Compose interpolates FRR_IMAGE_TAG (required); load frr.env if
 # present so image pinning follows the env file.
 EnvironmentFile=-/opt/devbox/frr/frr.env
 # --wait blocks until the container healthcheck (show bgp summary) passes.

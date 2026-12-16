@@ -24,7 +24,7 @@ RemainAfterExit=yes
 User=admin
 Group=admin
 WorkingDirectory=/opt/devbox/bind
-# Optional: compose only needs BIND_IMAGE_TAG (has a default), but load
+# Optional: compose only needs BIND_IMAGE_TAG (required), but load
 # bind.env if present so image pinning follows the env file.
 EnvironmentFile=-/opt/devbox/bind/bind.env
 # named runs as the image's non-root _daemon_ user (uid 584792) under

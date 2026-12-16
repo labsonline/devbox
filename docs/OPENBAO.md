@@ -112,6 +112,10 @@ initialize "identity" {
 }
 ```
 
+The server evaluates `initialize` at its first start, so set
+`BAO_INITIAL_ADMIN_PASSWORD` in the server's own environment before that,
+for example from a Kubernetes Secret. Startup fails without it.
+
 ## Seal
 
 Configure exactly one auto-unseal stanza:
@@ -127,6 +131,12 @@ Configure exactly one auto-unseal stanza:
 
 ## Setting up the vault
 
+These steps read policy and template files from a separate `modules/config`
+checkout (`$CONFIG`), which is not part of this repository.
+
+This repository does not deploy OpenBao or create a DNS record for it. Set
+`BAO_ADDR` below to the address of your own server.
+
 ### SSH
 
 ```sh
@@ -136,7 +146,7 @@ CONFIG="$WORKSPACE/modules/config"
 SSH="pki/ssh"
 PKI=pki
 
-export BAO_ADDR=https://vault.sandbox.testplay.io # your OpenBao server
+export BAO_ADDR="https://<openbao host>:8200"     # your OpenBao server
 export VAULT_ADDR="$BAO_ADDR"                     # read by the vault CLI
 export BAO_INITIAL_ADMIN_PASSWORD="<admin password>" # set at initialization
 source config/bind/bind.env
@@ -212,7 +222,7 @@ vault write -namespace=sandbox identity/oidc/role/default \
   allowed_redirect_uris="*" \
   key=default \
   ttl=1h \
-  template=@$CONFIG/vault/oidc.hcl
+  template=@$CONFIG/vault/oidc.hcl \
   user_claim=sub
 
 vault write -namespace=sandbox identity/oidc/client/sample \
@@ -325,7 +335,7 @@ vault secrets enable -namespace=sandbox -path=secret kv-v2
 ## Usage
 
 ```sh
-export BAO_ADDR=https://vault.sandbox.testplay.io
+export BAO_ADDR="https://<openbao host>:8200" # your OpenBao server
 bao status
 bao login -method=userpass username=admin
 

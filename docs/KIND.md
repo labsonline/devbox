@@ -1,14 +1,14 @@
 # Kind
 
-Ephemeral dual-stack single-node kind cluster — the disposable
-counterpart to the k0s cluster in [CLUSTER.md](CLUSTER.md). The cluster
-config ([config/kind.example.yaml](../config/kind.example.yaml)) disables the default
-CNI and kube-proxy: Cilium provides both, plus the BGP control plane
-that peers with [FRR](FRR.md). Commands below use docker; on podman,
-substitute `podman network create` and prefix `kind create cluster`
-with `KIND_EXPERIMENTAL_PROVIDER=podman` (host preparation in
-[PODMAN.md](PODMAN.md)). See [RUNBOOK.md](RUNBOOK.md) for the full
-environment sequence.
+Ephemeral single-node kind cluster — the disposable counterpart to the
+k0s cluster in [CLUSTER.md](CLUSTER.md). The cluster config
+([config/kind.example.yaml](../config/kind.example.yaml)) is IPv4-only and
+disables the default CNI and kube-proxy: Cilium provides both, plus the
+BGP control plane that peers with [FRR](FRR.md). Commands below use
+docker; on podman, substitute `podman network create` and prefix
+`kind create cluster` with `KIND_EXPERIMENTAL_PROVIDER=podman` (host
+preparation in [PODMAN.md](PODMAN.md)). See [RUNBOOK.md](RUNBOOK.md) for
+the full environment sequence.
 
 ## Networks
 
@@ -23,13 +23,11 @@ docker network create kind --ipv6 \
   --subnet fd00:10:20::/64 --gateway fd00:10:20::1
 ```
 
-These subnets are the single source of truth for BGP peering: they
-match the `FRR_*` defaults in
-[config/frr/frr.example.env](../config/frr/frr.example.env)
-(`10.20.0.0/16`, router-id `10.20.0.1`), the peer addresses in the
-Cilium values [below](#cilium) (`10.20.0.1` / `fd00:10:20::1`), and the
-[RUNBOOK.md](RUNBOOK.md#address-plan) address plan. If you change them,
-change all three together.
+These subnets drive BGP peering. Use them for `FRR_ROUTER_ID`
+(`10.20.0.1`) and `FRR_LISTEN_RANGE` (`10.20.0.0/16`) in `frr.env`, and
+for the peer address in the Cilium values [below](#cilium). If you change
+them, change all of these and the
+[address plan](RUNBOOK.md#address-plan) together.
 
 ## Cluster
 
@@ -44,73 +42,78 @@ kind create cluster --config config/kind.yaml
 The node stays `NotReady` until Cilium is installed — expected with
 `disableDefaultCNI: true`.
 
-### Lifting values from cluster.yaml
+The config maps ports `80` and `443` of the node to every host interface.
+Remove `extraPortMappings` if something else on the container host, such
+as [Traefik](TRAEFIK.md), already uses those ports.
 
-[config/kind.example.yaml](../config/kind.example.yaml) is not tuned by hand — its
-values are lifted from the persistent k0s cluster's
-[config/cluster/cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl)
-(`spec.k0s.config.spec`) so the ephemeral cluster mirrors what runs in
-the VM. When the cluster template changes, lift the new values across:
+### Dual-stack
 
-| cluster.yaml                                | kind / Cilium counterpart            |
-| ------------------------------------------- | ------------------------------------ |
-| `network.podCIDR` + `dualStack.IPv6podCIDR` | `networking.podSubnet`               |
-| `network.serviceCIDR` + `IPv6serviceCIDR`   | `networking.serviceSubnet`           |
-| `network.dualStack.enabled`                 | `networking.ipFamily: dual`          |
-| `network.kubeProxy.disabled: true`          | `networking.kubeProxyMode: none`     |
-| `featureGates`                              | `featureGates`                       |
-| cilium chart `values` block                 | the helm values [below](#cilium)     |
-| cilium `k8sServiceHost` (node address)      | node IPv4 at install time, see below |
+To run dual-stack, uncomment `ipFamily`, `podSubnet` and `serviceSubnet`
+in `config/kind.yaml` before creating the cluster, then add the IPv6
+equivalents to the Cilium values (`ipv6.enabled`, an `ipv6` address
+family, a peer at `fd00:10:20::1` and a pool block) and set
+`FRR_LISTEN_RANGE_V6`.
 
-### Node addresses
+### Optional settings
 
-The node's IPv4 and IPv6 come from its `.status.addresses` — used,
-among other things, as Cilium's `k8sServiceHost`:
+[kind.example.yaml](../config/kind.example.yaml) keeps these commented
+out. Uncomment them in `config/kind.yaml` before creating the cluster, and
+remove the `{}` or `[]` after the parent key.
+
+| Setting                   | Effect                                      | Also needed                                                          |
+| ------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| `featureGates`            | Enables `UserNamespacesSupport`             | Nothing                                                              |
+| `containerdConfigPatches` | Adds a local registry mirror, keeps layers  | A registry on port 5000 for the mirror                               |
+| Node `labels`             | Labels the node for OpenStack workloads     | Nothing; `advertise: bgp` has no effect with the values below        |
+| `extraMounts`             | Mounts the Docker socket or an audit policy | The socket gives pods control of the host; no policy file is shipped |
+| `kubeadmConfigPatches`    | API audit logging, wider nodePort range     | An audit policy mounted by `extraMounts`; untested                   |
+
+### Node address
+
+The node's IPv4 address is Cilium's `k8sServiceHost`:
 
 ```sh
-NODE_IPV4=$(kubectl get nodes -o custom-columns='NAME:.metadata.name,ADDRESSES:.status.addresses[*].address' --no-headers | awk '{ print $2 }' | cut -d ',' -f 1)
-NODE_IPV6=$(kubectl get nodes -o custom-columns='NAME:.metadata.name,ADDRESSES:.status.addresses[*].address' --no-headers | awk '{ print $2 }' | cut -d ',' -f 2)
+NODE_IPV4=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' |
+  tr ' ' '\n' | grep -v ':') # a dual-stack node also has an IPv6 address
 ```
 
-On the [network above](#networks) these resolve to `10.20.0.2` and
-`fd00:10:20::2`.
+On the [network above](#networks) it is normally `10.20.0.2`.
 
 ## Cilium
 
 Cilium replaces the disabled CNI and kube-proxy, and its BGP control
 plane advertises LoadBalancer IPs to FRR. It installs from the same OCI
-chart the k0s cluster uses
-(`oci://ghcr.io/labsonline/charts/cni`, which also creates the BGP peer
-and LB pool resources), with values lifted from the cluster template —
-only the peer addresses and nodePort range differ on the kind network:
+chart the k0s cluster uses (`oci://ghcr.io/labsonline/charts/cni`), which
+creates the BGP and LB pool resources with post-install jobs:
 
 ```sh
-kubectl label node kind-control-plane advertise=bgp
 helm upgrade --install cilium oci://ghcr.io/labsonline/charts/cni \
-  --namespace kube-system --version 1.0.7 -f - <<EOF
+  --namespace kube-system --version 1.1.0 -f - <<EOF
 cilium:
   enabled: true
   kubeProxyReplacement: true
   k8sServiceHost: ${NODE_IPV4}
   k8sServicePort: 6443
-  ipv6:
-    enabled: true
   operator:
     replicas: 1
   nodePort:
     addresses:
       - 10.20.0.0/16
-      - fd00:10:20::/64
+  bgpControlPlane:
+    enabled: true
   bgp:
     enabled: true
+    advert:
+      service:
+        # Advertise every Service; the chart default only matches proxies.
+        selector:
+          matchExpressions:
+            - key: advertise-excluded
+              operator: NotIn
+              values: ["true"]
     peer:
       addressFamilies:
         - afi: ipv4
-          safi: unicast
-          advertisements:
-            matchLabels:
-              advertise: bgp
-        - afi: ipv6
           safi: unicast
           advertisements:
             matchLabels:
@@ -126,36 +129,20 @@ cilium:
             peerAddress: 10.20.0.1
             peerConfigRef:
               name: bgp-peer-config
-          - name: frrv6
-            peerASN: 64513
-            peerAddress: fd00:10:20::1
-            peerConfigRef:
-              name: bgp-peer-config
   pool:
     enabled: true
     blocks:
       - cidr: 172.30.255.0/24
-      - cidr: fd00:ff::0/64
 EOF
 ```
 
-The node label matches the `advertise: bgp` selector — the same label
-the k0s installer applies via `--labels=advertise=bgp`. Dual-stack
-services need explicit fields:
-
-```yaml
-spec:
-  type: LoadBalancer
-  ipFamilyPolicy: PreferDualStack
-  ipFamilies: [IPv4, IPv6]
-```
+The `advertise: bgp` labels select the advertisement object the chart
+creates; no node label is needed.
 
 ## Flux
 
-On the k0s cluster, Cilium, OpenEBS, and Flux are installed as part of
-cluster creation
-([config/cluster/cluster.yaml.tmpl](../config/cluster/cluster.yaml.tmpl));
-kind has no such hook, so install Flux manually after Cilium is up:
+Neither cluster installs Flux on its own. To add it, run this after
+Cilium is up:
 
 ```sh
 helm upgrade --install --create-namespace --namespace sre flux \

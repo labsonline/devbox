@@ -91,8 +91,8 @@ autoinstall:
         - 2.ca.pool.ntp.org
         - 3.ca.pool.ntp.org
     write_files:
-      # The two CA entries are pruned at render time when the
-      # corresponding CIDATA_CA_*_PEM var is empty.
+      # Optional internal CA: uncomment both entries and runcmd below, with
+      # CIDATA_CA_*_PEM set (docs/AUTOINSTALL.md).
       # - path: /usr/local/share/ca-certificates/ca-root.crt
       #   permissions: "0644"
       #   owner: root
