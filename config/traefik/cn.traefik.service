@@ -1,6 +1,6 @@
 # Shared Traefik ingress for the docker infra services, managed via
-# docker compose. Owns the netbird and openbao networks, so it must be
-# up before those stacks (their units order After= this one). See
+# docker compose. Owns the netbird network, so it must be up before
+# that stack (its unit orders After= this one). See
 # docs/TRAEFIK.md for the wildcard certificate setup.
 #
 # Install (adjust WorkingDirectory to where this stack lives on the host):

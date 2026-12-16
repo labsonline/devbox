@@ -4,7 +4,7 @@ Sandboxed environment used to validate the infra side of a deployment
 flow that will be packaged as a Kubernetes template leveraging
 [k0rdent](https://k0rdent.github.io/docs/). This repo covers everything
 up to and including cluster creation — host/VM provisioning, the docker
-infra services (Traefik, NetBird, OpenBao, BIND9, FRR), and the
+infra services (Traefik, NetBird, BIND9, FRR), and the
 clusters themselves — via two paths: an ephemeral kind cluster or a
 persistent k0s VM. The Kubernetes workloads (the future k0rdent
 ServiceTemplate) live in the separate `kubernetes` repo. Start with the
@@ -26,7 +26,7 @@ ServiceTemplate) live in the separate `kubernetes` repo. Start with the
 | [CONTAINER.md](docs/CONTAINER.md)     | Ephemeral cluster on macOS with Apple `container`           |
 | [TRAEFIK.md](docs/TRAEFIK.md)         | Infra service — shared TLS ingress for the docker stacks    |
 | [NETBIRD.md](docs/NETBIRD.md)         | Infra service — NetBird VPN for road-warrior access         |
-| [OPENBAO.md](docs/OPENBAO.md)         | Infra service — secrets manager with PKCS#11 auto-unseal    |
+| [OPENBAO.md](docs/OPENBAO.md)         | Reference — OpenBao server and vault configuration          |
 | [BIND.md](docs/BIND.md)               | Infra service — authoritative DNS with RFC2136/TSIG         |
 | [FRR.md](docs/FRR.md)                 | Infra service — BGP speaker for LoadBalancer reachability   |
 
@@ -39,7 +39,7 @@ and fill in the blanks). Two renderers are in use:
 
 - **envsubst**, scoped to an explicit variable list where the target
   contains `$`-sequences of its own (password hashes, TSIG keys) —
-  bind, frr, netbird, openbao, and the provisioning configs
+  bind, frr, netbird, and the provisioning configs
 - **yq**, where structure matters: it substitutes `${VAR}` in every
   string scalar and can prune whole stanzas when a variable is empty —
   `config/cidata/user-data` (CA certs) and
@@ -78,8 +78,8 @@ cp pki/intermediate.pem pki/intermediate-full.pem
 cat pki/ca.pem >>pki/intermediate-full.pem
 ```
 
-Leaf certificates (e.g. the OpenBao backend cert) are issued from the
-intermediate — see [OPENBAO.md](docs/OPENBAO.md#backend-certificate).
+Leaf certificates (e.g. the `redfish` entry in
+[config/cert.yaml](config/cert.yaml)) are issued from the intermediate.
 
 ---
 
