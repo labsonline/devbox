@@ -21,11 +21,13 @@ locals {
   }
 
   traefik_labels = var.domain_name == null ? {} : {
-    "traefik.enable"                                        = "true"
-    "traefik.docker.network"                                = local.network
-    "traefik.tcp.routers.cosmian.rule"                      = "HostSNI(`kms.${var.domain_name}`)"
-    "traefik.tcp.routers.cosmian.entrypoints"               = "websecure"
-    "traefik.tcp.routers.cosmian.tls.passthrough"           = "true"
-    "traefik.tcp.services.cosmian.loadbalancer.server.port" = "9998"
+    "traefik.enable"                                              = "true"
+    "traefik.docker.network"                                      = local.network
+    "traefik.http.routers.cosmian.rule"                           = "Host(`kms.${var.domain_name}`)"
+    "traefik.http.routers.cosmian.entrypoints"                    = "websecure"
+    "traefik.http.routers.cosmian.tls"                            = "true"
+    "traefik.http.services.cosmian.loadbalancer.server.port"      = "9998"
+    "traefik.http.services.cosmian.loadbalancer.server.scheme"    = "https"
+    "traefik.http.services.cosmian.loadbalancer.serverstransport" = "cosmian@file"
   }
 }

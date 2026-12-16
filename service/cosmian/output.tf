@@ -5,6 +5,10 @@ output "container_name" {
   value = docker_container.kms.name
 }
 
+output "network_name" {
+  value = local.network
+}
+
 output "server_url" {
   value = var.domain_name == null ? null : "https://kms.${var.domain_name}"
 }
