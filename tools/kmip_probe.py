@@ -50,7 +50,7 @@ def cmd_versions(args: argparse.Namespace) -> int:
         print(f"discover_versions: {versions.result_status.value}")
         for v in versions.protocol_versions:
             print(f"  KMIP {v.major}.{v.minor}")
-    return 0
+    return 0 if versions.result_status.value == enums.ResultStatus.SUCCESS else 1
 
 
 def cmd_query(args: argparse.Namespace) -> int:
