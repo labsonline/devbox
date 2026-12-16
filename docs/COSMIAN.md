@@ -33,8 +33,12 @@ NetHSM profiles, the three passphrases.
 
 ## Certificates
 
-With `config/cosmian/certs` empty, the KMS generates a 30-day development
-PKI into its `pki` volume on first start.
+With `config/cosmian/certs` empty, the KMS generates a development PKI into
+its `pki` volume: a one-year CA, and 30-day server and client certificates.
+They are renewed seven days before they expire, on start or by restarting a
+running KMS. After a renewal, copy the client files out again (see
+[Usage](#usage)) and re-import `client.p12`. The CA is replaced when it has
+less than 30 days left.
 
 To use the devbox CA instead, generate the chain as described in the
 [README](../README.md#pki) (regenerate `pki/openssl.json` if it predates
@@ -103,6 +107,10 @@ sudo systemctl enable --now cn.cosmian.service
 ```
 
 The unit is meant for the `softhsm` and `nethsm` profiles.
+
+A provisioned NetHSM starts locked after every restart. In both NetHSM
+profiles, `nethsm-provisioner` stays running and unlocks it within a few
+seconds.
 
 ## Usage
 

@@ -12,7 +12,8 @@
 #            be an RSA key that exists on the NetHSM.
 # TLS material is taken from /certs (ca.pem, server.pem, server.key, client.pem,
 # client.key) when /certs/ca.pem exists; otherwise a development PKI is generated into
-# /pki on first start. The client certificate has CN=admin, the KMS's HSM admin.
+# /pki and renewed before it expires. The client certificate has CN=admin, the KMS's
+# HSM admin.
 set -Eeuo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
@@ -27,7 +28,8 @@ fi
 : "${PKI_P12_PASSWORD:?PKI_P12_PASSWORD is not set}"
 : "${COSMIAN_KEK:=}"
 : "${KEK_WRAP_ALG:=}"
-p12_password=$PKI_P12_PASSWORD
+# openssl reads the password from the environment, not from its arguments.
+export PKI_P12_PASSWORD
 hsm_admin="admin"
 
 log() { printf '==> %s\n' "$*"; }
@@ -35,7 +37,7 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$KMIP_PORT") 2>/dev/null; }
 
 server_p12() {
   openssl pkcs12 -export -inkey /pki/server.key -in /pki/server.pem -certfile /pki/ca.pem \
-    -out /pki/server.p12 -passout "pass:$p12_password"
+    -out /pki/server.p12 -passout env:PKI_P12_PASSWORD
   chmod 0600 /pki/server.p12
 }
 
@@ -49,23 +51,57 @@ install_pki() {
     [[ $f == *.key ]] && mode=0600
     install -m "$mode" "/certs/$f" "/pki/$f"
   done
-  rm -f /pki/client.p12
+  # A CA key left from a generated PKI does not belong to the mounted CA.
+  rm -f /pki/client.p12 /pki/ca.key
   server_p12
 }
 
+# Lifetimes in days. A certificate is renewed when it is this close to expiry; the
+# CA's margin is the leaf lifetime, so a leaf never outlives its CA.
+ca_days=365
+leaf_days=30
+leaf_margin_days=7
+
+# expires_within FILE DAYS: true if FILE is missing, unreadable or expires by then.
+expires_within() {
+  ! openssl x509 -checkend "$(($2 * 86400))" -noout -in "$1" >/dev/null 2>&1
+}
+
+leaves_expiring() {
+  expires_within /pki/ca.pem "$leaf_days" ||
+    expires_within /pki/server.pem "$leaf_margin_days" ||
+    expires_within /pki/client.pem "$leaf_margin_days"
+}
+
 make_pki() {
-  [[ -s /pki/ca.pem ]] && return 0
-  log "generating a development PKI in /pki"
   local d=/pki n cn
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.pem" -subj "/CN=cosmian-dev-ca" -days 30 2>/dev/null
+  leaves_expiring || [[ ! -s $d/server.p12 ]] || return 0
+  if expires_within "$d/ca.pem" "$leaf_days" || [[ ! -s $d/ca.key ]]; then
+    log "generating a development CA in /pki"
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.pem" -subj "/CN=cosmian-dev-ca" -days "$ca_days" 2>/dev/null
+  fi
+  log "issuing development certificates; export the client files again"
   for n in server client; do
     cn=$n; [[ $n == client ]] && cn=$hsm_admin
     openssl req -newkey rsa:2048 -nodes -keyout "$d/$n.key" -out "$d/$n.csr" -subj "/CN=$cn" 2>/dev/null
     printf 'subjectAltName=DNS:localhost,DNS:cosmian,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n' >"$d/$n.ext"
-    openssl x509 -req -in "$d/$n.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" -CAcreateserial -out "$d/$n.pem" -days 30 -extfile "$d/$n.ext" 2>/dev/null
+    openssl x509 -req -in "$d/$n.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" -CAcreateserial -out "$d/$n.pem" -days "$leaf_days" -extfile "$d/$n.ext" 2>/dev/null
   done
   chmod 0600 "$d"/*.key
+  rm -f "$d/client.p12"
   server_p12
+}
+
+# The KMS reads its certificates at start only. Stop it (PID 1) when they are due,
+# so that the restart policy brings it back with new ones.
+watch_pki() {
+  while sleep 3600; do
+    if leaves_expiring; then
+      log "development certificates are due: restarting to renew them"
+      kill -TERM "$$" # the KMS, which replaces this shell
+      return 0
+    fi
+  done
 }
 
 softhsm_slot() {
@@ -76,14 +112,16 @@ softhsm_slot() {
 
 if [[ -e /certs/ca.pem ]]; then
   install_pki
+  generated_pki=
 else
   make_pki
+  generated_pki=1
 fi
 # A browser identity for the web UI login (https://localhost:9998/ui, "Client certificate").
 # Older algorithms on purpose: macOS Keychain refuses OpenSSL 3's default PKCS#12 encryption.
 if [[ ! -s /pki/client.p12 ]]; then
   openssl pkcs12 -export -inkey /pki/client.key -in /pki/client.pem -certfile /pki/ca.pem -name "$hsm_admin" \
-    -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out /pki/client.p12 -passout "pass:$p12_password"
+    -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out /pki/client.p12 -passout env:PKI_P12_PASSWORD
   chmod 0600 /pki/client.p12
 fi
 mkdir -p /state /var/lib/cosmian-kms
@@ -110,7 +148,7 @@ case $HSM_MODE in
 esac
 log "HSM mode $HSM_MODE, model $model, slot $slot"
 
-export KMS_TLS_P12_FILE=/pki/server.p12 KMS_TLS_P12_PASSWORD=$p12_password
+export KMS_TLS_P12_FILE=/pki/server.p12 KMS_TLS_P12_PASSWORD=$PKI_P12_PASSWORD
 export KMS_CLIENTS_CA_CERT_FILE=/pki/ca.pem KMS_SOCKET_SERVER_START=true KMS_SOCKET_SERVER_PORT=$KMIP_PORT
 export KMS_SOCKET_SERVER_HOSTNAME=0.0.0.0
 # The KMS refuses a client certificate whose CN is its default username, which is
@@ -150,4 +188,5 @@ if [[ -n "$kek" ]]; then
 else
   log "no key-encryption key configured: stored keys are not wrapped by the HSM"
 fi
+[[ -n $generated_pki ]] && watch_pki &
 exec cosmian_kms "${kms_args[@]}"
