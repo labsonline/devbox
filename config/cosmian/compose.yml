@@ -127,7 +127,7 @@ services:
       setup:
         condition: service_completed_successfully
       nethsm-provisioner:
-        condition: service_completed_successfully
+        condition: service_healthy
     environment:
       NETHSM_OPERATOR_PASSPHRASE: ${NETHSM_OPERATOR_PASSPHRASE:-}
       PKI_P12_PASSWORD: ${PKI_P12_PASSWORD:?missing env var PKI_P12_PASSWORD}
@@ -206,10 +206,11 @@ services:
         max-size: 500m
         max-file: "2"
 
+  # Provisions the NetHSM, then stays up to unlock it after every restart.
   nethsm-provisioner:
     profiles: [nethsm, nethsm-only]
     image: curlimages/curl:8.24.0
-    restart: "no"
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
@@ -228,6 +229,14 @@ services:
     command:
       - /bin/sh
       - /provision.sh
+    healthcheck:
+      start_period: 60s
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      test:
+        - CMD-SHELL
+        - test -f /tmp/provisioned && curl -kfsS https://nethsm:8443/api/v1/health/ready
     logging:
       driver: json-file
       options:
