@@ -78,6 +78,61 @@ The advertisement selector is shown with the other BGP values in
 [KIND.md](KIND.md#cilium). The `advertise=bgp` install flag only labels
 the node, and Cilium does not need it.
 
+## Audit and admission control
+
+The template can turn on API server auditing and two admission controls. All
+of it is commented out by default and has been validated on a sandbox
+cluster, except the `protect.yaml` rule for new namespaces, which has not
+run on a cluster yet.
+
+| File                                               | Purpose                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| [policy.yaml](../config/cluster/policy.yaml)       | Audit policy                                                             |
+| [config.yaml](../config/cluster/config.yaml)       | Pod Security defaults (`baseline`) and the static policy directory       |
+| [protect.yaml](../config/cluster/protect.yaml)     | Static policy that locks protected admission objects and PSA labels      |
+| [vap.yaml](../config/cluster/vap.yaml)             | Policy against host access from pods, applied through the API            |
+
+To enable it, uncomment the four `audit-*` and `admission-*` entries under
+`files` and the six matching `extraArgs` in the template, then render and
+deploy. The static policy needs Kubernetes 1.37, or 1.36 with the
+`ManifestBasedAdmissionControlConfig` feature gate.
+
+Apply the host access policy once the cluster is up:
+
+```sh
+kubectl apply -f config/cluster/vap.yaml
+```
+
+> [!WARNING]
+> With `protect.yaml` active, nobody can update or delete the objects in
+> `vap.yaml`, and nobody can change a namespace's
+> `pod-security.kubernetes.io/enforce` label. Set that label when you create
+> the namespace: only the infrastructure namespaces of `vap.yaml` can be
+> created with a level other than `baseline` or `restricted`. To change
+> either, first remove `/etc/k0s/admission/policies/protect.yaml` from the
+> node.
+
+The Pod Security defaults exempt `kube-system`, where the three charts are
+installed, but not `kyverno` or `falco`: label those namespaces when you
+create them. `protect.yaml` has no namespace exemption.
+
+`vap.yaml` exempts its infrastructure namespaces, `kube-system` included,
+from the host access rule only. It still denies interactive pods with host
+access in every namespace, users setting `nodeName`, and ephemeral
+containers in those namespaces.
+
+Four limits to know about:
+
+- `vap.yaml` does not cover `pods/binding`, so anyone allowed to create
+  bindings can still choose a pod's node.
+- The `nodeName` rule skips every user name that starts with `system:`,
+  which includes all service accounts.
+- `protect.yaml` does not check namespace deletion. Anyone allowed to
+  delete and create namespaces can turn a `restricted` one into a
+  `baseline` one, or recreate an infrastructure namespace as `privileged`.
+- The audit log records pod specs in full, including inline environment
+  values. Restrict access to it.
+
 ## Deploy
 
 ```sh
