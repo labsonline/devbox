@@ -114,7 +114,10 @@ export KMS_TLS_P12_FILE=/pki/server.p12 KMS_TLS_P12_PASSWORD=$p12_password
 export KMS_CLIENTS_CA_CERT_FILE=/pki/ca.pem KMS_SOCKET_SERVER_START=true KMS_SOCKET_SERVER_PORT=$KMIP_PORT
 export KMS_SOCKET_SERVER_HOSTNAME=0.0.0.0
 
-kms_args=(--hsm-model "$model" --hsm-admin "$hsm_admin" --hsm-slot "$slot" --hsm-password "$pin"
+# Passed in the environment to keep the PIN out of the process arguments.
+export KMS_HSM_PASSWORD=$pin
+
+kms_args=(--hsm-model "$model" --hsm-admin "$hsm_admin" --hsm-slot "$slot"
   --database-type sqlite --sqlite-path /var/lib/cosmian-kms/sqlite-data)
 
 kek=$COSMIAN_KEK
