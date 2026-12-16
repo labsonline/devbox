@@ -60,6 +60,7 @@ USER 65532:65532
 FROM base AS nethsm
 ARG NETHSM_PKCS11_VERSION=v3.0.1
 ARG NETHSM_PKCS11_SHA256=79e799a50080b24be3171d14e3db5c4e8a054215e16ec388cbcdd27a84fbe491
+# checkov:skip=CKV_DOCKER_4: COPY cannot fetch a URL; the checksum pins the file.
 ADD --checksum=sha256:${NETHSM_PKCS11_SHA256} --chmod=0755 \
   https://github.com/Nitrokey/nethsm-pkcs11/releases/download/${NETHSM_PKCS11_VERSION}/nethsm-pkcs11-${NETHSM_PKCS11_VERSION}-x86_64-linux-glibc.so \
   /lib/libkmshsm.so
