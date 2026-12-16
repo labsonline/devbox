@@ -61,7 +61,9 @@ flowchart LR
 | `cosmian` docker network   | `172.20.0.0/24` (traefik .10) | —                       |
 
 Both clusters are IPv4-only as committed; the IPv6 column applies once
-dual-stack is enabled. kind uses its own default service subnet.
+dual-stack is enabled. kind uses its own default service subnet. The
+`kind` docker network itself has IPv6 as soon as you create it, which does
+not make the cluster dual-stack.
 
 ASNs: FRR `64513`, Cilium `64512`. Zone: `sandbox.testplay.io` — the
 examples use it throughout, but it stays configurable via
@@ -208,6 +210,9 @@ sudo update-ca-certificates
 ```
 
 ## Teardown
+
+If this host still runs the former OpenBao compose stack, back up its
+volumes first ([OPENBAO.md](OPENBAO.md#keep-the-data-of-an-existing-compose-stack)).
 
 ```sh
 k0sctl reset -c config/cluster/cluster.yaml    # or: kind delete cluster
