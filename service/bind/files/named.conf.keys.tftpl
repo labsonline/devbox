@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0
+// Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+//
+// Managed by Terraform. One TSIG key per consumer.
+
+%{ for name, types in tsig_grants ~}
+key "${name}" {
+  algorithm hmac-sha256;
+  secret "${tsig_secrets[name]}";
+};
+%{ endfor ~}

@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0
+// Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+//
+// Managed by Terraform.
+
+zone "${zone}" {
+  type primary;
+  file "/var/cache/bind/db.${zone}";
+
+  // Each key may update only the record types it is granted.
+  update-policy {
+%{ for name, types in tsig_grants ~}
+    grant ${name} zonesub ${join(" ", types)};
+%{ endfor ~}
+  };
+%{ if contains(keys(tsig_grants), "externaldns") ~}
+
+  allow-transfer { key "externaldns"; };  // AXFR for external-dns reads
+%{ endif ~}
+};
+%{ for name, servers in static_ns ~}
+
+// static-stub (not forward): this server is authoritative for ${zone}, so
+// it needs a zone of its own to send queries for ${name} elsewhere.
+zone "${name}.${zone}" {
+  type static-stub;
+  forwarders { };  // cancel global "forward only" so server-addresses are queried
+  server-addresses {
+%{ for address in servers ~}
+    ${address};
+%{ endfor ~}
+  };
+};
+%{ endfor ~}

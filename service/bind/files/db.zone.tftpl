@@ -1,0 +1,21 @@
+; SPDX-License-Identifier: GPL-3.0
+; Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+;
+; Seed only: BIND owns the zone after first start. Manage records over RFC2136.
+
+$ORIGIN ${zone}.
+$TTL    ${default_ttl}
+
+@   IN  SOA ns.${zone}. hostmaster.${zone}. (
+            2000000001  ; serial (managed by BIND after first start)
+            3600        ; refresh
+            900         ; retry
+            604800      ; expire
+            ${default_ttl} ) ; negative TTL
+
+@   IN  NS  ns.${zone}.
+
+ns  IN  A     ${ns_ipv4}
+%{ if ns_ipv6 != "" ~}
+ns  IN  AAAA  ${ns_ipv6}
+%{ endif ~}
