@@ -4,7 +4,7 @@ services:
   # can write its sqlite store (and migrate data created by older root-run
   # deployments). Runs as container root, which can chown the volume.
   setup:
-    image: busybox:latest
+    image: busybox:1.38.0
     network_mode: none
     restart: "no"
     entrypoint:
