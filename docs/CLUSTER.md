@@ -82,7 +82,8 @@ the node, and Cilium does not need it.
 
 The template can turn on API server auditing and two admission controls. All
 of it is commented out by default and has been validated on a sandbox
-cluster.
+cluster, except the `protect.yaml` rule for new namespaces, which has not
+run on a cluster yet.
 
 | File                                               | Purpose                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -106,8 +107,10 @@ kubectl apply -f config/cluster/vap.yaml
 > With `protect.yaml` active, nobody can update or delete the objects in
 > `vap.yaml`, and nobody can change a namespace's
 > `pod-security.kubernetes.io/enforce` label. Set that label when you create
-> the namespace. To change either, first remove
-> `/etc/k0s/admission/policies/protect.yaml` from the node.
+> the namespace: only the infrastructure namespaces of `vap.yaml` can be
+> created with a level other than `baseline` or `restricted`. To change
+> either, first remove `/etc/k0s/admission/policies/protect.yaml` from the
+> node.
 
 The Pod Security defaults exempt `kube-system`, where the three charts are
 installed, but not `kyverno` or `falco`: label those namespaces when you
@@ -124,9 +127,9 @@ Four limits to know about:
   bindings can still choose a pod's node.
 - The `nodeName` rule skips every user name that starts with `system:`,
   which includes all service accounts.
-- `protect.yaml` checks the `enforce` label on updates only. Anyone
-  allowed to create namespaces can set it to `privileged`, or delete a
-  namespace and create it again with another value.
+- `protect.yaml` does not check namespace deletion. Anyone allowed to
+  delete and create namespaces can turn a `restricted` one into a
+  `baseline` one, or recreate an infrastructure namespace as `privileged`.
 - The audit log records pod specs in full, including inline environment
   values. Restrict access to it.
 
