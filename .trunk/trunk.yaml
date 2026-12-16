@@ -23,10 +23,16 @@ lint:
           output: shfmt
           run: shfmt -w -s -i 2 ${target}
   enabled:
+    - bandit@1.9.4
+    - black@26.12.0
     - checkov@3.4.15
     - git-diff-check
+    - isort@9.0.2
     - markdownlint@0.50.1
     - prettier@3.10.3
+    - ruff@0.17.7
+    - taplo@0.10.0
+    - tflint@0.66.0
     - trufflehog@3.100.1
     - yamllint@1.38.0
 actions:
@@ -41,6 +47,7 @@ actions:
         - git_hooks: [pre-commit]
   enabled:
     - pre-commit
+    - trunk-announce
     - trunk-check-pre-push
     - trunk-fmt-pre-commit
     - trunk-upgrade-available
