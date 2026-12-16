@@ -15,6 +15,20 @@ resource "docker_image" "kms" {
   }
 }
 
+resource "docker_network" "this" {
+  count = data.external.network.result.create == "true" ? 1 : 0
+  name  = var.network_name
+
+  labels {
+    label = local.network_label
+    value = "managed"
+  }
+
+  lifecycle {
+    ignore_changes = [ipv6] # the Docker daemon picks the default
+  }
+}
+
 resource "docker_volume" "kms" {
   for_each = local.volumes
   name     = "cosmian-${each.key}"

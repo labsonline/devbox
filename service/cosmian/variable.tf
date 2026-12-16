@@ -39,3 +39,7 @@ variable "network_name" {
   type        = string
   default     = "cosmian"
 }
+
+variable "network_label" {
+  type = string
+}
