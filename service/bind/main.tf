@@ -6,7 +6,8 @@ resource "docker_image" "bind" {
 }
 
 resource "docker_image" "setup" {
-  name = "busybox:1.38.0"
+  name         = "busybox:1.38.0"
+  keep_locally = true
 }
 
 resource "docker_volume" "zones" {
