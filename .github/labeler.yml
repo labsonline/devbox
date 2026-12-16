@@ -7,8 +7,6 @@ repo:
 ci:
   - changed-files:
       - any-glob-to-any-file:
-          # - .github/actions/*
-          # - .github/actions/*/**
           - .github/*
           - .github/**
           - .trunk/*
@@ -21,51 +19,23 @@ container:
           - "**/compose.{yml,yaml}"
           - "**/Dockerfile"
 
-# Add 'chart' label to any changes in the 'chart' directory
-# chart:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - chart/*
-#           - chart/*/**
-
 # Add 'toolchain' label to any changes in the 'scripts' or 'tools' directories
-# toolchain:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - *.sh
-#           - **/*.sh
-#           - scripts/*
-#           - scripts/*/**
-#           - tools/*
-#           - tools/*/**
-
-# Add 'go' label to any changes in Go files
-# go:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - "*/*.go"
-#           - "*/**/*.go"
+toolchain:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "*.sh"
+          - "**/*.sh"
+          - scripts/*
+          - scripts/*/**
+          - tools/*
+          - tools/*/**
 
 # Add 'python' label to any changes in Python files
-# python:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - "*/*.py"
-#           - "*/**/*.py"
-
-# Add 'rust' label to any changes in Rust files
-# rust:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - "*/*.rs"
-#           - "*/**/*.rs"
-
-# Add 'swift' label to any changes in Swift files
-# swift:
-#   - changed-files:
-#       - any-glob-to-any-file:
-#           - "*/*.swift"
-#           - "*/**/*.swift"
+python:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "*/*.py"
+          - "*/**/*.py"
 
 # Add 'docs' label to any changes in the 'docs' directory
 docs:

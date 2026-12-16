@@ -1,0 +1,16 @@
+---
+# Pre-commit Configuration
+# This file configures pre-commit hooks to automatically run code quality checks
+# before commits are made to the repository.
+# See: https://pre-commit.com/
+
+# List of repositories containing pre-commit hooks
+repos:
+  # Official Pre-commit Hooks
+  # Standard collection of pre-commit hooks for common file operations
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.4.0 # Version of the official hooks
+    hooks:
+      - id: end-of-file-fixer # Ensures files end with a newline
+      - id: trailing-whitespace # Removes trailing whitespace from lines
+        args: [--markdown-linebreak-ext=md]
