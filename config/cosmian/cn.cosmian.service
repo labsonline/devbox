@@ -1,0 +1,37 @@
+# Cosmian KMS with a local HSM, managed via docker compose. Joins the external
+# cosmian network owned by the Traefik stack, so it requires cn.traefik.service.
+# See docs/COSMIAN.md for cosmian.env before first start.
+#
+# Install (adjust WorkingDirectory to where this stack lives on the host):
+#   sudo cp config/cosmian/cn.cosmian.service /etc/systemd/system/cn.cosmian.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cn.cosmian.service
+#
+# On podman hosts, replace /usr/bin/docker with /usr/bin/podman (see
+# docs/PODMAN.md) and docker.service with podman.socket in [Unit].
+
+[Unit]
+Description=Cosmian KMS (docker compose)
+Documentation=file://%E/../docs/COSMIAN.md
+Requires=docker.service cn.traefik.service
+After=docker.service network-online.target cn.traefik.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Runs as admin; the user must be in the docker group to reach the socket.
+User=admin
+Group=admin
+WorkingDirectory=/opt/devbox/cosmian
+# Created here so docker does not create it root-owned.
+ExecStartPre=/usr/bin/mkdir -p certs
+# --wait blocks until the KMS healthcheck (mutual-TLS handshake) passes.
+ExecStart=/usr/bin/docker compose --env-file cosmian.env -f compose.yml up -d --build --wait --remove-orphans
+ExecStop=/usr/bin/docker compose --env-file cosmian.env -f compose.yml down
+ExecReload=/usr/bin/docker compose --env-file cosmian.env -f compose.yml restart
+# First start includes an image build and HSM key creation.
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

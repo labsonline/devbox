@@ -4,7 +4,7 @@ Sandboxed environment used to validate the infra side of a deployment
 flow that will be packaged as a Kubernetes template leveraging
 [k0rdent](https://k0rdent.github.io/docs/). This repo covers everything
 up to and including cluster creation — host/VM provisioning, the docker
-infra services (Traefik, NetBird, BIND9, FRR), and the
+infra services (Traefik, NetBird, Cosmian KMS, BIND9, FRR), and the
 clusters themselves — via two paths: an ephemeral kind cluster or a
 persistent k0s VM. The Kubernetes workloads (the future k0rdent
 ServiceTemplate) live in the separate `kubernetes` repo. Start with the
@@ -26,6 +26,7 @@ ServiceTemplate) live in the separate `kubernetes` repo. Start with the
 | [CONTAINER.md](docs/CONTAINER.md)     | Ephemeral cluster on macOS with Apple `container`           |
 | [TRAEFIK.md](docs/TRAEFIK.md)         | Infra service — shared TLS ingress for the docker stacks    |
 | [NETBIRD.md](docs/NETBIRD.md)         | Infra service — NetBird VPN for road-warrior access         |
+| [COSMIAN.md](docs/COSMIAN.md)         | Infra service — Cosmian KMS with a SoftHSM2 or NetHSM HSM   |
 | [OPENBAO.md](docs/OPENBAO.md)         | Reference — OpenBao server and vault configuration          |
 | [BIND.md](docs/BIND.md)               | Infra service — authoritative DNS with RFC2136/TSIG         |
 | [FRR.md](docs/FRR.md)                 | Infra service — BGP speaker for LoadBalancer reachability   |

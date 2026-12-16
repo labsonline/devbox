@@ -33,6 +33,10 @@ services:
         ipv4_address: 172.30.0.10
         aliases:
           - vpn.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
+      cosmian:
+        ipv4_address: 172.20.0.10
+        aliases:
+          - kms.${DOMAIN_NAME:?missing env var DOMAIN_NAME}
     ports:
       - 443:443
       - 80:80
@@ -85,8 +89,8 @@ services:
         - healthcheck
         - --ping
 
-# This stack owns the app network; deploy it before netbird, which
-# references it as external.
+# This stack owns both app networks; deploy it before netbird and cosmian,
+# which reference them as external.
 networks:
   netbird:
     name: netbird
@@ -95,3 +99,10 @@ networks:
       config:
         - subnet: 172.30.0.0/24
           gateway: 172.30.0.1
+  cosmian:
+    name: cosmian
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1

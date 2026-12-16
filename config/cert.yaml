@@ -18,6 +18,13 @@ config:
           - key encipherment
           - server auth
           - signing
+      client:
+        expiry: 8760h
+        usages:
+          - digital signature
+          - key encipherment
+          - client auth
+          - signing
 ca:
   CN: Sandbox Root CA
   key:
@@ -31,6 +38,34 @@ ca:
       OU: Certificate Authority
 intermediate:
   CN: Sandbox Intermediate CA
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: Toronto
+      ST: ON
+      O: Sandbox
+      OU: Certificate Authority
+cosmian:
+  CN: kms.${DOMAIN_NAME}
+  key:
+    algo: rsa
+    size: 4096
+  names:
+    - C: CA
+      L: Toronto
+      ST: ON
+      O: Sandbox
+      OU: Certificate Authority
+  hosts:
+    - kms.${DOMAIN_NAME}
+    - cosmian
+    - localhost
+    - 127.0.0.1
+# CN=admin is the KMS's HSM admin.
+cosmian_client:
+  CN: admin
   key:
     algo: rsa
     size: 4096
