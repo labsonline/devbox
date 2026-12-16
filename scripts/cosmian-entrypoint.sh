@@ -113,6 +113,9 @@ log "HSM mode $HSM_MODE, model $model, slot $slot"
 export KMS_TLS_P12_FILE=/pki/server.p12 KMS_TLS_P12_PASSWORD=$p12_password
 export KMS_CLIENTS_CA_CERT_FILE=/pki/ca.pem KMS_SOCKET_SERVER_START=true KMS_SOCKET_SERVER_PORT=$KMIP_PORT
 export KMS_SOCKET_SERVER_HOSTNAME=0.0.0.0
+# The KMS refuses a client certificate whose CN is its default username, which is
+# "admin" unless set: move the default away from the HSM admin's name.
+export KMS_DEFAULT_USERNAME=kms
 
 # Passed in the environment to keep the PIN out of the process arguments.
 export KMS_HSM_PASSWORD=$pin
