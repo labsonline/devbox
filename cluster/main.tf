@@ -1,18 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
-data "external" "network" {
-  program = [
-    "bash", "${path.module}/files/network-state.sh",
-    local.network_name, var.network_label, local.network_label_value,
-  ]
-}
-
-data "docker_network" "existing" {
-  count = local.create_network ? 0 : 1
-  name  = local.network_name
-}
-
 resource "docker_network" "this" {
   count = local.create_network ? 1 : 0
   name  = local.network_name
@@ -43,6 +31,8 @@ resource "kind_cluster" "this" {
     kind        = "Cluster"
     api_version = "kind.x-k8s.io/v1alpha4"
 
+    containerd_config_patches = var.containerd_config_patches
+
     networking {
       api_server_address  = "127.0.0.1"
       api_server_port     = "6443"
@@ -52,8 +42,18 @@ resource "kind_cluster" "this" {
     }
 
     node {
-      role   = "control-plane"
-      labels = var.node_labels
+      role                   = "control-plane"
+      labels                 = var.node_labels
+      kubeadm_config_patches = local.kubeadm_config_patches
+
+      dynamic "extra_mounts" {
+        for_each = local.extra_mounts
+        content {
+          host_path      = extra_mounts.value.host_path
+          container_path = extra_mounts.value.container_path
+          read_only      = extra_mounts.value.read_only
+        }
+      }
 
       dynamic "extra_port_mappings" {
         for_each = var.port_mappings
@@ -66,4 +66,31 @@ resource "kind_cluster" "this" {
   }
 
   depends_on = [docker_network.this]
+}
+
+# kind nodes are plain containers, and neither provider can run commands in one, so use the docker CLI.
+resource "terraform_data" "dnsmasq" {
+  count = var.enable_dnsmasq ? 1 : 0
+
+  # Re-run when the cluster is recreated, the script changes or the domain changes.
+  triggers_replace = [
+    kind_cluster.this.id,
+    filesha256("${path.module}/files/dnsmasq.sh"),
+    var.dnsmasq_domain,
+  ]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = {
+      NODE        = "${var.name}-control-plane"
+      DOMAIN_NAME = var.dnsmasq_domain
+      SCRIPT      = "${path.module}/files/dnsmasq.sh"
+    }
+    command = <<-EOT
+      set -Eeuo pipefail
+      docker exec "$NODE" bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq'
+      docker cp "$SCRIPT" "$NODE:/usr/local/bin/dnsmasq.sh"
+      docker exec -e DOMAIN_NAME="$DOMAIN_NAME" "$NODE" bash /usr/local/bin/dnsmasq.sh
+    EOT
+  }
 }
