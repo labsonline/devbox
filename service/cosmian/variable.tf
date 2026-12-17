@@ -6,6 +6,11 @@ variable "cosmian_image_tag" {
   default = "5.30.0"
 }
 
+variable "auth_image_tag" {
+  type    = string
+  default = "0.5.0"
+}
+
 variable "tls" {
   description = "PEM content. CA must verify both the server and client certificates."
   type = object({
@@ -14,6 +19,8 @@ variable "tls" {
     server_key  = string
     client_cert = string # CN=admin, the HSM admin
     client_key  = string
+    auth_cert   = string # authentication server, SAN cosmian-auth and localhost
+    auth_key    = string
   })
   sensitive = true
 }

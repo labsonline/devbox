@@ -189,4 +189,20 @@ else
   log "no key-encryption key configured: stored keys are not wrapped by the HSM"
 fi
 [[ -n $generated_pki ]] && watch_pki &
-exec cosmian_kms "${kms_args[@]}"
+
+# Users sign in with a username and password; a client certificate is optional.
+# The KMS settings come from kms.toml.tftpl, rendered by Terraform.
+# Not the default path, /etc/cosmian/kms.toml: the KMS would load it by itself.
+template=/opt/kms.toml
+[[ -r $template ]] || { echo "error: $template is missing" >&2; exit 1; }
+conf=$(<"$template")
+conf=${conf//@HSM_SLOT@/"$slot"}
+conf=${conf//@TOKEN_PIN@/"$pin"}
+conf=${conf//@KEK@/"$kek"}
+conf=${conf//@P12_PASSWORD@/"$PKI_P12_PASSWORD"}
+(umask 077; printf '%s\n' "$conf" >/tmp/kms.toml)
+# The authentication server's certificate comes from the same CA.
+export SSL_CERT_FILE=/pki/ca.pem
+# KMS_* variables are still read, and then demand their matching flags.
+unset "${!KMS_@}"
+exec cosmian_kms -c /tmp/kms.toml
