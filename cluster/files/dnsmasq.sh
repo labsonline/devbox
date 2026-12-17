@@ -26,7 +26,9 @@ done
 
 # Fail early, before touching any config, if another DNS server already owns the address: dnsmasq cannot share it.
 holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '$5 == addr && $7 !~ /dnsmasq/ { print $7; exit }')
-[[ -z "${holder}" ]] || { echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1; }
+[[ -z ${holder} ]] || {
+  echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
+}
 
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
 if systemctl is-active --quiet systemd-resolved; then
@@ -97,7 +99,9 @@ systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolv
 
 # What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers.
 host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
-[[ "${host_got}" == "${IPv4_ADDR}" ]] || { echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1; }
+[[ ${host_got} == "${IPv4_ADDR}" ]] || {
+  echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1
+}
 
 # Verify: ask dnsmasq itself when dig exists, otherwise at least check that it listens.
 if command -v dig >/dev/null; then
@@ -106,11 +110,6 @@ if command -v dig >/dev/null; then
     echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1
   }
 else
-  echo "warning: dig is not installed, so the answer for ${DOMAIN_NAME} was not checked" >&2
-  for _ in $(seq 1 10); do
-    ss -lun 2>/dev/null | grep -q "${IPv4_ADDR}:53 " && exit 0
-    sleep 1
-  done
-  echo "error: dnsmasq is not listening on ${IPv4_ADDR}:53" >&2
-  exit 1
+  # The listener check above already ran; only the answer itself is unchecked.
+  echo "warning: dig is not installed, so dnsmasq's own answer for ${DOMAIN_NAME} was not checked" >&2
 fi
