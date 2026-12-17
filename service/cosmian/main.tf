@@ -99,16 +99,17 @@ resource "docker_container" "auth" {
     aliases = ["cosmian-auth"]
   }
 
-  # Admin API: this host only.
-  ports {
-    ip       = "127.0.0.1"
-    internal = 8443
-    external = 8443
-  }
-
   volumes {
     volume_name    = docker_volume.auth.name
     container_path = "/data"
+  }
+
+  dynamic "labels" {
+    for_each = local.auth_labels
+    content {
+      label = labels.key
+      value = labels.value
+    }
   }
 
   dynamic "upload" {
@@ -155,16 +156,6 @@ resource "docker_container" "kms" {
 
   networks_advanced {
     name = local.network
-  }
-
-  ports {
-    internal = 9998
-    external = 9998
-  }
-
-  ports {
-    internal = 5696
-    external = 5696
   }
 
   dynamic "volumes" {

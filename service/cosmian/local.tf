@@ -24,9 +24,30 @@ locals {
     tokens = "/var/lib/softhsm/tokens"
   }
 
-  traefik_labels = var.domain_name == null ? {} : {
-    "traefik.enable"                                              = "true"
-    "traefik.docker.network"                                      = local.network
+  # No ports are published: Traefik is the only way in from the host.
+  # Client certificates must reach Cosmian, so these pass TLS through.
+  tcp_routes = {
+    cosmian-mtls = { entrypoint = "kms-mtls", port = 9998 }
+    cosmian-kmip = { entrypoint = "kmip", port = 5696 }
+    cosmian-auth = { entrypoint = "kms-auth", port = 8443 }
+  }
+
+  tcp_labels = {
+    for name, route in local.tcp_routes : name => {
+      "traefik.enable"                                        = "true"
+      "traefik.docker.network"                                = local.network
+      "traefik.tcp.routers.${name}.rule"                      = "HostSNI(`*`)"
+      "traefik.tcp.routers.${name}.entrypoints"               = route.entrypoint
+      "traefik.tcp.routers.${name}.tls.passthrough"           = "true"
+      "traefik.tcp.routers.${name}.service"                   = name
+      "traefik.tcp.services.${name}.loadbalancer.server.port" = tostring(route.port)
+    }
+  }
+
+  auth_labels = local.tcp_labels["cosmian-auth"]
+
+  # Port 443: the web UI and REST API, TLS terminated by Traefik.
+  http_labels = var.domain_name == null ? {} : {
     "traefik.http.routers.cosmian.rule"                           = "Host(`kms.${var.domain_name}`)"
     "traefik.http.routers.cosmian.entrypoints"                    = "websecure"
     "traefik.http.routers.cosmian.tls"                            = "true"
@@ -34,6 +55,8 @@ locals {
     "traefik.http.services.cosmian.loadbalancer.server.scheme"    = "https"
     "traefik.http.services.cosmian.loadbalancer.serverstransport" = "cosmian@file"
   }
+
+  traefik_labels = merge(local.tcp_labels["cosmian-mtls"], local.tcp_labels["cosmian-kmip"], local.http_labels)
 
   # Cosmian authentication server
   auth_files = {
