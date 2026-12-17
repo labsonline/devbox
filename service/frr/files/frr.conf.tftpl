@@ -1,0 +1,39 @@
+! SPDX-License-Identifier: GPL-3.0-or-later
+! Copyright (C) 2026 schubert@anselm.es
+frr defaults datacenter
+hostname ${hostname}
+log syslog informational
+!
+router bgp ${local_asn}
+  bgp router-id ${router_id}
+  no bgp ebgp-requires-policy
+  bgp bestpath as-path multipath-relax
+  neighbor FABRIC peer-group
+  neighbor FABRIC remote-as ${peer_asn}
+  neighbor FABRIC bfd
+%{ if bgp_password != null ~}
+  neighbor FABRIC password ${bgp_password}
+%{ endif ~}
+  neighbor FABRIC timers 15 45
+%{ for range in listen_ranges ~}
+  bgp listen range ${range} peer-group FABRIC
+%{ endfor ~}
+  !
+  address-family ipv4 unicast
+    neighbor FABRIC activate
+%{ for net in advertise_v4 ~}
+    network ${net}
+%{ endfor ~}
+    maximum-paths 8
+  exit-address-family
+  !
+  address-family ipv6 unicast
+    neighbor FABRIC activate
+%{ for net in advertise_v6 ~}
+    network ${net}
+%{ endfor ~}
+    maximum-paths 8
+  exit-address-family
+!
+line vty
+!
