@@ -1,6 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
+variable "distribution" {
+  description = "Cluster engine: \"kind\" or \"k0s\". Variables for the other engine are ignored."
+  type        = string
+  default     = "kind"
+
+  validation {
+    condition     = contains(["kind", "k0s"], var.distribution)
+    error_message = "distribution must be \"kind\" or \"k0s\"."
+  }
+}
+
 variable "name" {
   description = "Cluster name. The control-plane container is <name>-control-plane."
   nullable    = false
@@ -68,8 +79,14 @@ variable "enable_audit" {
   default     = false
 }
 
+variable "enable_admission" {
+  description = "k0s only: PodSecurity and ValidatingAdmissionPolicy. Uploads config.yaml and protect.yaml (static manifests, read by kube-apiserver) and vap.yaml (applied by k0s from /var/lib/k0s/manifests/admission) to the controllers. Once protect.yaml is active, changing or removing vap.yaml is blocked at the API, so k0s cannot update or prune it; set admission_gitops_user to the identity that applies it, or remove protect.yaml first."
+  type        = bool
+  default     = false
+}
+
 variable "enable_dnsmasq" {
-  description = "Run dnsmasq in the node so dnsmasq_domain and its subdomains resolve to the node's address. Installs the package with apt, so the node needs internet access."
+  description = "Run dnsmasq on the node (kind) or on each controller host (k0s, in the k0sctl apply.before hook) so dnsmasq_domain and its subdomains resolve to its address. Installs the package with apt, so it needs internet access."
   nullable    = false
   type        = bool
   default     = false
@@ -85,6 +102,23 @@ variable "dnsmasq_domain" {
     condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.dnsmasq_domain))
     error_message = "dnsmasq_domain must be a lower-case domain name."
   }
+}
+
+variable "dnsmasq_upstream" {
+  description = "IPv4 DNS server dnsmasq forwards to (kind and k0s). null picks the one the node learned on its interface, which is wrong when DHCP hands out a resolver that does not answer."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.dnsmasq_upstream == null || can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", coalesce(var.dnsmasq_upstream, "")))
+    error_message = "dnsmasq_upstream must be an IPv4 address."
+  }
+}
+
+variable "dnsmasq_interface" {
+  description = "k0s only: network interface whose IPv4 address dnsmasq answers with."
+  type        = string
+  default     = "eth0"
 }
 
 variable "mount_docker_socket" {
@@ -181,4 +215,194 @@ variable "node_labels" {
   nullable    = false
   type        = map(string)
   default     = {}
+}
+
+variable "admission_extra_namespaces" {
+  description = "k0s only, with enable_admission: namespaces added to kube-system and falco. They are exempt from PodSecurity (config.yaml), from the host-access rule (vap.yaml infraNS) and may be created with a weaker PSA level (protect.yaml). Anyone who can create pods there skips the host-access rule, so limit it with RBAC."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for n in var.admission_extra_namespaces : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", n))])
+    error_message = "Namespaces must be valid DNS labels."
+  }
+}
+
+variable "admission_label_prefix" {
+  description = "k0s only, with enable_admission: prefix of the <prefix>/protected label that vap.yaml puts on its objects and protect.yaml locks. Must be a DNS subdomain. null uses network_label."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.admission_label_prefix == null || can(regex("^([a-z0-9]([-a-z0-9]*[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", coalesce(var.admission_label_prefix, "")))
+    error_message = "admission_label_prefix must be a DNS subdomain such as example.com."
+  }
+}
+
+variable "admission_breakglass_group" {
+  description = "k0s only, with enable_admission: group that skips the deny-node-access-pods policy in vap.yaml. null (default) leaves the policy unconditional. Anyone with system:masters can impersonate the group, so use a dedicated one."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.admission_breakglass_group == null || !strcontains(coalesce(var.admission_breakglass_group, ""), "'")
+    error_message = "admission_breakglass_group must not contain a single quote."
+  }
+}
+
+variable "admission_gitops_user" {
+  description = "k0s only, with enable_admission: user allowed to change the objects protect.yaml locks, e.g. system:serviceaccount:projectsveltos:sveltos-applier. null (default) locks everyone out. Anyone with system:masters can impersonate it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.admission_gitops_user == null || !strcontains(coalesce(var.admission_gitops_user, ""), "'")
+    error_message = "admission_gitops_user must not contain a single quote."
+  }
+}
+
+variable "output_dir" {
+  description = "k0s only: directory for the rendered cluster.yaml. It holds SSH key paths, so keep it out of git. null uses .k0sctl/ in the root module."
+  type        = string
+  default     = null
+}
+
+variable "k0s" {
+  description = <<-EOT
+    Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.
+    - only_bind_to_address: bind the API server to the controller's address only.
+    - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
+    - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement.
+    - vrrp: k0s control plane load balancing with keepalived (multicast VRRP; needs vrrp_auth_pass and at least two controllers). Required with more than one controller. Cilium talks to the first virtual IP.
+    - external_address: the name or address clients use for the API, written to externalAddress and the certificate SANs, e.g. a DNS name for the VIP. Defaults to the first virtual IP, or the controller's address with one controller.
+    - dual_stack: enables IPv6 (needs address_v6 on every controller). Also sets etcd's peerAddress, the pod and service CIDRs and Cilium's nodePort addresses.
+  EOT
+  type = object({
+    version          = string
+    external_address = optional(string)
+    vrrp = optional(object({
+      virtual_ips       = list(string) # CIDRs, e.g. 172.16.0.100/16
+      virtual_router_id = optional(number)
+      interface         = optional(string)
+    }))
+    ssh_key_path = optional(string)
+    hosts = list(object({
+      address         = string
+      address_v6      = optional(string)
+      role            = string # controller | controller+worker | worker
+      user            = optional(string, "ubuntu")
+      key_path        = optional(string)
+      private_address = optional(string)
+      install_flags   = optional(list(string), [])
+      no_taints       = optional(bool, false)
+    }))
+    only_bind_to_address = optional(bool, false)
+    network_provider     = optional(string, "custom")
+    kube_proxy_disabled  = optional(bool, true)
+    feature_gates = optional(list(object({
+      name    = string
+      enabled = optional(bool, true)
+    })), [])
+    dual_stack = optional(object({
+      pod_cidr        = optional(string, "10.244.0.0/16")
+      service_cidr    = optional(string, "10.96.0.0/12")
+      pod_cidr_v6     = optional(string, "fd00:10:244::0/112")
+      service_cidr_v6 = optional(string, "fd00:10:96::0/108")
+    }))
+  })
+  default = null
+
+  validation {
+    condition = var.k0s == null || alltrue([
+      for h in var.k0s.hosts : contains(["controller", "controller+worker", "worker"], h.role)
+    ])
+    error_message = "Every k0s host role must be controller, controller+worker or worker."
+  }
+
+  validation {
+    condition     = var.k0s == null || length(var.k0s.network_provider) > 0
+    error_message = "k0s.network_provider must not be empty."
+  }
+}
+
+variable "vrrp_auth_pass" {
+  description = "VRRP password for k0s.vrrp, 1 to 8 characters. It only prevents accidental clashes between clusters; it is not a security feature. It lands in the Terraform state and the rendered cluster.yaml."
+  type        = string
+  sensitive   = true
+  default     = null
+
+  validation {
+    condition     = var.vrrp_auth_pass == null || (length(coalesce(var.vrrp_auth_pass, "")) >= 1 && length(coalesce(var.vrrp_auth_pass, "")) <= 8)
+    error_message = "vrrp_auth_pass must be 1 to 8 characters."
+  }
+}
+
+variable "enable_bgp" {
+  description = "k0s only, needs network_provider = \"custom\": Cilium BGP control plane peering with bgp.peer_ipv4 (and peer_ipv6 when dual stack), an IP pool, and the advertise=bgp node label."
+  type        = bool
+  default     = false
+}
+
+variable "bgp" {
+  description = "Cilium BGP settings, used when enable_bgp is true. peer_ipv4 is required. pool_blocks entries that are IPv6 are used only when dual stack."
+  type = object({
+    local_asn   = optional(number, 64512)
+    peer_asn    = optional(number, 64513)
+    peer_ipv4   = optional(string)
+    peer_ipv6   = optional(string)
+    pool_blocks = optional(list(string), ["172.30.255.0/24", "fd00:ff::0/64"])
+  })
+  default = {}
+}
+
+variable "bgp_password_b64" {
+  description = "Base64 BGP session password. When set, a bgp-cred Secret is written to the controller's k0s manifests and referenced by Cilium. It also lands in the Terraform state and the rendered cluster.yaml."
+  type        = string
+  sensitive   = true
+  default     = null
+}
+
+variable "enable_openebs" {
+  description = "k0s only: install the OpenEBS chart. Hostpath volumes by default; openebs_lvm and openebs_zfs switch to those engines instead."
+  type        = bool
+  default     = true
+}
+
+variable "openebs_lvm" {
+  description = "Use OpenEBS LVM local PV (volume group openebs-vg) and turn hostpath off."
+  type        = bool
+  default     = false
+}
+
+variable "openebs_zfs" {
+  description = "Use OpenEBS ZFS local PV and turn hostpath off."
+  type        = bool
+  default     = false
+}
+
+variable "enable_envoy" {
+  description = "k0s only: install the Gateway API and Envoy Gateway chart. With service_node_port_range set, it also adds an EnvoyProxy that publishes node ports 80 and 443."
+  type        = bool
+  default     = true
+}
+
+variable "cilium_values" {
+  description = "Helm values merged over the generated Cilium values (under the top-level cilium key). Maps merge three levels deep; lists and deeper keys replace."
+  type        = any
+  default     = {}
+  nullable    = false
+}
+
+variable "openebs_values" {
+  description = "Helm values merged over the generated OpenEBS values (under the top-level openebs key). Merge rules as cilium_values."
+  type        = any
+  default     = {}
+  nullable    = false
+}
+
+variable "envoy_values" {
+  description = "Helm values merged over the generated Envoy values (under the top-level envoy key). Merge rules as cilium_values."
+  type        = any
+  default     = {}
+  nullable    = false
 }
