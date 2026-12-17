@@ -28,6 +28,36 @@ variable "kube_proxy_mode" {
   default     = "kube-proxy"
 }
 
+variable "enable_audit" {
+  description = "API server audit logging, all or nothing: mounts files/policy.yaml, adds audit-log-path and audit-policy-file, and mounts the policy and log volumes."
+  type        = bool
+  default     = false
+}
+
+variable "enable_dnsmasq" {
+  description = "Run dnsmasq in the node so dnsmasq_domain and its subdomains resolve to the node's address. Installs the package with apt, so the node needs internet access."
+  type        = bool
+  default     = false
+}
+
+variable "dnsmasq_domain" {
+  description = "Domain dnsmasq answers for, with all its subdomains."
+  type        = string
+  default     = "svc.local"
+}
+
+variable "mount_docker_socket" {
+  description = "Mount the host's /var/run/docker.sock into the node. Pods that reach it control the host's Docker."
+  type        = bool
+  default     = false
+}
+
+variable "service_node_port_range" {
+  description = "kube-apiserver --service-node-port-range, e.g. \"1-32767\". null keeps the default."
+  type        = string
+  default     = null
+}
+
 variable "network_label" {
   description = "Docker label key set on the network this module creates. It tells a module-made network from one to reuse."
   type        = string
@@ -53,6 +83,28 @@ variable "subnet_v6" {
 variable "port_mappings" {
   description = "Node ports published on the host. Leave empty if Traefik already holds 80/443."
   type        = list(object({ container_port = number, host_port = number }))
+  default     = []
+}
+
+variable "containerd_config_patches" {
+  description = "TOML patches merged into containerd's config, e.g. a registry mirror."
+  type        = list(string)
+  default     = []
+}
+
+variable "extra_mounts" {
+  description = "Host paths mounted into the control-plane node. A relative host_path resolves against the directory Terraform runs in, so pass absolute paths."
+  type = list(object({
+    host_path      = string
+    container_path = string
+    read_only      = optional(bool, false)
+  }))
+  default = []
+}
+
+variable "kubeadm_config_patches" {
+  description = "YAML kubeadm patches for the control-plane node, e.g. API audit flags. Mount what they reference with extra_mounts."
+  type        = list(string)
   default     = []
 }
 
