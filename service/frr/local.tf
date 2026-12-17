@@ -9,6 +9,7 @@ locals {
     router_id     = var.router_id
     local_asn     = var.local_asn
     peer_asn      = var.peer_asn
+    bgp_password  = var.bgp_password
     listen_ranges = var.listen_ranges
     advertise_v4  = [for n in var.advertise_networks : n if !strcontains(n, ":")]
     advertise_v6  = [for n in var.advertise_networks : n if strcontains(n, ":")]

@@ -11,6 +11,9 @@ router bgp ${local_asn}
   neighbor FABRIC peer-group
   neighbor FABRIC remote-as ${peer_asn}
   neighbor FABRIC bfd
+%{ if bgp_password != null ~}
+  neighbor FABRIC password ${bgp_password}
+%{ endif ~}
   neighbor FABRIC timers 15 45
 %{ for range in listen_ranges ~}
   bgp listen range ${range} peer-group FABRIC
