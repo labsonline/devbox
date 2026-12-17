@@ -18,3 +18,9 @@ output "api_url" {
   value       = "https://localhost:9998"
   depends_on  = [docker_container.kms]
 }
+
+output "auth_url" {
+  description = "Authentication server admin API, on the Docker host only."
+  value       = "https://localhost:8443"
+  depends_on  = [docker_container.auth]
+}

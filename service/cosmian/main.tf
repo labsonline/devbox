@@ -38,7 +38,107 @@ resource "docker_volume" "kms" {
   }
 }
 
+# MARK: - Authentication server
+
+resource "tls_private_key" "session" {
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
+
+resource "docker_image" "auth_setup" {
+  name         = "busybox:1.38.0"
+  keep_locally = true
+}
+
+resource "docker_image" "auth" {
+  name = "ghcr.io/cosmian/auth-verifier:${var.auth_image_tag}"
+}
+
+resource "docker_volume" "auth" {
+  name = "cosmian-auth-data"
+
+  lifecycle {
+    prevent_destroy = true # realms and users
+  }
+}
+
+resource "docker_container" "auth_setup" {
+  name         = "cosmian-auth-setup"
+  image        = docker_image.auth_setup.image_id
+  network_mode = "none"
+  must_run     = false
+  attach       = true
+  command      = ["sh", "-ec", "chown -R 1000:1000 /data"]
+
+  volumes {
+    volume_name    = docker_volume.auth.name
+    container_path = "/data"
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.exit_code == 0
+      error_message = "volume ownership setup failed"
+    }
+  }
+}
+
+resource "docker_container" "auth" {
+  depends_on = [docker_container.auth_setup]
+
+  name          = "cosmian-auth"
+  image         = docker_image.auth.image_id
+  restart       = "unless-stopped"
+  user          = "1000:1000"
+  security_opts = ["no-new-privileges:true"]
+
+  capabilities { drop = ["ALL"] }
+
+  networks_advanced {
+    name    = local.network
+    aliases = ["cosmian-auth"]
+  }
+
+  # Admin API: this host only.
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8443
+    external = 8443
+  }
+
+  volumes {
+    volume_name    = docker_volume.auth.name
+    container_path = "/data"
+  }
+
+  dynamic "upload" {
+    for_each = toset(nonsensitive(keys(local.auth_files)))
+    content {
+      file    = "/etc/cosmian/${upload.value}"
+      content = local.auth_files[upload.value]
+    }
+  }
+
+  log_driver = "json-file"
+  log_opts   = { "max-size" = "500m", "max-file" = "2" }
+
+  healthcheck {
+    test         = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8443"]
+    start_period = "10s"
+    interval     = "5s"
+    timeout      = "3s"
+    retries      = 6
+  }
+
+  wait         = true
+  wait_timeout = 90
+}
+
+# MARK: - KMS
+
 resource "docker_container" "kms" {
+  depends_on = [docker_container.auth]
+
   name    = "cosmian"
   image   = docker_image.kms.image_id
   restart = "unless-stopped"
@@ -89,6 +189,11 @@ resource "docker_container" "kms" {
       file    = "/certs/${upload.value}"
       content = local.certs[upload.value]
     }
+  }
+
+  upload {
+    file    = "/opt/kms.toml"
+    content = local.kms_config
   }
 
   healthcheck {
