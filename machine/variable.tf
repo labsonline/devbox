@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+
+variable "mode" {
+  description = "\"autoinstall\" renders Subiquity autoinstall user-data (bare metal or installer ISO). \"cloud-init\" renders plain cloud-config for a cloud image."
+  type        = string
+  default     = "cloud-init"
+
+  validation {
+    condition     = contains(["autoinstall", "cloud-init"], var.mode)
+    error_message = "mode must be \"autoinstall\" or \"cloud-init\"."
+  }
+}
+
+variable "output_dir" {
+  description = "Directory that receives user-data, meta-data, network-config and seed.iso. Created if missing."
+  type        = string
+}
+
+variable "hostname" {
+  type = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.hostname))
+    error_message = "hostname must be a single DNS label."
+  }
+}
+
+variable "domain" {
+  description = "Domain for the FQDN and the DOMAIN_NAME entry in /etc/environment."
+  type        = string
+}
+
+variable "rescue_password_hash" {
+  description = "sha512crypt hash (openssl passwd -6) for the rescue user. Never a plain password."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[$]6[$](rounds=[0-9]+[$])?[./0-9A-Za-z]+[$][./0-9A-Za-z]{86}$", var.rescue_password_hash))
+    error_message = "rescue_password_hash must be a sha512crypt ($6$) hash."
+  }
+}
+
+variable "ssh_authorized_keys" {
+  description = "Public keys for the admin user."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.ssh_authorized_keys) > 0
+    error_message = "At least one SSH key is required: the admin account has no password."
+  }
+}
+
+variable "user_groups" {
+  description = "Supplementary groups of the admin user."
+  type        = list(string)
+  default     = ["adm", "cdrom", "sudo", "dip", "plugdev", "lxd"]
+}
+
+variable "install_disk" {
+  description = "Autoinstall only: target disk, for example /dev/nvme0n1."
+  type        = string
+  default     = null
+}
+
+variable "storage_layout" {
+  description = "Autoinstall only: \"direct\" (plain partitions), \"lvm\" (adds sizing-policy all) or \"zfs\" (ZFS on root, Subiquity's zfs layout)."
+  type        = string
+  default     = "direct"
+
+  validation {
+    condition     = contains(["direct", "lvm", "zfs"], var.storage_layout)
+    error_message = "storage_layout must be \"direct\", \"lvm\" or \"zfs\"."
+  }
+}
+
+variable "reset_partition" {
+  description = "Autoinstall only: size of the reset partition."
+  type        = string
+  default     = "8G"
+}
+
+variable "data_disk" {
+  description = "Autoinstall only: a second disk claimed for the openebs-vg volume group. null skips it."
+  type        = string
+  default     = null
+}
+
+variable "kernel_flavor" {
+  description = "Autoinstall only: for example \"hwe\". null keeps the default kernel."
+  type        = string
+  default     = null
+}
+
+variable "ca_certificates" {
+  description = "Name to PEM. Each is installed as /usr/local/share/ca-certificates/<name>.crt. Empty skips the files and update-ca-certificates."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for name, pem in var.ca_certificates :
+      can(regex("^[a-z0-9._-]+$", name)) && startswith(trimspace(pem), "-----BEGIN CERTIFICATE-----")
+    ])
+    error_message = "ca_certificates keys must be lowercase file names and values PEM certificates."
+  }
+}
+
+variable "packages" {
+  type = list(string)
+  default = [
+    "apparmor", "apt-transport-https", "ca-certificates", "cloud-init", "conntrack",
+    "cron", "curl", "git", "gnupg", "gnupg-agent", "libseccomp2", "net-tools", "openssl",
+    "python3", "python3-pip", "qemu-guest-agent", "software-properties-common",
+    "util-linux", "vim", "wget",
+  ]
+}
+
+variable "extra_packages" {
+  type    = list(string)
+  default = []
+}
+
+variable "install_docker" {
+  description = "Add Docker's apt repository, install docker-ce, and put admin in the docker group (the Docker provider connects as admin over SSH)."
+  type        = bool
+  default     = false
+}
+
+variable "docker_apt_key_id" {
+  description = "Fingerprint of Docker's apt signing key."
+  type        = string
+  default     = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+}
+
+variable "sysctls" {
+  description = "Written to /etc/sysctl.d/99-seed.conf. The default lets BIND bind port 53 without root."
+  type        = map(string)
+  default     = { "net.ipv4.ip_unprivileged_port_start" = "53" }
+}
+
+variable "network_devices" {
+  description = <<-EOT
+    Netplan devices keyed by device name, rendered to network-config (and to
+    autoinstall.network in autoinstall mode). type is one of ethernet, wifi, bond,
+    bridge or vlan:
+      - ethernet: mac is required; the device is matched by it and renamed to the key.
+      - wifi: mac and at least one access_points entry are required; regulatory_domain
+        is a two-letter country code.
+      - bond, bridge: interfaces lists member devices (keys of this map); bond and
+        bridge carry the type-specific parameters.
+      - vlan: id and link (a key of this map) are required.
+    Addressing (dhcp4, dhcp6, addresses, gateway4, gateway6, routes, nameservers,
+    search) is optional on every type and omitted from the output when unset.
+    Empty means no network-config, unless network_config is set.
+
+    Wi-Fi passwords end up in network-config and user-data (both written 0600) and
+    in state. Pass them as sensitive values (sensitive(...) or a sensitive variable)
+    to keep them out of plan output.
+  EOT
+  type = map(object({
+    type       = string
+    mac        = optional(string)
+    interfaces = optional(list(string), [])
+    link       = optional(string)
+    id         = optional(number)
+
+    regulatory_domain = optional(string)
+    access_points = optional(map(object({
+      password = optional(string)
+      mode     = optional(string)
+      bssid    = optional(string)
+      band     = optional(string)
+      channel  = optional(number)
+      hidden   = optional(bool)
+      auth = optional(object({
+        key_management      = string
+        method              = optional(string)
+        identity            = optional(string)
+        anonymous_identity  = optional(string)
+        password            = optional(string)
+        ca_certificate      = optional(string)
+        client_certificate  = optional(string)
+        client_key          = optional(string)
+        client_key_password = optional(string)
+      }))
+    })), {})
+
+    dhcp4     = optional(bool)
+    dhcp6     = optional(bool)
+    accept_ra = optional(bool)
+    mtu       = optional(number)
+    addresses = optional(list(string), [])
+    gateway4  = optional(string)
+    gateway6  = optional(string)
+    routes = optional(list(object({
+      to      = string
+      via     = optional(string)
+      metric  = optional(number)
+      on_link = optional(bool)
+    })), [])
+    nameservers = optional(list(string), [])
+    search      = optional(list(string), [])
+
+    bond = optional(object({
+      mode                 = optional(string)
+      lacp_rate            = optional(string)
+      mii_monitor_interval = optional(number)
+      transmit_hash_policy = optional(string)
+      primary              = optional(string)
+    }))
+    bridge = optional(object({
+      stp           = optional(bool)
+      forward_delay = optional(number)
+    }))
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for d in values(var.network_devices) : contains(["ethernet", "wifi", "bond", "bridge", "vlan"], d.type)])
+    error_message = "network_devices type must be ethernet, wifi, bond, bridge or vlan."
+  }
+
+  validation {
+    condition = alltrue([
+      for d in values(var.network_devices) :
+      d.type == "ethernet" ? d.mac != null :
+      d.type == "wifi" ? (d.mac != null && length(d.access_points) > 0) :
+      d.type == "vlan" ? (d.id != null && d.link != null) :
+      length(d.interfaces) > 0
+    ])
+    error_message = "ethernet needs mac, wifi needs mac and access_points, vlan needs id and link, bond and bridge need interfaces."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for d in values(var.network_devices) : [
+        for ap in values(d.access_points) : [
+          ap.mode == null || contains(["infrastructure", "ap", "adhoc"], ap.mode),
+          ap.band == null || contains(["5GHz", "2.4GHz"], ap.band),
+          ap.auth == null || contains(["none", "psk", "eap", "eap-sha256", "eap-suite-b-192", "sae", "802.1x"], ap.auth.key_management),
+          ap.password == null || ap.auth == null,
+        ]
+      ]
+    ]))
+    error_message = "access_points: mode is infrastructure, ap or adhoc; band is 5GHz or 2.4GHz; auth.key_management is a netplan key-management value; set password or auth, not both."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for name, d in var.network_devices : [
+        for ref in concat(d.interfaces, d.link == null ? [] : [d.link]) :
+        contains(keys(var.network_devices), ref) && ref != name
+      ]
+    ]))
+    error_message = "interfaces and link must name other devices in network_devices."
+  }
+}
+
+variable "network_config" {
+  description = "Raw netplan v2 YAML, for anything network_devices cannot express (tunnels, dummy devices, match rules). Overrides network_devices; set only one. A top-level \"network:\" wrapper is accepted and removed. May hold Wi-Fi secrets: pass it as a sensitive value."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.network_config == null || can(yamldecode(var.network_config))
+    error_message = "network_config must be valid YAML."
+  }
+}
+
+variable "ntp_pools" {
+  type    = list(string)
+  default = ["0.ca.pool.ntp.org", "1.ca.pool.ntp.org", "2.ca.pool.ntp.org", "3.ca.pool.ntp.org"]
+}
+
+variable "timezone" {
+  type    = string
+  default = "Etc/UTC"
+}
+
+variable "locale" {
+  type    = string
+  default = "en_CA"
+}
+
+variable "keyboard_layout" {
+  type    = string
+  default = "us"
+}
+
+variable "build_iso" {
+  description = "Also build output_dir/seed.iso (volume label cidata) with xorriso, mkisofs, genisoimage or hdiutil."
+  type        = bool
+  default     = false
+}
