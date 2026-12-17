@@ -22,6 +22,10 @@ for _ in $(seq 1 30); do
 done
 [[ -n "${IPv4_ADDR}" ]] || { echo "error: no IPv4 address on ${IFACE}" >&2; exit 1; }
 
+# Fail early, before touching any config, if another DNS server already owns the address: dnsmasq cannot share it.
+holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '$5 == addr && $7 !~ /dnsmasq/ { print $7; exit }')
+[[ -z "${holder}" ]] || { echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1; }
+
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
 if systemctl is-active --quiet systemd-resolved; then
   UPSTREAM_DNS=${UPSTREAM_DNS:-$(resolvectl dns "${IFACE}" | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)}
@@ -63,7 +67,17 @@ printf '%s\n' "${hosts}" >/etc/hosts
 
 dnsmasq --test
 systemctl enable dnsmasq
-systemctl restart dnsmasq
+
+# A failed start only says "see journalctl"; print why, plus what already holds port 53, so the caller's log shows it.
+if ! systemctl restart dnsmasq; then
+  {
+    echo "error: dnsmasq failed to start; last journal lines:"
+    journalctl -u dnsmasq --no-pager -n 15 || true
+    echo "port 53 listeners:"
+    ss -lntup 'sport = :53' || true
+  } >&2
+  exit 1
+fi
 # Restart resolved afterwards so it re-enables the stub it turned off earlier.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
 
