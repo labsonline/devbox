@@ -38,6 +38,10 @@ locals {
     "--entrypoints.websecure.transport.respondingTimeouts.readTimeout=0",
     "--entrypoints.websecure.transport.respondingTimeouts.writeTimeout=0",
     "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=0",
+    # TLS passthrough to Cosmian
+    "--entrypoints.kms-mtls.address=:9998",
+    "--entrypoints.kmip.address=:5696",
+    "--entrypoints.kms-auth.address=:8443",
     "--serverstransport.forwardingtimeouts.responseheadertimeout=0s",
     "--serverstransport.forwardingtimeouts.idleconntimeout=0s",
     "--ping=true",

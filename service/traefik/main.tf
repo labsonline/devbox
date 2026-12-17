@@ -33,6 +33,24 @@ resource "docker_container" "this" {
     external = 443
   }
 
+  # Cosmian: REST with client certificate, and KMIP.
+  ports {
+    internal = 9998
+    external = 9998
+  }
+
+  ports {
+    internal = 5696
+    external = 5696
+  }
+
+  # Cosmian authentication server admin API: this host only.
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8443
+    external = 8443
+  }
+
   volumes {
     host_path      = "/var/run/docker.sock"
     container_path = "/var/run/docker.sock"
