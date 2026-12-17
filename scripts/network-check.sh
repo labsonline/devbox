@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# Terraform external data source: says whether this module should own the network.
+# It should when the network is missing, or carries the label the module sets.
+set -Eeuo pipefail
+
+if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
+  echo "usage: network-check.sh NETWORK LABEL"
+  exit 0
+fi
+
+create=true
+# A separate assignment, so an unreachable daemon fails instead of "missing".
+list=$(docker network ls --format "{{.Name}} {{.Label \"$2\"}}")
+while read -r name owner; do
+  [[ ${name} == "$1" && -z ${owner} ]] && create=false
+done <<<"${list}"
+printf '{"create":"%s"}\n' "${create}"
