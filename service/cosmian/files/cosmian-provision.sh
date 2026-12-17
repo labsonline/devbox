@@ -29,10 +29,10 @@ request() {
 # which other processes can read.
 auth=$(mktemp)
 trap 'rm -f "$auth"' EXIT
-printf 'user = "admin:%s"\n' "$NETHSM_ADMIN_PASSPHRASE" >"$auth"
+printf 'user = "admin:%s"\n' "${NETHSM_ADMIN_PASSPHRASE}" >"${auth}"
 
 admin() {
-  request -K "$auth" "$@"
+  request -K "${auth}" "$@"
 }
 
 generate_key() {
@@ -48,8 +48,8 @@ health_state() {
 unlock_if_locked() {
   [ "${NETHSM_AUTO_UNLOCK:-}" = "true" ] || return 0
   case $1 in
-    *'"Locked"'*) ;;
-    *) return 0 ;;
+  *'"Locked"'*) ;;
+  *) return 0 ;;
   esac
   echo "Auto unlocking NetHSM now!"
   request "${API}/unlock" --data-binary @- <<JSON
@@ -59,7 +59,7 @@ JSON
 
 # The compose healthcheck reads this marker.
 ready=/tmp/provisioned
-rm -f "$ready"
+rm -f "${ready}"
 
 while ! curl -f -k -s "${API}/health/alive"; do
   echo "Waiting for NetHSM to be alive..."
@@ -92,7 +92,7 @@ generate_key bao-root-rsa
 # Key-encryption key for Cosmian KMS. Used only when COSMIAN_KEK is set.
 generate_key cosmian-kek
 echo "Finished provisioning!"
-touch "$ready"
+touch "${ready}"
 
 # Stay up and unlock the NetHSM again whenever it restarts. An error here is
 # retried on the next round.
