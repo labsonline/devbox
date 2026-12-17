@@ -46,3 +46,16 @@ variable "advertise_networks" {
   type        = list(string)
   default     = []
 }
+
+variable "bgp_password" {
+  description = "MD5 password (TCP-MD5) for BGP sessions with peers. Null disables authentication."
+  type        = string
+  default     = null
+  sensitive   = true
+  nullable    = true
+
+  validation {
+    condition     = var.bgp_password == null ? true : length(var.bgp_password) > 0 && length(var.bgp_password) <= 80
+    error_message = "bgp_password must be 1-80 characters, or null"
+  }
+}
