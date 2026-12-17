@@ -6,7 +6,7 @@ output "management_url" {
 }
 
 output "dashboard_url" {
-  value      = "http://localhost:8080"
+  value      = local.url
   depends_on = [docker_container.dashboard]
 }
 
