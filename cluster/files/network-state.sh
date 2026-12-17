@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+set -Eeuo pipefail
+
+usage() {
+  echo "usage: network-state.sh <network> <label-key> <label-value>"
+  echo 'Terraform external data source: prints {"foreign":"true|false"}.'
+  echo "foreign is true when the Docker network exists and was not created by this module."
+}
+
+main() {
+  if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
+    usage
+    exit 0
+  fi
+  [[ $# -eq 3 ]] || {
+    usage >&2; exit 2
+  }
+
+  local network="$1" key="$2" value="$3" out label
+  # Anything but "No such network" (daemon down, wrong context) must fail the plan, not read as absent.
+  if ! out=$(docker network inspect --format "{{ index .Labels \"${key}\" }}" "${network}" 2>&1); then
+    if [[ ${out} == *"No such network"* || ${out} == *"not found"* ]]; then
+      echo '{"foreign":"false"}'
+      return 0
+    fi
+    echo "error: docker network inspect ${network}: ${out}" >&2
+    exit 1
+  fi
+
+  label="${out}"
+  if [[ ${label} == "${value}" ]]; then
+    echo '{"foreign":"false"}'
+  else
+    echo '{"foreign":"true"}'
+  fi
+}
+
+main "$@"
