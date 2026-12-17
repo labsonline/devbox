@@ -369,6 +369,9 @@ locals {
   envoy_node_ports = var.service_node_port_range != null
 
   envoy_base = {
+    # Envoy's gateway-helm bundles its own experimental Gateway API CRDs (a Helm crds/ directory that values cannot switch off),
+    # and they cannot be installed over the standard channel's. Let Envoy supply every CRD; override with envoy_values.
+    crds = { standard = { enabled = false } }
     envoy = {
       for k, v in {
         enabled = true

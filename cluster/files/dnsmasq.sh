@@ -82,8 +82,22 @@ if ! systemctl restart dnsmasq; then
   } >&2
   exit 1
 fi
-# Restart resolved afterwards so it re-enables the stub it turned off earlier.
+# Host processes (k0s resolves api.externalAddress) use the system resolver, not dnsmasq: route the domain to it.
+# A "~" routing domain sends only DOMAIN_NAME and its subdomains to dnsmasq; everything else keeps its normal path.
+if systemctl is-active --quiet systemd-resolved; then
+  install -d /etc/systemd/resolved.conf.d
+  cat >/etc/systemd/resolved.conf.d/10-dnsmasq.conf <<EOF
+[Resolve]
+DNS=127.0.0.1
+Domains=~${DOMAIN_NAME}
+EOF
+fi
+# Restart resolved afterwards so it re-enables the stub it turned off earlier and loads the routing domain.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
+
+# What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers.
+host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
+[[ "${host_got}" == "${IPv4_ADDR}" ]] || { echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1; }
 
 # Verify: ask dnsmasq itself when dig exists, otherwise at least check that it listens.
 if command -v dig >/dev/null; then
