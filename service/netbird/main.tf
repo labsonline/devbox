@@ -134,11 +134,6 @@ resource "docker_container" "dashboard" {
 
   networks_advanced { name = local.network }
 
-  ports {
-    internal = 80
-    external = 8080
-  }
-
   dynamic "labels" {
     for_each = local.dashboard_labels
     content {
