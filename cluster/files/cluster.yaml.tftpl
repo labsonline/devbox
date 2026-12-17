@@ -1,0 +1,68 @@
+---
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 schubert@anselm.es
+#
+# GENERATED FILE NOTICE: cluster.yaml is rendered from this template by the
+# cluster module (local.tf). Hosts, SANs, API server arguments and
+# the Helm charts with their values are generated; the rest is set here.
+#
+# With several controllers api.address and etcd's peerAddress are left out: they differ per
+# node, so they cannot sit in a config shared by all of them.
+apiVersion: k0sctl.k0sproject.io/v1beta1
+kind: Cluster
+metadata:
+  name: ${name}
+spec:
+  hosts:
+    ${indent(4, trimspace(hosts_yaml))}
+  k0s:
+    version: ${k0s_version}
+    config:
+      apiVersion: k0s.k0sproject.io/v1beta1
+      kind: ClusterConfig
+      metadata:
+        name: ${name}
+      spec:
+        api:
+%{~ if !ha }
+          address: ${api_address}
+%{~ endif }
+%{~ if external_address != null }
+          externalAddress: ${external_address}
+%{~ endif }
+%{~ if only_bind_to_address }
+          onlyBindToAddress: true
+%{~ endif }
+          sans:
+            ${indent(12, trimspace(yamlencode(sans)))}
+          extraArgs:
+            ${indent(12, trimspace(yamlencode(api_extra_args)))}
+%{~ if dual_stack != null && !ha }
+        storage:
+          etcd:
+            peerAddress: ${api_address}
+%{~ endif }
+        network:
+          provider: ${network_provider}
+%{~ if dual_stack != null }
+          podCIDR: ${dual_stack.pod_cidr}
+          serviceCIDR: ${dual_stack.service_cidr}
+          primaryAddressFamily: IPv4
+          dualStack:
+            enabled: true
+            IPv6podCIDR: ${dual_stack.pod_cidr_v6}
+            IPv6serviceCIDR: ${dual_stack.service_cidr_v6}
+%{~ endif }
+%{~ if cplb_enabled }
+          controlPlaneLoadBalancing:
+            ${indent(12, trimspace(yamlencode(cplb)))}
+%{~ endif }
+          kubeProxy:
+            disabled: ${kube_proxy_disabled}
+        featureGates: ${jsonencode(feature_gates)}
+        extensions:
+          helm:
+            charts:
+              ${indent(14, trimspace(yamlencode(charts)))}
+        telemetry:
+          enabled: false

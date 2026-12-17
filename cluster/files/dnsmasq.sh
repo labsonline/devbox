@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 set -Eeuo pipefail
 
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
   echo "usage: [DOMAIN_NAME=svc.local] [IFACE=eth0] [UPSTREAM_DNS=ip] dnsmasq.sh"
   echo "Run inside the cluster node: resolves DOMAIN_NAME and its subdomains to the node."
   exit 0
@@ -17,10 +17,18 @@ UPSTREAM_DNS="${UPSTREAM_DNS:-}"
 IPv4_ADDR=""
 for _ in $(seq 1 30); do
   IPv4_ADDR=$(ip -4 -o addr show dev "${IFACE}" scope global | awk '{ split($4, a, "/"); print a[1]; exit }')
-  [[ -n "${IPv4_ADDR}" ]] && break
+  [[ -n ${IPv4_ADDR} ]] && break
   sleep 1
 done
-[[ -n "${IPv4_ADDR}" ]] || { echo "error: no IPv4 address on ${IFACE}" >&2; exit 1; }
+[[ -n ${IPv4_ADDR} ]] || {
+  echo "error: no IPv4 address on ${IFACE}" >&2; exit 1
+}
+
+# Fail early, before touching any config, if another DNS server already owns the address: dnsmasq cannot share it.
+holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '$5 == addr && $7 !~ /dnsmasq/ { print $7; exit }')
+[[ -z ${holder} ]] || {
+  echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
+}
 
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
 if systemctl is-active --quiet systemd-resolved; then
@@ -28,7 +36,9 @@ if systemctl is-active --quiet systemd-resolved; then
 else
   UPSTREAM_DNS=${UPSTREAM_DNS:-$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)}
 fi
-[[ -n "${UPSTREAM_DNS}" ]] || { echo "error: no upstream DNS for ${IFACE}; set UPSTREAM_DNS" >&2; exit 1; }
+[[ -n ${UPSTREAM_DNS} ]] || {
+  echo "error: no upstream DNS for ${IFACE}; set UPSTREAM_DNS" >&2; exit 1
+}
 
 # Set KEY=VALUE in /etc/default/dnsmasq, uncommenting or appending as needed.
 set_default() {
@@ -63,11 +73,39 @@ printf '%s\n' "${hosts}" >/etc/hosts
 
 dnsmasq --test
 systemctl enable dnsmasq
-systemctl restart dnsmasq
-# Restart resolved afterwards so it re-enables the stub it turned off earlier.
+
+# A failed start only says "see journalctl"; print why, plus what already holds port 53, so the caller's log shows it.
+if ! systemctl restart dnsmasq; then
+  {
+    echo "error: dnsmasq failed to start; last journal lines:"
+    journalctl -u dnsmasq --no-pager -n 15 || true
+    echo "port 53 listeners:"
+    ss -lntup 'sport = :53' || true
+  } >&2
+  exit 1
+fi
+# Host processes (k0s resolves api.externalAddress) use the system resolver, not dnsmasq: route the domain to it.
+# A "~" routing domain sends only DOMAIN_NAME and its subdomains to dnsmasq; everything else keeps its normal path.
+if systemctl is-active --quiet systemd-resolved; then
+  install -d /etc/systemd/resolved.conf.d
+  cat >/etc/systemd/resolved.conf.d/10-dnsmasq.conf <<EOF
+[Resolve]
+DNS=127.0.0.1
+Domains=~${DOMAIN_NAME}
+EOF
+fi
+# Restart resolved afterwards so it re-enables the stub it turned off earlier and loads the routing domain.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
+
+# What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers.
+host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
+[[ ${host_got} == "${IPv4_ADDR}" ]] || {
+  echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1
+}
 
 if command -v dig >/dev/null; then
   got=$(dig +short @"${IPv4_ADDR}" "${DOMAIN_NAME}")
-  [[ "${got}" == "${IPv4_ADDR}" ]] || { echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1; }
+  [[ ${got} == "${IPv4_ADDR}" ]] || {
+    echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1
+  }
 fi
