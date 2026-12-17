@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 schubert@anselm.es
+
+options {
+  directory "/var/cache/bind";
+
+  // Dual-stack: listen on all interfaces.
+  listen-on         { any; };
+  listen-on-v6      { any; };
+
+  // Recursion enabled for VPN clients only; forwards to upstream resolvers.
+  recursion         yes;
+  allow-recursion   { localnets; localhost; };
+  forwarders        { 1.1.1.1; 9.9.9.9; 2606:4700:4700::1111; 2620:fe::9; };
+  forward           only;
+
+  // Accept queries from anywhere (RFC2136 updates are TSIG-gated).
+  allow-query       { any; };
+
+  // DNSSEC: disabled for ephemeral / internal zones.
+  dnssec-validation no;
+
+  // Notify off; this is a primary-only standalone.
+  notify            no;
+};
