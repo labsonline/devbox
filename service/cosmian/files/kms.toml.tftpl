@@ -9,11 +9,13 @@ default_username = "kms"
 %{ if public_url != null ~}
 kms_public_url = "${public_url}"
 %{ endif ~}
-hsm_model = "softhsm2"
+hsm_model = "${hsm_model}"
 hsm_admin = ["admin"]
 hsm_slot = [@HSM_SLOT@]
 hsm_password = ['@TOKEN_PIN@']
+%{ if kek_enabled ~}
 key_encryption_key = "@KEK@"
+%{ endif ~}
 
 [db]
 database_type = "sqlite"

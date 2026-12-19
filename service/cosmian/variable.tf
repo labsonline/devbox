@@ -12,7 +12,7 @@ variable "auth_image_tag" {
 }
 
 variable "tls" {
-  description = "PEM content. CA must verify both the server and client certificates."
+  description = "PEM content. CA must verify both the server and client certificates. Required when kms_enabled."
   type = object({
     ca          = string
     server_cert = string
@@ -22,16 +22,89 @@ variable "tls" {
     auth_cert   = string # authentication server, SAN cosmian-auth and localhost
     auth_key    = string
   })
+  default   = null
   sensitive = true
 }
 
 variable "token_pin" {
-  type      = string
-  sensitive = true
+  description = "SoftHSM2 token PIN. Required when hsm_backend is softhsm2; fixed once the token exists."
+  type        = string
+  default     = null
+  sensitive   = true
 }
 
 variable "p12_password" {
-  type      = string
+  description = "Password of the PKCS#12 bundles. Required when kms_enabled."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "hsm_backend" {
+  description = "HSM behind the KMS: softhsm2 (a token inside the container) or nethsm (a Nitrokey NetHSM over the network; the PKCS#11 library is x86_64 only, so the container runs as linux/amd64)."
+  type        = string
+  default     = "softhsm2"
+
+  validation {
+    condition     = contains(["softhsm2", "nethsm"], var.hsm_backend)
+    error_message = "hsm_backend must be softhsm2 or nethsm."
+  }
+}
+
+variable "kms_enabled" {
+  description = "false skips the KMS and its authentication server. With deploy_nethsm this is the nethsm-only mode: just a NetHSM test instance, for services such as bind and netbird."
+  type        = bool
+  default     = true
+}
+
+variable "deploy_nethsm" {
+  description = "Run a NetHSM test instance (nitrokey/nethsm, amd64) and a provisioner that provisions and unlocks it. Its certificate is self-signed."
+  type        = bool
+  default     = false
+}
+
+variable "nethsm_image_tag" {
+  description = "Nitrokey publishes test images only."
+  type        = string
+  default     = "testing-v5.1"
+}
+
+variable "nethsm_provisioner_image_tag" {
+  type    = string
+  default = "8.24.0"
+}
+
+variable "nethsm_port" {
+  description = "Port of the test instance, published on 127.0.0.1 of the Docker host."
+  type        = number
+  default     = 8443
+}
+
+variable "nethsm" {
+  description = <<-EOT
+    NetHSM connection and credentials. Required for hsm_backend nethsm and deploy_nethsm.
+      - address: host:port. Defaults to nethsm:8443 for the test instance.
+      - sha256_fingerprints: pins of the server certificate; empty uses the system trust.
+      - insecure: skip certificate checks. Must be set for the self-signed test instance.
+      - operator_username, operator_passphrase: the HSM user of the KMS. The test instance
+        provisioner always creates "operator".
+      - administrator_passphrase, unlock_passphrase: the test instance's own secrets (at
+        least 10 characters, no quotes or backslashes).
+      - kek, kek_wrap_alg: an RSA key on the NetHSM that wraps stored keys, such as
+        cosmian-kek (created by the provisioner). null stores keys unwrapped.
+  EOT
+  type = object({
+    address                  = optional(string)
+    sha256_fingerprints      = optional(list(string), [])
+    insecure                 = optional(bool, false)
+    operator_username        = optional(string, "operator")
+    operator_passphrase      = string
+    administrator_passphrase = optional(string)
+    unlock_passphrase        = optional(string)
+    kek                      = optional(string)
+    kek_wrap_alg             = optional(string)
+  })
+  default   = null
   sensitive = true
 }
 

@@ -2,27 +2,65 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 locals {
-  certs = {
+  is_nethsm     = var.hsm_backend == "nethsm"
+  kms           = var.kms_enabled
+  deploy_nethsm = var.deploy_nethsm
+  needs_network = local.kms || local.deploy_nethsm
+
+  # The nethsm object is sensitive as a whole; only these fields are not secret.
+  nethsm_address  = local.deploy_nethsm ? coalesce(try(nonsensitive(var.nethsm.address), null), "nethsm:8443") : try(nonsensitive(var.nethsm.address), null)
+  nethsm_username = try(nonsensitive(var.nethsm.operator_username), "operator")
+  nethsm_insecure = try(nonsensitive(var.nethsm.insecure), false)
+  nethsm_pins     = try(nonsensitive(var.nethsm.sha256_fingerprints), [])
+  nethsm_kek      = try(nonsensitive(var.nethsm.kek), null)
+  nethsm_kek_wrap = try(nonsensitive(var.nethsm.kek_wrap_alg), null)
+  nethsm_hostport = local.deploy_nethsm ? "127.0.0.1:${var.nethsm_port}" : null
+  hsm_model       = local.is_nethsm ? "other" : "softhsm2"
+  image_name      = "cosmian-kms-${local.is_nethsm ? "nethsm" : "softhsm"}:${var.cosmian_image_tag}"
+  volume_prefix   = local.is_nethsm ? "cosmian-nethsm" : "cosmian"
+  kek_enabled     = !local.is_nethsm || local.nethsm_kek != null
+  nethsm_pkcs11_conf = local.is_nethsm ? templatefile("${path.module}/files/p11nethsm.conf.tftpl", {
+    username     = local.nethsm_username
+    address      = local.nethsm_address
+    insecure     = local.nethsm_insecure
+    fingerprints = local.nethsm_pins
+  }) : null
+
+  certs = local.kms ? {
     "ca.pem"     = var.tls.ca
     "server.pem" = var.tls.server_cert
     "server.key" = var.tls.server_key
     "client.pem" = var.tls.client_cert
     "client.key" = var.tls.client_key
-  }
+  } : {}
 
   # Reading the resource's name makes containers wait for a created network.
   network = try(docker_network.this[0].name, var.network_name)
 
   kms_config = templatefile("${path.module}/files/kms.toml.tftpl", {
-    public_url = var.domain_name == null ? null : "https://kms.${var.domain_name}"
+    public_url  = var.domain_name == null ? null : "https://kms.${var.domain_name}"
+    hsm_model   = local.hsm_model
+    kek_enabled = local.kek_enabled
   })
 
-  volumes = {
-    pki    = "/pki"
-    state  = "/state"
-    db     = "/var/lib/cosmian-kms"
-    tokens = "/var/lib/softhsm/tokens"
-  }
+  # SoftHSM2 keeps its token in a volume; the NetHSM holds its own state.
+  volumes = !local.kms ? {} : merge(
+    {
+      pki   = "/pki"
+      state = "/state"
+      db    = "/var/lib/cosmian-kms"
+    },
+    local.is_nethsm ? {} : { tokens = "/var/lib/softhsm/tokens" },
+  )
+
+  kms_env = concat(
+    ["PKI_P12_PASSWORD=${var.p12_password == null ? "" : var.p12_password}"],
+    local.is_nethsm ? concat(
+      ["NETHSM_OPERATOR_PASSPHRASE=${try(var.nethsm.operator_passphrase, "")}"],
+      local.nethsm_kek == null ? [] : ["COSMIAN_KEK=${local.nethsm_kek}"],
+      local.nethsm_kek_wrap == null ? [] : ["KEK_WRAP_ALG=${local.nethsm_kek_wrap}"],
+    ) : var.token_pin == null ? [] : ["TOKEN_PIN=${var.token_pin}"],
+  )
 
   # No ports are published: Traefik is the only way in from the host.
   # Client certificates must reach Cosmian, so these pass TLS through.
@@ -77,10 +115,10 @@ locals {
       backend        = "sqlite"
       connection_url = "sqlite:///data/auth.db"
     TOML
-    "ca.pem"             = var.tls.ca
-    "server.pem"         = var.tls.auth_cert
-    "server.key"         = var.tls.auth_key
-    "jwt.key"            = tls_private_key.session.private_key_pem_pkcs8
-    "jwt.pub"            = tls_private_key.session.public_key_pem
+    "ca.pem"             = try(var.tls.ca, "")
+    "server.pem"         = try(var.tls.auth_cert, "")
+    "server.key"         = try(var.tls.auth_key, "")
+    "jwt.key"            = try(tls_private_key.session[0].private_key_pem_pkcs8, "")
+    "jwt.pub"            = try(tls_private_key.session[0].public_key_pem, "")
   }
 }

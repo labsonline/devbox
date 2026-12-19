@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# NetHSM PKCS#11 module configuration. Terraform renders this file; the operator
+# passphrase is passed to the KMS as the HSM PIN, so none is stored here.
+slots:
+  - label: NetHSM
+    description: NetHSM
+    operator:
+      username: ${jsonencode(username)}
+    instances:
+      - url: ${jsonencode("https://${address}/api/v1")}
+%{ if insecure ~}
+        danger_insecure_cert: true
+%{ endif ~}
+%{ if length(fingerprints) > 0 ~}
+        sha256_fingerprints:
+%{ for f in fingerprints ~}
+          - value: ${jsonencode(f)}
+%{ endfor ~}
+%{ endif ~}
