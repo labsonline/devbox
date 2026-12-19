@@ -9,8 +9,8 @@
 
 Commands (configuration comes from REDFISH_* environment variables):
   discover  print systems and CD/DVD-capable virtual media slots as JSON
-  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), boot from disk first
-            (REDFISH_FORCE_INSTALL=true: from the ISO once), restart the host, wait for power on
+  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), never touch the boot
+            order, restart the host, wait for power on; a host that is already on is left alone
   wait      wait for the install to finish: a POST to REDFISH_PHONE_HOME (cloud-init phone_home),
             else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set
   eject     eject the media install mounted when REDFISH_EJECT is "true" and
@@ -207,23 +207,6 @@ def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
     raise RedfishError(f"InsertMedia failed on {path}") from last
 
 
-def boot_once_from_cd(client: Client, system_path: str, mode: str) -> None:
-    boot = {"BootSourceOverrideEnabled": "Once", "BootSourceOverrideTarget": "Cd"}
-    if mode:
-        boot["BootSourceOverrideMode"] = mode
-    client.call("PATCH", system_path, {"Boot": boot})
-
-
-def boot_from_disk(client: Client, system_path: str, mode: str = "") -> None:
-    """Disk first. A disk with an OS boots it; an empty one falls through to the
-    mounted ISO, so an installed host is never reinstalled by accident. Also undoes
-    the CD override of a forced install."""
-    boot = {"BootSourceOverrideEnabled": "Once", "BootSourceOverrideTarget": "Hdd"}
-    if mode:
-        boot["BootSourceOverrideMode"] = mode
-    client.call("PATCH", system_path, {"Boot": boot})
-
-
 def restart(
     client: Client,
     system_path: str,
@@ -231,7 +214,7 @@ def restart(
     preferred: str,
     timeout: float,
 ) -> None:
-    """Restart the host so the new media and one-time boot override apply.
+    """Restart the host so the new media apply.
 
     "PowerCycle" falls back to ForceOff then On when the BMC does not offer it (sushy-tools on
     libvirt does not). A plain reset can keep the running QEMU process, so a cold start is the
@@ -345,15 +328,14 @@ def cmd_install() -> int:
             slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
         )
     timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    if system.get("PowerState") == "On":
+        # An installed disk must win and nothing here sets the boot order, so a running
+        # host would just be rebooted into whatever it already runs. Power it off to install.
+        LOG.info("host is already on; nothing mounted, not restarting")
+        return 0
     mount(client, iso_path, iso_slot, env["MEDIA_URL"])
     if seed:
         mount(client, *seed, seed_url)
-    mode = env.get("REDFISH_BOOT_MODE", "")
-    force = env.get("REDFISH_FORCE_INSTALL") == "true"
-    if force:
-        boot_once_from_cd(client, system_path, mode)
-    else:
-        boot_from_disk(client, system_path, mode)
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -362,17 +344,6 @@ def cmd_install() -> int:
         "power on",
         timeout,
     )
-    # The running boot has already picked the CD: from here on, boot from disk.
-    delay = float(env.get("REDFISH_BOOT_RESTORE_DELAY", "60"))
-    if force and delay > 0:
-        LOG.info("restoring disk boot in %.0fs", delay)
-        time.sleep(delay)
-        try:
-            boot_from_disk(client, system_path)
-        except RedfishError as err:
-            LOG.warning(
-                "could not restore disk boot, the installer may boot again: %s", err
-            )
     return 0
 
 

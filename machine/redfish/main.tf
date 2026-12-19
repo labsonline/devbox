@@ -4,6 +4,13 @@
 resource "terraform_data" "install" {
   triggers_replace = [var.reinstall_token]
 
+  lifecycle {
+    precondition {
+      condition     = var.phone_home_url == null || var.wait_for_host == null
+      error_message = "Set phone_home_url or wait_for_host, not both: they are two different install-finished signals and the module does not race them."
+    }
+  }
+
   provisioner "local-exec" {
     interpreter = ["/usr/bin/env", "bash", "-c"]
     command     = "uv run --script '${local.script}' install"

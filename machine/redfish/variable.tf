@@ -100,17 +100,6 @@ variable "system_id" {
   }
 }
 
-variable "boot_mode" {
-  description = "UEFI or Legacy, sent with the one-time boot override. null omits it; some BMCs require it."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.boot_mode == null ? true : contains(["UEFI", "Legacy"], var.boot_mode)
-    error_message = "boot_mode must be \"UEFI\", \"Legacy\" or null."
-  }
-}
-
 variable "reset_type" {
   description = "Falls back to what the BMC allows. An off host gets On. PowerCycle is emulated as ForceOff then On when the BMC lacks it. That needs a BMC that stays reachable while the host is off: a sushy-tools bound to a vmnet address that disappears with the last running VM cannot send the On."
   type        = string
@@ -123,7 +112,7 @@ variable "reset_type" {
 }
 
 variable "wait_for_host" {
-  description = "Host name or IP whose TCP port 22 must open before the apply finishes. null skips the wait."
+  description = "Opt-in alternative to phone_home_url, for hosts without cloud-init or with a static address: the apply waits until TCP port 22 on this host name or IP opens. Not deterministic with DHCP, and an installer that runs sshd can answer before the install is done. Not combinable with phone_home_url. null skips it."
   type        = string
   default     = null
 
@@ -136,7 +125,7 @@ variable "wait_for_host" {
 }
 
 variable "phone_home_url" {
-  description = "Install-finished signal: an http://host:port/path URL this module listens on while it waits. Give the same URL to the seed module's phone_home_url; the installed system POSTs to it on first boot. host must be an address of this machine that the guest can reach (the VM network's bridge address). Preferred over wait_for_host, which needs the guest's address. null disables it."
+  description = "Install-finished signal: an http://host:port/path URL this module listens on while it waits. Give the same URL to the seed module's phone_home_url; the installed system POSTs to it on first boot. host must be an address of this machine that the guest can reach (the VM network's bridge address). Only a fresh install sends it: a host that already has an OS never does, so leave this null when re-applying to an installed host. Not combinable with wait_for_host. null disables it."
   type        = string
   default     = null
 
@@ -152,33 +141,10 @@ variable "phone_home_hostname" {
   default     = null
 }
 
-variable "force_install" {
-  description = <<-EOT
-    false (default): boot from disk first, so a host that already has an OS boots it and the
-    ISO is used only when the disk is empty. Nothing is overwritten by accident, and the
-    installer cannot loop after its own reboot. true: boot the ISO once and reinstall over
-    whatever is on the disk. Redfish cannot say "disk, else ISO" as a list, so a BMC that
-    does not fall through to the ISO on an empty disk needs force_install = true.
-  EOT
-  type        = bool
-  default     = false
-}
-
 variable "eject_after_install" {
   description = "Eject the ISO (and seed image) once phone_home_url is received or wait_for_host answers on port 22, so a later reboot cannot start the installer again. Without either there is no install-finished signal, so the module warns and leaves the media in place."
   type        = bool
   default     = true
-}
-
-variable "boot_restore_delay" {
-  description = "With force_install, seconds after power on before the one-time CD override is replaced by a disk boot, so the installer's own reboot starts the installed system. Some BMCs (sushy on libvirt) keep the override and loop into the installer. Must outlast the firmware picking the CD. 0 skips it."
-  type        = number
-  default     = 60
-
-  validation {
-    condition     = var.boot_restore_delay >= 0 && var.boot_restore_delay <= 600
-    error_message = "boot_restore_delay must be between 0 and 600 seconds."
-  }
 }
 
 variable "wait_timeout" {
