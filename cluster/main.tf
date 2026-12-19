@@ -23,6 +23,8 @@ resource "docker_network" "this" {
 }
 
 resource "kind_cluster" "this" {
+  depends_on = [docker_network.this]
+
   count           = local.is_kind ? 1 : 0
   name            = var.name
   node_image      = var.node_image
@@ -67,8 +69,6 @@ resource "kind_cluster" "this" {
       }
     }
   }
-
-  depends_on = [docker_network.this]
 }
 
 # Keep the kubeconfig as private as the k0s one: 0600, regardless of how the kind provider wrote it.
@@ -177,6 +177,8 @@ resource "terraform_data" "k0s_apply" {
 # Owns teardown only. A destroy provisioner can read nothing but `self`, so the config path is stored in `input`.
 # It depends on k0s_apply, so on destroy it runs first, while the rendered config still exists.
 resource "terraform_data" "k0s_cluster" {
+  depends_on = [terraform_data.k0s_apply]
+
   count = local.is_k0s ? 1 : 0
   input = { config = local_file.k0sctl[0].filename }
 
@@ -185,8 +187,6 @@ resource "terraform_data" "k0s_cluster" {
     environment = { K0SCTL_CONFIG = self.input.config }
     command     = "k0sctl reset --force --config \"$K0SCTL_CONFIG\""
   }
-
-  depends_on = [terraform_data.k0s_apply]
 }
 
 # The kubeconfig goes straight to a 0600 file, so it never enters state.
