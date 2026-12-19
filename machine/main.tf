@@ -45,6 +45,8 @@ resource "local_sensitive_file" "network_config" {
 }
 
 resource "terraform_data" "iso" {
+  depends_on = [local_sensitive_file.user_data, local_file.meta_data, local_sensitive_file.network_config]
+
   count = var.build_iso ? 1 : 0
 
   triggers_replace = [local.instance_id, sha256(local.meta_data)]
@@ -58,6 +60,4 @@ resource "terraform_data" "iso" {
       SEED_ISO = local.iso_path
     }
   }
-
-  depends_on = [local_sensitive_file.user_data, local_file.meta_data, local_sensitive_file.network_config]
 }
