@@ -138,6 +138,101 @@ locals {
   # Subiquity's autoinstall.network holds a complete netplan document, wrapper included.
   autoinstall_network = local.has_network ? { network = yamldecode(local.network_config) } : null
 
+  # MARK: - ssh and systemd
+
+  file_header = "# Written by the seed module.\n"
+
+  # ubuntu and rescue are always denied; the variable only adds names.
+  ssh_deny_users = distinct(concat(["ubuntu", "rescue"], var.ssh_deny_extra_users))
+
+  ssh_files = concat(
+    [{
+      path        = "/etc/ssh/sshd_config.d/90-user.conf"
+      permissions = "0644"
+      owner       = "root"
+      content     = "${local.file_header}DenyUsers ${join(" ", local.ssh_deny_users)}\n"
+    }],
+    var.ssh_ca_public_key == null ? [] : [
+      {
+        path        = "/etc/ssh/ca.pem"
+        permissions = "0644"
+        owner       = "root"
+        content     = "${trimspace(var.ssh_ca_public_key)}\n"
+      },
+      {
+        path        = "/etc/ssh/sshd_config.d/90-ca.conf"
+        permissions = "0644"
+        owner       = "root"
+        content     = "${local.file_header}TrustedUserCAKeys /etc/ssh/ca.pem\n"
+      },
+    ],
+    # With socket activation the socket is regenerated from these, hence the restart in runcmd.
+    var.ssh_listen == null ? [] : [{
+      path        = "/etc/ssh/sshd_config.d/10-net.conf"
+      permissions = "0644"
+      owner       = "root"
+      content = join("", concat(
+        [local.file_header, "Port ${var.ssh_listen.port}\n", "AddressFamily any\n"],
+        [for a in var.ssh_listen.addresses : "ListenAddress ${a}\n"],
+      ))
+    }],
+  )
+
+  media_units = merge(
+    var.media_host ? { host = "/media/host" } : {},
+    var.media_rosetta ? { rosetta = "/media/rosetta" } : {},
+  )
+  media_dirs = values(local.media_units)
+
+  # Only the automounts are enabled: the mount units are pulled in on first access.
+  enabled_units = concat(
+    ["journal-to-tty.service"],
+    [for k in keys(local.media_units) : "media-${k}.automount"],
+  )
+
+  systemd_unit_names = concat(
+    ["journal-to-tty.service"],
+    flatten([for k in keys(local.media_units) : ["media-${k}.mount", "media-${k}.automount"]]),
+  )
+
+  systemd_files = concat(
+    [for n in local.systemd_unit_names : {
+      path        = "/etc/systemd/system/${n}"
+      permissions = "0644"
+      owner       = "root"
+      content     = file("${path.module}/files/systemd/${n}")
+    }],
+    [
+      {
+        path        = "/etc/systemd/resolved.conf.d/90-seed.conf"
+        permissions = "0644"
+        owner       = "root"
+        content = join("", concat(
+          [local.file_header, "[Resolve]\n"],
+          length(var.dns_servers) > 0 ? ["DNS=${join(" ", var.dns_servers)}\n"] : [],
+          length(var.dns_fallback_servers) > 0 ? ["FallbackDNS=${join(" ", var.dns_fallback_servers)}\n"] : [],
+          ["Domains=${join(" ", distinct(concat(["~local", var.domain], var.dns_domains)))}\n"],
+        ))
+      },
+      {
+        path        = "/etc/systemd/timesyncd.conf.d/90-seed.conf"
+        permissions = "0644"
+        owner       = "root"
+        content = join("", concat(
+          [local.file_header, "[Time]\n"],
+          length(var.ntp_servers) > 0 ? ["NTP=${join(" ", var.ntp_servers)}\n"] : [],
+          length(var.ntp_pools) > 0 ? ["FallbackNTP=${join(" ", var.ntp_pools)}\n"] : [],
+        ))
+      },
+    ],
+    length(var.systemd_manager) == 0 ? [] : [{
+      path        = "/etc/systemd/system.conf.d/90-seed.conf"
+      permissions = "0644"
+      owner       = "root"
+      content     = "${local.file_header}[Manager]\n${join("", [for k, v in var.systemd_manager : "${k}=${v}\n"])}"
+    }],
+  )
+
   # MARK: - user
 
   write_files = concat(
@@ -174,6 +269,8 @@ locals {
       owner       = "root"
       content     = join("", [for k, v in var.sysctls : "${k} = ${v}\n"])
     }] : [],
+    local.systemd_files,
+    local.ssh_files,
     [for name, pem in var.ca_certificates : {
       path        = "/usr/local/share/ca-certificates/${name}.crt"
       permissions = "0644"
@@ -185,6 +282,11 @@ locals {
   runcmd = concat(
     length(var.sysctls) > 0 ? [["sysctl", "--system"]] : [],
     length(var.ca_certificates) > 0 ? [["update-ca-certificates"]] : [],
+    length(local.media_dirs) > 0 ? [concat(["mkdir", "-p"], local.media_dirs)] : [],
+    [["systemctl", "daemon-reload"]],
+    [for u in local.enabled_units : ["systemctl", "enable", "--now", u]],
+    length(var.systemd_manager) > 0 ? [["systemctl", "daemon-reexec"]] : [],
+    var.ssh_listen != null ? [["sh", "-c", "systemctl restart ssh.socket || systemctl restart ssh"]] : [],
     # Runs in cloud-final, after packages, so the docker group exists.
     var.install_docker ? [["usermod", "-aG", "docker", "admin"]] : [],
   )
@@ -213,8 +315,9 @@ locals {
     manage_etc_hosts = true
     package_update   = true
     package_upgrade  = true
-    ntp              = { pools = var.ntp_pools }
-    write_files      = local.write_files
+    # timesyncd is configured by the seed's own drop-in (see write_files).
+    ntp         = { enabled = false }
+    write_files = local.write_files
     phone_home = var.phone_home_url == null ? null : {
       url   = var.phone_home_url
       post  = ["instance_id", "hostname", "fqdn"]

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+
+[Unit]
+Description=Hostshare
+ConditionPathExists=/media/host
+
+[Automount]
+Where=/media/host
+TimeoutIdleSec=15
+
+[Install]
+WantedBy=multi-user.target

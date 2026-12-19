@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+
+[Unit]
+Description=Rosetta
+ConditionPathExists=/media/rosetta
+
+[Automount]
+Where=/media/rosetta
+TimeoutIdleSec=15
+
+[Install]
+WantedBy=multi-user.target

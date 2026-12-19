@@ -293,8 +293,9 @@ variable "phone_home_url" {
 }
 
 variable "ntp_pools" {
-  type    = list(string)
-  default = ["0.ca.pool.ntp.org", "1.ca.pool.ntp.org", "2.ca.pool.ntp.org", "3.ca.pool.ntp.org"]
+  description = "FallbackNTP of systemd-timesyncd, used when ntp_servers is empty or unreachable."
+  type        = list(string)
+  default     = ["0.ca.pool.ntp.org", "1.ca.pool.ntp.org", "2.ca.pool.ntp.org", "3.ca.pool.ntp.org"]
 }
 
 variable "timezone" {
@@ -314,6 +315,95 @@ variable "keyboard_layout" {
 
 variable "build_iso" {
   description = "Also build seed.iso (volume label cidata) in iso_dir with xorriso, mkisofs, genisoimage or hdiutil."
+  type        = bool
+  default     = false
+}
+
+# MARK: - ssh
+
+variable "ssh_deny_extra_users" {
+  description = "Names added to sshd DenyUsers. ubuntu and rescue are always denied and cannot be removed."
+  type        = list(string)
+  default     = []
+}
+
+variable "ssh_ca_public_key" {
+  description = "SSH CA public key (ssh-keygen -f ca): installed as /etc/ssh/ca.pem and trusted for user certificates. null skips it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.ssh_ca_public_key == null ? true : can(regex("^(ssh-|ecdsa-|sk-)[^ ]+ [A-Za-z0-9+/=]+", trimspace(var.ssh_ca_public_key)))
+    error_message = "ssh_ca_public_key must be an SSH public key line (ssh-rsa, ssh-ed25519, ecdsa-..., sk-...)."
+  }
+}
+
+variable "ssh_listen" {
+  description = "Opt-in sshd listen configuration (10-net.conf). port defaults to 22; addresses are IPv4 or IPv6, and empty listens on all. null leaves sshd as shipped."
+  type = object({
+    port      = optional(number, 22)
+    addresses = optional(list(string), [])
+  })
+  default = null
+
+  validation {
+    condition     = var.ssh_listen == null ? true : var.ssh_listen.port >= 1 && var.ssh_listen.port <= 65535
+    error_message = "ssh_listen.port must be between 1 and 65535."
+  }
+
+  validation {
+    condition = var.ssh_listen == null ? true : alltrue([
+      for a in var.ssh_listen.addresses : can(cidrhost("${a}/${strcontains(a, ":") ? 128 : 32}", 0))
+    ])
+    error_message = "ssh_listen.addresses must be IPv4 or IPv6 addresses."
+  }
+}
+
+# MARK: - systemd
+
+variable "dns_servers" {
+  description = "DNS of systemd-resolved. Empty leaves it unset."
+  type        = list(string)
+  default     = []
+}
+
+variable "dns_fallback_servers" {
+  description = "FallbackDNS of systemd-resolved."
+  type        = list(string)
+  default     = ["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111", "2620:fe::9"]
+}
+
+variable "dns_domains" {
+  description = "Extra Domains of systemd-resolved. ~local and the domain are always set."
+  type        = list(string)
+  default     = []
+}
+
+variable "ntp_servers" {
+  description = "NTP of systemd-timesyncd. Empty leaves it unset, so ntp_pools apply."
+  type        = list(string)
+  default     = []
+}
+
+variable "systemd_manager" {
+  description = "[Manager] settings written to /etc/systemd/system.conf.d/90-seed.conf. Empty skips the file."
+  type        = map(string)
+  default = {
+    DefaultCPUAccounting    = "yes"
+    DefaultMemoryAccounting = "yes"
+    DefaultIOAccounting     = "yes"
+    DefaultTasksAccounting  = "yes"
+  }
+}
+
+variable "media_host" {
+  description = "Opt in: mount the hypervisor's host share (9p, tag hostshare) on /media/host through an automount."
+  type        = bool
+  default     = false
+}
+
+variable "media_rosetta" {
+  description = "Opt in: mount Rosetta (virtiofs, tag rosetta) on /media/rosetta through an automount."
   type        = bool
   default     = false
 }
