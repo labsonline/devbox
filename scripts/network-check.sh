@@ -7,13 +7,18 @@
 set -Eeuo pipefail
 
 if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
-  echo "usage: network-check.sh NETWORK LABEL"
+  echo "usage: network-check.sh NETWORK LABEL [docker|apple]"
   exit 0
 fi
 
 create=true
+backend=${3:-docker}
 # A separate assignment, so an unreachable daemon fails instead of "missing".
-list=$(docker network ls --format "{{.Name}} {{.Label \"$2\"}}")
+if [[ ${backend} == apple ]]; then
+  list=$(container network ls --format json | jq -r --arg label "$2" '.[] | "\(.id) \(.configuration.labels[$label] // "")"')
+else
+  list=$(docker network ls --format "{{.Name}} {{.Label \"$2\"}}")
+fi
 while read -r name owner; do
   [[ ${name} == "$1" && -z ${owner} ]] && create=false
 done <<<"${list}"
