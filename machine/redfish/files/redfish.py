@@ -15,7 +15,7 @@ Commands (configuration comes from REDFISH_* environment variables):
             else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set. A timeout is only a
             warning (an already installed host never signals), so it does not fail the run
   eject     eject the media install mounted when REDFISH_EJECT is "true", but only after the
-            preceding `wait` received its signal (REDFISH_EJECT_FORCE=true skips that check)
+            preceding `wait` received its signal
 """
 
 import argparse
@@ -464,7 +464,7 @@ def cmd_eject() -> int:
         )
         return 0
     marker = signal_marker()
-    if not marker.exists() and env.get("REDFISH_EJECT_FORCE") != "true":
+    if not marker.exists():
         LOG.info("not ejecting: no install-finished signal was received")
         return 0
     marker.unlink(missing_ok=True)
