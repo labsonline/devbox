@@ -65,3 +65,39 @@ variable "publish_address" {
   type        = string
   default     = "127.0.0.1"
 }
+
+variable "dnssec_hsm" {
+  description = <<-EOT
+    Opt-in DNSSEC signing with keys held on a NetHSM. null leaves the zone unsigned.
+    Builds an amd64 image of BIND with the OpenSSL pkcs11 provider and the NetHSM PKCS#11
+    library. BIND creates its keys on the NetHSM, which needs the Administrator.
+      - nethsm.address: host:port the container can reach, such as host.docker.internal:8443.
+      - nethsm.sha256_fingerprints, nethsm.insecure: certificate pins, or skip the checks
+        (needed for the self-signed test instance).
+      - algorithm: a BIND key algorithm name; lifetimes are durations or "unlimited".
+    The DS record to publish at the parent is not output; read it from the zone with
+    dnssec-dsfromkey.
+  EOT
+  type = object({
+    nethsm = object({
+      address                  = string
+      sha256_fingerprints      = optional(list(string), [])
+      insecure                 = optional(bool, false)
+      operator_username        = optional(string, "operator")
+      operator_passphrase      = string
+      administrator_username   = optional(string, "admin")
+      administrator_passphrase = string
+    })
+    algorithm    = optional(string, "ecdsap256sha256")
+    ksk_lifetime = optional(string, "unlimited")
+    zsk_lifetime = optional(string, "unlimited")
+  })
+  default   = null
+  sensitive = true
+}
+
+variable "hsm_ubuntu_tag" {
+  description = "Ubuntu release the pkcs11 provider is taken from; it must match the one image_tag is built on."
+  type        = string
+  default     = "26.04"
+}

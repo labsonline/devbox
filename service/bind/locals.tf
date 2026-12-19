@@ -3,6 +3,24 @@
 
 locals {
   bridge = var.network_mode == "bridge"
+  hsm    = nonsensitive(var.dnssec_hsm != null)
+
+  # The object is sensitive as a whole; these fields are not secrets.
+  hsm_address      = try(nonsensitive(var.dnssec_hsm.nethsm.address), null)
+  hsm_insecure     = try(nonsensitive(var.dnssec_hsm.nethsm.insecure), false)
+  hsm_fingerprints = try(nonsensitive(var.dnssec_hsm.nethsm.sha256_fingerprints), [])
+
+  hsm_config = local.hsm ? {
+    "openssl.cnf" = file("${path.module}/files/openssl.cnf.tftpl")
+    "hsm.pin"     = var.dnssec_hsm.nethsm.operator_passphrase
+    "p11nethsm.conf" = templatefile("${path.module}/files/p11nethsm.conf.tftpl", {
+      operator_username      = nonsensitive(var.dnssec_hsm.nethsm.operator_username)
+      administrator_username = nonsensitive(var.dnssec_hsm.nethsm.administrator_username)
+      address                = local.hsm_address
+      insecure               = local.hsm_insecure
+      fingerprints           = local.hsm_fingerprints
+    })
+  } : {}
 
   config = {
     "named.conf"         = file("${path.module}/files/named.conf")
@@ -13,7 +31,14 @@ locals {
       tsig_secrets = var.tsig_secrets
     })
 
+    "named.conf.dnssec" = local.hsm ? templatefile("${path.module}/files/named.conf.dnssec.tftpl", {
+      algorithm    = nonsensitive(var.dnssec_hsm.algorithm)
+      ksk_lifetime = nonsensitive(var.dnssec_hsm.ksk_lifetime)
+      zsk_lifetime = nonsensitive(var.dnssec_hsm.zsk_lifetime)
+    }) : "// DNSSEC signing with a NetHSM is not enabled.\n"
+
     "named.conf.local" = templatefile("${path.module}/files/named.conf.local.tftpl", {
+      dnssec      = local.hsm
       zone        = var.zone
       tsig_grants = var.tsig_grants
       static_ns   = var.static_ns

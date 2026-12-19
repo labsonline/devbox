@@ -5,6 +5,28 @@ resource "docker_image" "bind" {
   name = "ubuntu/bind9:${var.image_tag}"
 }
 
+# The pulled image above stays as is; this one adds the HSM libraries and replaces it only
+# when dnssec_hsm is set.
+resource "docker_image" "bind_hsm" {
+  count = local.hsm ? 1 : 0
+
+  name     = "bind9-nethsm:${var.image_tag}"
+  platform = "linux/amd64"
+
+  build {
+    context  = "${path.module}/files/hsm"
+    platform = "linux/amd64"
+    build_args = {
+      BIND_IMAGE_TAG = var.image_tag
+      UBUNTU_TAG     = var.hsm_ubuntu_tag
+    }
+  }
+
+  triggers = {
+    dockerfile = filesha256("${path.module}/files/hsm/Dockerfile")
+  }
+}
+
 resource "docker_image" "setup" {
   name         = "busybox:1.38.0"
   keep_locally = true
@@ -51,7 +73,9 @@ resource "docker_container" "bind" {
   depends_on = [docker_container.setup]
 
   name          = "bind"
-  image         = docker_image.bind.image_id
+  image         = local.hsm ? docker_image.bind_hsm[0].image_id : docker_image.bind.image_id
+  platform      = local.hsm ? "linux/amd64" : null
+  env           = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
   network_mode  = var.network_mode
   sysctls       = local.bridge ? { "net.ipv4.ip_unprivileged_port_start" = "53" } : null
   restart       = "unless-stopped"
@@ -77,10 +101,18 @@ resource "docker_container" "bind" {
   }
 
   dynamic "upload" {
-    for_each = toset(["named.conf", "named.conf.options", "named.conf.keys", "named.conf.local", "rndc.key"])
+    for_each = toset(["named.conf", "named.conf.options", "named.conf.keys", "named.conf.dnssec", "named.conf.local", "rndc.key"])
     content {
       file    = "/etc/bind/${upload.key}"
       content = local.config[upload.key]
+    }
+  }
+
+  dynamic "upload" {
+    for_each = nonsensitive(toset(keys(local.hsm_config)))
+    content {
+      file    = upload.key == "p11nethsm.conf" ? "/etc/nitrokey/p11nethsm.conf" : "/etc/bind/${upload.key}"
+      content = local.hsm_config[upload.key]
     }
   }
 

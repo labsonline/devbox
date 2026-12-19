@@ -6,6 +6,11 @@
 zone "${zone}" {
   type primary;
   file "/var/cache/bind/db.${zone}";
+%{ if dnssec ~}
+
+  // Signed with keys on the NetHSM.
+  dnssec-policy "nethsm";
+%{ endif ~}
 
   // Each key may update only the record types it is granted.
   update-policy {
