@@ -215,7 +215,12 @@ locals {
     package_upgrade  = true
     ntp              = { pools = var.ntp_pools }
     write_files      = local.write_files
-    runcmd           = length(local.runcmd) > 0 ? local.runcmd : null
+    phone_home = var.phone_home_url == null ? null : {
+      url   = var.phone_home_url
+      post  = ["instance_id", "hostname", "fqdn"]
+      tries = 30
+    }
+    runcmd = length(local.runcmd) > 0 ? local.runcmd : null
   }
 
   cloud_init_doc = { for k, v in merge(local.common, {
@@ -276,5 +281,5 @@ locals {
     hostname    = var.hostname
   })
 
-  iso_path = "${var.output_dir}/seed.iso"
+  iso_path = "${coalesce(var.iso_dir, "${var.output_dir}/..")}/seed.iso"
 }

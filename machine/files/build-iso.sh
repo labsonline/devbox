@@ -25,6 +25,7 @@ main() {
   for f in user-data meta-data network-config; do
     [[ -f "${SEED_DIR}/${f}" ]] && files+=("${SEED_DIR}/${f}")
   done
+  mkdir -p "$(dirname "${SEED_ISO}")"
   rm -f "${SEED_ISO}"
 
   if command -v xorriso >/dev/null; then

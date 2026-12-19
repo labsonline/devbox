@@ -49,7 +49,7 @@ resource "terraform_data" "iso" {
 
   count = var.build_iso ? 1 : 0
 
-  triggers_replace = [local.instance_id, sha256(local.meta_data)]
+  triggers_replace = [local.instance_id, sha256(local.meta_data), local.iso_path]
   input            = local.iso_path
 
   provisioner "local-exec" {

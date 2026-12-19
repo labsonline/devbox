@@ -13,8 +13,14 @@ variable "mode" {
 }
 
 variable "output_dir" {
-  description = "Directory that receives user-data, meta-data, network-config and seed.iso. Created if missing."
+  description = "Directory that receives user-data, meta-data and network-config. Created if missing; seed.iso goes to iso_dir."
   type        = string
+}
+
+variable "iso_dir" {
+  description = "Directory that receives seed.iso. null puts it in the parent of output_dir, so output_dir holds only the files a server may expose (user-data, meta-data, network-config)."
+  type        = string
+  default     = null
 }
 
 variable "hostname" {
@@ -269,6 +275,23 @@ variable "network_config" {
   }
 }
 
+variable "phone_home_url" {
+  description = <<-EOT
+    URL the installed system POSTs to on its first boot (cloud-init phone_home: instance_id,
+    hostname and fqdn). A listener on the host, such as the redfish module's phone_home_url,
+    uses it as the signal that the install finished, with no guessing of the guest's address.
+    The guest must be able to reach it, so use an address of the host on the VM's network.
+    null skips it.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.phone_home_url == null ? true : can(regex("^https?://[^/]+/.*$", var.phone_home_url))
+    error_message = "phone_home_url must be an http(s) URL with a path."
+  }
+}
+
 variable "ntp_pools" {
   type    = list(string)
   default = ["0.ca.pool.ntp.org", "1.ca.pool.ntp.org", "2.ca.pool.ntp.org", "3.ca.pool.ntp.org"]
@@ -290,7 +313,7 @@ variable "keyboard_layout" {
 }
 
 variable "build_iso" {
-  description = "Also build output_dir/seed.iso (volume label cidata) with xorriso, mkisofs, genisoimage or hdiutil."
+  description = "Also build seed.iso (volume label cidata) in iso_dir with xorriso, mkisofs, genisoimage or hdiutil."
   type        = bool
   default     = false
 }
