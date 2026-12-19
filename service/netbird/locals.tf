@@ -4,6 +4,27 @@
 locals {
   network = try(docker_network.this[0].name, var.network_name)
 
+  hsm = nonsensitive(var.nethsm != null)
+
+  # Not secrets; the object is sensitive as a whole.
+  hsm_address  = try(nonsensitive(var.nethsm.address), null)
+  hsm_insecure = try(nonsensitive(var.nethsm.insecure), false)
+  hsm_user     = try(nonsensitive(var.nethsm.operator_username), null)
+  hsm_admin    = try(nonsensitive(var.nethsm.administrator_username), null)
+  hsm_key_id   = try(nonsensitive(var.nethsm.key_id), null)
+  hsm_ca       = try(var.nethsm.ca_cert, null)
+
+  # A Linux Docker host has no host.docker.internal unless it is mapped.
+  hsm_hosts = try(startswith(local.hsm_address, "host.docker.internal"), false) ? ["host.docker.internal:host-gateway"] : []
+
+  hsm_env = local.hsm ? [
+    "NETHSM_URL=${local.hsm_address}",
+    "NETHSM_INSECURE=${local.hsm_insecure}",
+    "NETHSM_KEY_ID=${local.hsm_key_id}",
+    "NETHSM_OPERATOR_USERNAME=${local.hsm_user}",
+    "NETHSM_OPERATOR_PASSPHRASE=${var.nethsm.operator_passphrase}",
+  ] : []
+
   host          = "vpn.${var.domain_name}"
   url           = "https://${local.host}"
   trusted_proxy = cidrhost(var.subnet, 10)
@@ -13,7 +34,7 @@ locals {
     stun_port      = var.stun_port
     trusted_proxy  = local.trusted_proxy
     auth_secret    = var.auth_secret
-    encryption_key = var.encryption_key
+    encryption_key = local.hsm ? "@ENCRYPTION_KEY@" : var.encryption_key
   })
 
   dashboard_env = {

@@ -10,6 +10,23 @@ resource "docker_image" "server" {
   name = "netbirdio/netbird-server:${var.server_image_tag}"
 }
 
+# The pulled image above stays as is; this one adds curl, jq and the wrapper that unwraps the
+# store key, and replaces it only when nethsm is set.
+resource "docker_image" "server_hsm" {
+  count = local.hsm ? 1 : 0
+
+  name = "netbird-server-nethsm:${var.server_image_tag}"
+
+  build {
+    context    = "${path.module}/files/hsm"
+    build_args = { SERVER_IMAGE_TAG = var.server_image_tag }
+  }
+
+  triggers = {
+    files = sha256(join("", [for f in fileset("${path.module}/files/hsm", "*") : filesha256("${path.module}/files/hsm/${f}")]))
+  }
+}
+
 resource "docker_image" "dashboard" {
   name = "netbirdio/dashboard:${var.dashboard_image_tag}"
 }
@@ -63,15 +80,77 @@ resource "docker_container" "setup" {
   }
 }
 
-resource "docker_container" "server" {
+# Wraps the store key on the NetHSM, once, with the administrator. The server then gets the
+# operator only.
+resource "docker_container" "hsm_init" {
+  count      = local.hsm ? 1 : 0
   depends_on = [docker_container.setup]
 
+  name         = "netbird-hsm-init"
+  image        = docker_image.server_hsm[0].image_id
+  user         = "65532:65532"
+  entrypoint   = ["/usr/local/bin/netbird-start"]
+  command      = ["init"]
+  network_mode = "bridge"
+  must_run     = false
+  attach       = true
+
+  env = concat(local.hsm_env, [
+    "NETHSM_ADMIN_USERNAME=${local.hsm_admin}",
+    "NETHSM_ADMIN_PASSPHRASE=${try(var.nethsm.administrator_passphrase, "")}",
+    "NETBIRD_STORE_KEY=${var.encryption_key == null ? "" : var.encryption_key}",
+  ])
+
+  dynamic "host" {
+    for_each = local.hsm_hosts
+    content {
+      host = split(":", host.value)[0]
+      ip   = split(":", host.value)[1]
+    }
+  }
+
+  volumes {
+    volume_name    = docker_volume.data.name
+    container_path = "/var/lib/netbird"
+  }
+
+  dynamic "upload" {
+    for_each = local.hsm_ca == null ? [] : [1]
+    content {
+      file    = "/etc/netbird/nethsm-ca.pem"
+      content = local.hsm_ca
+    }
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.exit_code == 0
+      error_message = "wrapping the store key on the NetHSM failed"
+    }
+  }
+}
+
+resource "docker_container" "server" {
+  depends_on = [docker_container.setup, docker_container.hsm_init]
+
   name          = "netbird"
-  image         = docker_image.server.image_id
+  image         = local.hsm ? docker_image.server_hsm[0].image_id : docker_image.server.image_id
   restart       = "unless-stopped"
   user          = "65532:65532"
   security_opts = ["no-new-privileges:true"]
-  command       = ["--config", "/etc/netbird/config.yaml"]
+  entrypoint    = local.hsm ? ["/usr/local/bin/netbird-start"] : null
+  command       = local.hsm ? ["run"] : ["--config", "/etc/netbird/config.yaml"]
+  env           = local.hsm ? local.hsm_env : null
+  # The decrypted key and the rendered configuration live here and nowhere else.
+  tmpfs = local.hsm ? { "/run/netbird" = "rw,noexec,nosuid,size=1m,uid=65532,mode=0700" } : null
+
+  dynamic "host" {
+    for_each = local.hsm_hosts
+    content {
+      host = split(":", host.value)[0]
+      ip   = split(":", host.value)[1]
+    }
+  }
 
   capabilities { drop = ["ALL"] }
   networks_advanced { name = local.network }
@@ -88,8 +167,16 @@ resource "docker_container" "server" {
   }
 
   upload {
-    file    = "/etc/netbird/config.yaml"
+    file    = local.hsm ? "/etc/netbird/config.yaml.tmpl" : "/etc/netbird/config.yaml"
     content = local.config
+  }
+
+  dynamic "upload" {
+    for_each = local.hsm_ca == null ? [] : [1]
+    content {
+      file    = "/etc/netbird/nethsm-ca.pem"
+      content = local.hsm_ca
+    }
   }
 
   dynamic "labels" {
@@ -109,6 +196,13 @@ resource "docker_container" "server" {
     interval     = "10s"
     timeout      = "5s"
     retries      = 3
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.hsm || var.encryption_key != null
+      error_message = "encryption_key is required unless nethsm is set."
+    }
   }
 
   wait         = true
