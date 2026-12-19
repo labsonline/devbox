@@ -13,6 +13,14 @@ resource "terraform_data" "install" {
   provisioner "local-exec" {
     interpreter = ["/usr/bin/env", "bash", "-c"]
     command     = "uv run --script '${local.script}' wait"
+    environment = local.wait_env
+  }
+
+  # No-op unless eject_after_install is set. Runs after the SSH wait, once the
+  # installer no longer needs the media.
+  provisioner "local-exec" {
+    interpreter = ["/usr/bin/env", "bash", "-c"]
+    command     = "uv run --script '${local.script}' eject"
     environment = local.env
   }
 }

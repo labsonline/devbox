@@ -135,6 +135,52 @@ variable "wait_for_host" {
   }
 }
 
+variable "phone_home_url" {
+  description = "Install-finished signal: an http://host:port/path URL this module listens on while it waits. Give the same URL to the seed module's phone_home_url; the installed system POSTs to it on first boot. host must be an address of this machine that the guest can reach (the VM network's bridge address). Preferred over wait_for_host, which needs the guest's address. null disables it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.phone_home_url == null ? true : can(regex("^http://[A-Za-z0-9.-]+:[0-9]+/[^?#]*$", var.phone_home_url))
+    error_message = "phone_home_url must look like http://192.168.2.1:8123/node-1 (http, explicit port, path)."
+  }
+}
+
+variable "phone_home_hostname" {
+  description = "When set, only a phone-home from this host name counts (first label compared). Use the seed module's hostname. The installed system makes its own instance id, so that is not checked."
+  type        = string
+  default     = null
+}
+
+variable "force_install" {
+  description = <<-EOT
+    false (default): boot from disk first, so a host that already has an OS boots it and the
+    ISO is used only when the disk is empty. Nothing is overwritten by accident, and the
+    installer cannot loop after its own reboot. true: boot the ISO once and reinstall over
+    whatever is on the disk. Redfish cannot say "disk, else ISO" as a list, so a BMC that
+    does not fall through to the ISO on an empty disk needs force_install = true.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "eject_after_install" {
+  description = "Eject the ISO (and seed image) once phone_home_url is received or wait_for_host answers on port 22, so a later reboot cannot start the installer again. Without either there is no install-finished signal, so the module warns and leaves the media in place."
+  type        = bool
+  default     = true
+}
+
+variable "boot_restore_delay" {
+  description = "With force_install, seconds after power on before the one-time CD override is replaced by a disk boot, so the installer's own reboot starts the installed system. Some BMCs (sushy on libvirt) keep the override and loop into the installer. Must outlast the firmware picking the CD. 0 skips it."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.boot_restore_delay >= 0 && var.boot_restore_delay <= 600
+    error_message = "boot_restore_delay must be between 0 and 600 seconds."
+  }
+}
+
 variable "wait_timeout" {
   description = "Seconds, for power-on and the SSH wait."
   type        = number

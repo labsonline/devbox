@@ -9,9 +9,12 @@
 
 Commands (configuration comes from REDFISH_* environment variables):
   discover  print systems and CD/DVD-capable virtual media slots as JSON
-  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), boot the ISO once,
-            restart the host, wait for power on
-  wait      wait for TCP 22 on REDFISH_WAIT_HOST (no-op when unset)
+  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), boot from disk first
+            (REDFISH_FORCE_INSTALL=true: from the ISO once), restart the host, wait for power on
+  wait      wait for the install to finish: a POST to REDFISH_PHONE_HOME (cloud-init phone_home),
+            else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set
+  eject     eject the media install mounted when REDFISH_EJECT is "true" and
+            REDFISH_PHONE_HOME or REDFISH_WAIT_HOST is set (warns and does nothing without one)
 """
 
 import argparse
@@ -24,7 +27,9 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 LOG = logging.getLogger("redfish")
@@ -209,6 +214,16 @@ def boot_once_from_cd(client: Client, system_path: str, mode: str) -> None:
     client.call("PATCH", system_path, {"Boot": boot})
 
 
+def boot_from_disk(client: Client, system_path: str, mode: str = "") -> None:
+    """Disk first. A disk with an OS boots it; an empty one falls through to the
+    mounted ISO, so an installed host is never reinstalled by accident. Also undoes
+    the CD override of a forced install."""
+    boot = {"BootSourceOverrideEnabled": "Once", "BootSourceOverrideTarget": "Hdd"}
+    if mode:
+        boot["BootSourceOverrideMode"] = mode
+    client.call("PATCH", system_path, {"Boot": boot})
+
+
 def restart(
     client: Client,
     system_path: str,
@@ -333,7 +348,12 @@ def cmd_install() -> int:
     mount(client, iso_path, iso_slot, env["MEDIA_URL"])
     if seed:
         mount(client, *seed, seed_url)
-    boot_once_from_cd(client, system_path, env.get("REDFISH_BOOT_MODE", ""))
+    mode = env.get("REDFISH_BOOT_MODE", "")
+    force = env.get("REDFISH_FORCE_INSTALL") == "true"
+    if force:
+        boot_once_from_cd(client, system_path, mode)
+    else:
+        boot_from_disk(client, system_path, mode)
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -342,10 +362,75 @@ def cmd_install() -> int:
         "power on",
         timeout,
     )
+    # The running boot has already picked the CD: from here on, boot from disk.
+    delay = float(env.get("REDFISH_BOOT_RESTORE_DELAY", "60"))
+    if force and delay > 0:
+        LOG.info("restoring disk boot in %.0fs", delay)
+        time.sleep(delay)
+        try:
+            boot_from_disk(client, system_path)
+        except RedfishError as err:
+            LOG.warning(
+                "could not restore disk boot, the installer may boot again: %s", err
+            )
     return 0
 
 
+def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
+    """Listen on the host:port of `url` until the guest POSTs to its path (cloud-init phone_home)."""
+    parts = urllib.parse.urlsplit(url)
+    path = parts.path or "/"
+    done = False
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            nonlocal done
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(min(length, 65536)).decode(errors="replace")
+            fields = urllib.parse.parse_qs(body)
+            # The installer makes its own instance id, so match the host name instead.
+            sent = fields.get("hostname", [""])[0]
+            ok = self.path.split("?")[0] == path and (
+                not hostname or sent.split(".")[0] == hostname.split(".")[0]
+            )
+            self.send_response(200 if ok else 403)
+            self.end_headers()
+            if ok:
+                LOG.info("phone-home from %s (host %s)", self.client_address[0], sent)
+                done = True
+            else:
+                LOG.warning("ignored phone-home to %s from host %r", self.path, sent)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    try:
+        # Bound before the guest boots into its installed system; HTTPServer sets SO_REUSEADDR.
+        server = HTTPServer((parts.hostname or "", parts.port or 80), Handler)
+    except OSError as err:
+        raise RedfishError(f"cannot listen on {parts.netloc}: {err}") from err
+    server.timeout = 1
+    LOG.info("waiting for phone-home on %s", url)
+    deadline = time.monotonic() + timeout
+    try:
+        while not done and time.monotonic() < deadline:
+            server.handle_request()
+    finally:
+        server.server_close()
+    if not done:
+        raise RedfishError(
+            f"timed out after {timeout:.0f}s waiting for phone-home on {url}"
+        )
+
+
 def cmd_wait() -> int:
+    timeout = float(os.environ.get("REDFISH_TIMEOUT", "900"))
+    phone_home = os.environ.get("REDFISH_PHONE_HOME", "")
+    if phone_home:
+        wait_phone_home(
+            phone_home, os.environ.get("REDFISH_PHONE_HOME_HOSTNAME", ""), timeout
+        )
+        return 0
     host = os.environ.get("REDFISH_WAIT_HOST", "")
     if not host:
         return 0
@@ -357,7 +442,37 @@ def cmd_wait() -> int:
             return False
         return True
 
-    wait_until(ssh_open, f"{host}:22", float(os.environ.get("REDFISH_TIMEOUT", "900")))
+    wait_until(ssh_open, f"{host}:22", timeout)
+    return 0
+
+
+def cmd_eject() -> int:
+    env = os.environ
+    if env.get("REDFISH_EJECT") != "true":
+        return 0
+    if not (env.get("REDFISH_PHONE_HOME") or env.get("REDFISH_WAIT_HOST")):
+        LOG.warning(
+            "not ejecting: set phone_home_url or wait_for_host, "
+            "the signal that the install finished"
+        )
+        return 0
+    client = connect()
+    _, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
+    slots = media_slots(client, system)
+    iso_path, _ = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
+    wanted = [iso_path]
+    if env.get("SEED_URL"):
+        wanted.append(
+            pick_slot(
+                slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
+            )[0]
+        )
+    for path in wanted:
+        # Re-read: the slot may already be empty, and eject needs its current actions.
+        slot = client.call("GET", path)
+        if slot.get("Inserted"):
+            LOG.info("ejecting %s", path)
+            eject(client, path, slot)
     return 0
 
 
@@ -365,12 +480,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=("discover", "install", "wait"))
+    parser.add_argument("command", choices=("discover", "install", "wait", "eject"))
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s"
     )
-    commands = {"discover": cmd_discover, "install": cmd_install, "wait": cmd_wait}
+    commands = {
+        "discover": cmd_discover,
+        "install": cmd_install,
+        "wait": cmd_wait,
+        "eject": cmd_eject,
+    }
     try:
         return commands[args.command]()
     except RedfishError as err:
