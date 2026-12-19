@@ -1,0 +1,382 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+"""Drive a Redfish BMC with standard DMTF calls only: no vendor OEM paths.
+
+Commands (configuration comes from REDFISH_* environment variables):
+  discover  print systems and CD/DVD-capable virtual media slots as JSON
+  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), boot the ISO once,
+            restart the host, wait for power on
+  wait      wait for TCP 22 on REDFISH_WAIT_HOST (no-op when unset)
+"""
+
+import argparse
+import base64
+import json
+import logging
+import os
+import socket
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+LOG = logging.getLogger("redfish")
+ROOT = "/redfish/v1"
+INSERT = "#VirtualMedia.InsertMedia"
+EJECT = "#VirtualMedia.EjectMedia"
+RESET = "#ComputerSystem.Reset"
+RESET_TIMEOUT = 120  # powering a VM off can outlast the default 30s read timeout
+CD_TYPES = ("CD", "DVD")
+FLOPPY_TYPES = ("Floppy", "USBStick")
+FALLBACK_RESETS = ("ForceRestart", "PowerCycle", "GracefulRestart")
+
+
+class RedfishError(Exception):
+    """A request failed or the BMC does not offer what the install needs."""
+
+
+class RedfishTimeout(RedfishError):
+    """The BMC did not answer in time. The action may still have taken effect."""
+
+
+class Client:
+    """Minimal Redfish client using HTTP basic auth, which every BMC accepts."""
+
+    def __init__(
+        self, base: str, user: str, password: str, insecure: bool, timeout: float = 30
+    ) -> None:
+        token = base64.b64encode(f"{user}:{password}".encode()).decode()
+        self.base = base.rstrip("/")
+        self.timeout = timeout
+        self.headers = {
+            "Authorization": f"Basic {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        self.context = ssl.create_default_context()
+        if insecure:
+            self.context.check_hostname = False
+            self.context.verify_mode = ssl.CERT_NONE
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            self.base + path, data=data, method=method, headers=self.headers
+        )
+        try:
+            with urllib.request.urlopen(
+                request, context=self.context, timeout=timeout or self.timeout
+            ) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode(errors="replace")[:300]
+            raise RedfishError(f"{method} {path}: HTTP {err.code} {detail}") from err
+        except urllib.error.URLError as err:
+            if isinstance(err.reason, TimeoutError):
+                raise RedfishTimeout(f"{method} {path}: timed out") from err
+            raise RedfishError(f"{method} {path}: {err.reason}") from err
+        except TimeoutError as err:
+            raise RedfishTimeout(f"{method} {path}: timed out") from err
+        return json.loads(raw) if raw else {}
+
+    def members(self, path: str) -> list[str]:
+        return [
+            member["@odata.id"] for member in self.call("GET", path).get("Members", [])
+        ]
+
+
+def pick_system(client: Client, wanted: str) -> tuple[str, dict[str, Any]]:
+    """The system whose Id or Name is `wanted`; with no `wanted`, the only system.
+
+    The usual case costs one request for the list and one for the system. Names need one
+    request per system, so they are only fetched when the Id does not match.
+    """
+    paths = client.members(f"{ROOT}/Systems")
+    if wanted:
+        by_id = [p for p in paths if p.rstrip("/").rsplit("/", 1)[-1] == wanted]
+        if len(by_id) == 1:
+            return by_id[0], client.call("GET", by_id[0])
+    elif len(paths) == 1:
+        return paths[0], client.call("GET", paths[0])
+    systems = [(path, client.call("GET", path)) for path in paths]
+    matches = [
+        (path, system)
+        for path, system in systems
+        if not wanted or wanted in (system.get("Id"), system.get("Name"))
+    ]
+    if len(matches) != 1:
+        available = [
+            f"{system.get('Id')} ({system.get('Name')})" for _, system in systems
+        ]
+        what = f"matching {wanted!r}" if wanted else "(none requested)"
+        raise RedfishError(
+            f"expected one system {what}, found {len(matches)}; available: {available}; set system_id to an Id or Name"
+        )
+    return matches[0]
+
+
+def media_slots(
+    client: Client, system: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """All virtual media slots. Systems expose VirtualMedia on some BMCs, Managers on others (iLO, OpenBMC)."""
+    collections = []
+    if "VirtualMedia" in system:
+        collections.append(system["VirtualMedia"]["@odata.id"])
+    for manager in client.members(f"{ROOT}/Managers"):
+        link = client.call("GET", manager).get("VirtualMedia")
+        if link:
+            collections.append(link["@odata.id"])
+    slots = []
+    seen: set[str] = set()
+    for collection in dict.fromkeys(collections):
+        for path in client.members(collection):
+            if path in seen:
+                continue
+            seen.add(path)
+            slots.append((path, client.call("GET", path)))
+    return slots
+
+
+def pick_slot(
+    slots: list[tuple[str, dict[str, Any]]],
+    wanted: str,
+    types: tuple[str, ...],
+    exclude: frozenset[str] = frozenset(),
+) -> tuple[str, dict[str, Any]]:
+    """Slot with Id `wanted`, else the first free slot for the earliest of `types`. Skips `exclude`."""
+    free = [(path, slot) for path, slot in slots if path not in exclude]
+    if wanted:
+        for path, slot in free:
+            if slot.get("Id") == wanted:
+                return path, slot
+    else:
+        for media_type in types:
+            for path, slot in free:
+                if media_type in slot.get("MediaTypes", []):
+                    return path, slot
+    raise RedfishError(f"no free virtual media slot for {wanted or '/'.join(types)!r}")
+
+
+def eject(client: Client, path: str, slot: dict[str, Any]) -> None:
+    target = slot.get("Actions", {}).get(EJECT, {}).get("target")
+    if target:
+        client.call("POST", target, {})
+    else:
+        client.call("PATCH", path, {"Inserted": False})
+
+
+def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
+    """Prefer InsertMedia. Some BMCs reject Inserted/WriteProtected, so retry with Image only."""
+    if slot.get("Inserted"):
+        LOG.info("ejecting current media from %s", path)
+        eject(client, path, slot)
+    target = slot.get("Actions", {}).get(INSERT, {}).get("target")
+    if not target:
+        LOG.info("no InsertMedia action on %s, patching Image", path)
+        client.call("PATCH", path, {"Image": url, "Inserted": True})
+        return
+    last: RedfishError | None = None
+    for payload in (
+        {"Image": url, "Inserted": True, "WriteProtected": True},
+        {"Image": url},
+    ):
+        try:
+            client.call("POST", target, payload)
+            return
+        except RedfishError as err:
+            LOG.warning("InsertMedia with %s failed: %s", sorted(payload), err)
+            last = err
+    raise RedfishError(f"InsertMedia failed on {path}") from last
+
+
+def boot_once_from_cd(client: Client, system_path: str, mode: str) -> None:
+    boot = {"BootSourceOverrideEnabled": "Once", "BootSourceOverrideTarget": "Cd"}
+    if mode:
+        boot["BootSourceOverrideMode"] = mode
+    client.call("PATCH", system_path, {"Boot": boot})
+
+
+def restart(
+    client: Client,
+    system_path: str,
+    system: dict[str, Any],
+    preferred: str,
+    timeout: float,
+) -> None:
+    """Restart the host so the new media and one-time boot override apply.
+
+    "PowerCycle" falls back to ForceOff then On when the BMC does not offer it (sushy-tools on
+    libvirt does not). A plain reset can keep the running QEMU process, so a cold start is the
+    reliable way to pick up boot settings changed while the host was already on.
+    """
+    action = system.get("Actions", {}).get(RESET, {})
+    allowed = action.get("ResetType@Redfish.AllowableValues", [])
+    target = action.get("target", f"{system_path}/Actions/ComputerSystem.Reset")
+
+    def post(reset: str, verified: bool = False) -> None:
+        """`verified`: the caller checks the power state afterwards, so a slow BMC is not an error."""
+        LOG.info("ComputerSystem.Reset %s", reset)
+        try:
+            client.call(
+                "POST",
+                target,
+                {"ResetType": reset},
+                timeout=max(RESET_TIMEOUT, client.timeout),
+            )
+        except RedfishTimeout:
+            if not verified:
+                raise
+            LOG.warning("%s timed out; checking the power state instead", reset)
+
+    if system.get("PowerState") == "Off":
+        post("On", verified=True)
+    elif (
+        preferred == "PowerCycle"
+        and allowed
+        and "PowerCycle" not in allowed
+        and "ForceOff" in allowed
+    ):
+        post("ForceOff", verified=True)
+        wait_until(
+            lambda: client.call("GET", system_path).get("PowerState") == "Off",
+            "power off",
+            timeout,
+        )
+        post("On", verified=True)
+    elif not allowed or preferred in allowed:
+        post(preferred)
+    else:
+        reset = next((r for r in FALLBACK_RESETS if r in allowed), None)
+        if reset is None:
+            raise RedfishError(f"no usable reset type in {allowed}")
+        post(reset)
+
+
+def wait_until(check: Any, what: str, timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(5)
+    raise RedfishError(f"timed out after {timeout:.0f}s waiting for {what}")
+
+
+def connect() -> Client:
+    try:
+        return Client(
+            os.environ["REDFISH_URL"],
+            os.environ["REDFISH_USERNAME"],
+            os.environ["REDFISH_PASSWORD"],
+            os.environ.get("REDFISH_INSECURE") == "true",
+            float(os.environ.get("REDFISH_HTTP_TIMEOUT", "30")),
+        )
+    except KeyError as err:
+        raise RedfishError(f"missing environment variable {err}") from err
+
+
+def cmd_discover() -> int:
+    client = connect()
+    out = []
+    for path in client.members(f"{ROOT}/Systems"):
+        system = client.call("GET", path)
+        slots = [
+            {
+                "path": p,
+                "id": s.get("Id"),
+                "media_types": s.get("MediaTypes"),
+                "inserted": s.get("Inserted"),
+                "insert_action": INSERT in s.get("Actions", {}),
+            }
+            for p, s in media_slots(client, system)
+        ]
+        out.append(
+            {
+                "system": path,
+                "id": system.get("Id"),
+                "name": system.get("Name"),
+                "power": system.get("PowerState"),
+                "slots": slots,
+            }
+        )
+    json.dump(out, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+def cmd_install() -> int:
+    env = os.environ
+    client = connect()
+    system_path, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
+    slots = media_slots(client, system)
+    # Pick both slots before any write, so a missing floppy slot fails before media is ejected.
+    iso_path, iso_slot = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
+    seed_url = env.get("SEED_URL", "")
+    seed = None
+    if seed_url:
+        seed = pick_slot(
+            slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
+        )
+    timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    mount(client, iso_path, iso_slot, env["MEDIA_URL"])
+    if seed:
+        mount(client, *seed, seed_url)
+    boot_once_from_cd(client, system_path, env.get("REDFISH_BOOT_MODE", ""))
+    restart(
+        client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
+    )
+    wait_until(
+        lambda: client.call("GET", system_path).get("PowerState") == "On",
+        "power on",
+        timeout,
+    )
+    return 0
+
+
+def cmd_wait() -> int:
+    host = os.environ.get("REDFISH_WAIT_HOST", "")
+    if not host:
+        return 0
+
+    def ssh_open() -> bool:
+        try:
+            socket.create_connection((host, 22), timeout=5).close()
+        except OSError:
+            return False
+        return True
+
+    wait_until(ssh_open, f"{host}:22", float(os.environ.get("REDFISH_TIMEOUT", "900")))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("command", choices=("discover", "install", "wait"))
+    args = parser.parse_args()
+    logging.basicConfig(
+        level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s"
+    )
+    commands = {"discover": cmd_discover, "install": cmd_install, "wait": cmd_wait}
+    try:
+        return commands[args.command]()
+    except RedfishError as err:
+        LOG.error("%s", err)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
