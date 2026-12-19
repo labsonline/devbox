@@ -148,7 +148,7 @@ variable "eject_after_install" {
 }
 
 variable "wait_timeout" {
-  description = "Seconds, for power-on and the SSH wait."
+  description = "Seconds, for power-on and for the install-finished signal (phone-home or SSH). Running out of time for the signal is only a warning, not an error: a host that is already installed never sends it. The media then stays mounted."
   type        = number
   default     = 900
 

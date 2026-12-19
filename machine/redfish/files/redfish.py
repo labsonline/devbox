@@ -12,24 +12,28 @@ Commands (configuration comes from REDFISH_* environment variables):
   install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), never touch the boot
             order, restart the host, wait for power on; a host that is already on is left alone
   wait      wait for the install to finish: a POST to REDFISH_PHONE_HOME (cloud-init phone_home),
-            else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set
-  eject     eject the media install mounted when REDFISH_EJECT is "true" and
-            REDFISH_PHONE_HOME or REDFISH_WAIT_HOST is set (warns and does nothing without one)
+            else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set. A timeout is only a
+            warning (an already installed host never signals), so it does not fail the run
+  eject     eject the media install mounted when REDFISH_EJECT is "true", but only after the
+            preceding `wait` received its signal (REDFISH_EJECT_FORCE=true skips that check)
 """
 
 import argparse
 import base64
+import hashlib
 import json
 import logging
 import os
 import socket
 import ssl
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any
 
 LOG = logging.getLogger("redfish")
@@ -45,6 +49,10 @@ FALLBACK_RESETS = ("ForceRestart", "PowerCycle", "GracefulRestart")
 
 class RedfishError(Exception):
     """A request failed or the BMC does not offer what the install needs."""
+
+
+class SignalTimeout(RedfishError):
+    """No install-finished signal arrived in time. Expected on a host that is already installed."""
 
 
 class RedfishTimeout(RedfishError):
@@ -263,13 +271,15 @@ def restart(
         post(reset)
 
 
-def wait_until(check: Any, what: str, timeout: float) -> None:
+def wait_until(
+    check: Any, what: str, timeout: float, error: type[RedfishError] = RedfishError
+) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if check():
             return
         time.sleep(5)
-    raise RedfishError(f"timed out after {timeout:.0f}s waiting for {what}")
+    raise error(f"timed out after {timeout:.0f}s waiting for {what}")
 
 
 def connect() -> Client:
@@ -389,22 +399,33 @@ def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
     finally:
         server.server_close()
     if not done:
-        raise RedfishError(
+        raise SignalTimeout(
             f"timed out after {timeout:.0f}s waiting for phone-home on {url}"
         )
 
 
-def cmd_wait() -> int:
+def signal_marker() -> Path:
+    """File that tells `eject` the install-finished signal arrived in the preceding `wait`."""
+    key = "|".join(
+        os.environ.get(name, "")
+        for name in ("REDFISH_URL", "REDFISH_SYSTEM", "MEDIA_URL")
+    )
+    digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+    return Path(tempfile.gettempdir()) / f"redfish-signal-{digest}"
+
+
+def wait_signal() -> bool:
+    """Block until the install-finished signal. False if there is none to wait for."""
     timeout = float(os.environ.get("REDFISH_TIMEOUT", "900"))
     phone_home = os.environ.get("REDFISH_PHONE_HOME", "")
     if phone_home:
         wait_phone_home(
             phone_home, os.environ.get("REDFISH_PHONE_HOME_HOSTNAME", ""), timeout
         )
-        return 0
+        return True
     host = os.environ.get("REDFISH_WAIT_HOST", "")
     if not host:
-        return 0
+        return False
 
     def ssh_open() -> bool:
         try:
@@ -413,7 +434,22 @@ def cmd_wait() -> int:
             return False
         return True
 
-    wait_until(ssh_open, f"{host}:22", timeout)
+    wait_until(ssh_open, f"{host}:22", timeout, SignalTimeout)
+    return True
+
+
+def cmd_wait() -> int:
+    marker = signal_marker()
+    marker.unlink(missing_ok=True)
+    try:
+        if wait_signal():
+            marker.touch()
+    except SignalTimeout as err:
+        # Not an error: a host that was already installed never sends the signal, and
+        # failing here would taint the resource. The media stays mounted.
+        LOG.warning(
+            "%s; assuming the host is already installed, leaving its media mounted", err
+        )
     return 0
 
 
@@ -427,6 +463,11 @@ def cmd_eject() -> int:
             "the signal that the install finished"
         )
         return 0
+    marker = signal_marker()
+    if not marker.exists() and env.get("REDFISH_EJECT_FORCE") != "true":
+        LOG.info("not ejecting: no install-finished signal was received")
+        return 0
+    marker.unlink(missing_ok=True)
     client = connect()
     _, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
     slots = media_slots(client, system)
