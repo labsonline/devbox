@@ -28,6 +28,8 @@ module "frr" {
     add = concat(
       [
         "CAP_NET_ADMIN", "CAP_NET_RAW", "CAP_NET_BIND_SERVICE",
+        # FRR 10.2's daemons ask for NET_ADMIN, NET_RAW and SYS_ADMIN when they start
+        # (the privs_init "Wanted caps" check), so SYS_ADMIN stays.
         "CAP_SYS_ADMIN", "CAP_SETUID", "CAP_SETGID", "CAP_KILL",
       ],
       # Apple's container has no supplementary groups (group_add), which is how FRR reaches

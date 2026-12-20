@@ -13,5 +13,8 @@ locals {
     listen_ranges = var.listen_ranges
     advertise_v4  = [for n in var.advertise_networks : n if !strcontains(n, ":")]
     advertise_v6  = [for n in var.advertise_networks : n if strcontains(n, ":")]
+    accept_set    = length(var.accept_networks) > 0
+    accept_v4     = [for n in var.accept_networks : n if !strcontains(n, ":")]
+    accept_v6     = [for n in var.accept_networks : n if strcontains(n, ":")]
   })
 }

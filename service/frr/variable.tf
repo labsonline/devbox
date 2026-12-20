@@ -2,13 +2,20 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "image_tag" {
-  type    = string
-  default = "10.2.1"
+  description = "FRR image tag (quay.io/frrouting/frr)."
+  type        = string
+  default     = "10.2.1"
 }
 
 variable "hostname" {
-  type    = string
-  default = "frr"
+  description = "Hostname that FRR reports."
+  type        = string
+  default     = "frr"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9.-]{0,62})$", var.hostname))
+    error_message = "hostname must be letters, digits, dots and hyphens."
+  }
 }
 
 variable "router_id" {
@@ -25,12 +32,22 @@ variable "local_asn" {
   description = "ASN of this FRR instance. The cluster module's bgp.peer_asn defaults to the same number."
   type        = number
   default     = 64512
+
+  validation {
+    condition     = var.local_asn >= 1 && var.local_asn <= 4294967294 && floor(var.local_asn) == var.local_asn
+    error_message = "local_asn must be an integer from 1 to 4294967294."
+  }
 }
 
 variable "peer_asn" {
   description = "ASN of the peers, the cluster nodes. The cluster module's bgp.local_asn defaults to the same number."
   type        = number
   default     = 64513
+
+  validation {
+    condition     = var.peer_asn >= 1 && var.peer_asn <= 4294967294 && floor(var.peer_asn) == var.peer_asn
+    error_message = "peer_asn must be an integer from 1 to 4294967294."
+  }
 }
 
 variable "listen_ranges" {
@@ -49,6 +66,17 @@ variable "advertise_networks" {
   default     = []
 }
 
+variable "accept_networks" {
+  description = "IPv4 and IPv6 prefixes that peers may announce to FRR, each also matching its more specific prefixes. Rendered as an inbound prefix list on the peer group, so nothing else is installed in the host's routing table. Empty accepts every prefix a peer announces: set it, and keep listen_ranges narrow."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for n in var.accept_networks : can(cidrhost(n, 0))])
+    error_message = "accept_networks must be CIDR prefixes."
+  }
+}
+
 variable "bgp_password" {
   description = "MD5 password (TCP-MD5) for BGP sessions with peers. Null disables authentication."
   type        = string
@@ -57,8 +85,8 @@ variable "bgp_password" {
   nullable    = true
 
   validation {
-    condition     = var.bgp_password == null ? true : length(var.bgp_password) > 0 && length(var.bgp_password) <= 80
-    error_message = "bgp_password must be 1-80 characters, or null"
+    condition     = var.bgp_password == null ? true : can(regex("^[!-~]{1,80}$", var.bgp_password))
+    error_message = "bgp_password must be 1-80 printable characters without spaces, or null."
   }
 }
 
