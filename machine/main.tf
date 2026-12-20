@@ -13,6 +13,11 @@ resource "local_sensitive_file" "user_data" {
       condition     = !local.is_autoinstall || var.install_disk != null
       error_message = "install_disk is required when mode is \"autoinstall\"."
     }
+    # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
+    precondition {
+      condition     = var.data_disk == null || var.data_disk != var.install_disk
+      error_message = "data_disk must not be the install_disk."
+    }
     precondition {
       condition     = local.is_autoinstall || (var.data_disk == null && var.kernel_flavor == null && var.install_disk == null)
       error_message = "install_disk, data_disk and kernel_flavor apply to mode \"autoinstall\" only."

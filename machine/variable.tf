@@ -106,11 +106,6 @@ variable "data_disk" {
     condition     = var.data_disk == null ? true : can(regex("^/dev/[A-Za-z0-9/_.-]+$", var.data_disk))
     error_message = "data_disk must be a device path such as /dev/sdb."
   }
-
-  validation {
-    condition     = var.data_disk == null || var.data_disk != var.install_disk
-    error_message = "data_disk must not be the install_disk."
-  }
 }
 
 variable "kernel_flavor" {
