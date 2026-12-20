@@ -65,8 +65,8 @@ init() {
   200) ;;
   404)
     log "creating the AES key ${key} on the NetHSM"
-    admin "${api}/keys/generate" -d "$(jq -cn --arg id "${key}" \
-      '{type: "Generic", length: 256, id: $id, mechanisms: ["AES_Encryption_CBC", "AES_Decryption_CBC"]}')" >/dev/null
+    admin "${api}/keys/generate" -d "$(ID="${key}" yq -n -o json -I=0 \
+      '.type = "Generic" | .length = 256 | .id = strenv(ID) | .mechanisms = ["AES_Encryption_CBC", "AES_Decryption_CBC"]')" >/dev/null
     ;;
   *) die "looking up the AES key ${key} answered HTTP ${code:-none}, not 200 or 404" ;;
   esac
@@ -79,10 +79,10 @@ init() {
   # 32 bytes are two AES blocks: no padding is needed.
   iv=$(head -c 16 /dev/urandom | base64 -w0)
   log "wrapping the store key"
-  resp=$(operator "${api}/keys/${key}/encrypt" -d "$(jq -cn --arg m "${plain}" --arg iv "${iv}" '{mode: "AES_CBC", message: $m, iv: $iv}')")
+  resp=$(operator "${api}/keys/${key}/encrypt" -d "$(M="${plain}" IV="${iv}" yq -n -o json -I=0 '.mode = "AES_CBC" | .message = strenv(M) | .iv = strenv(IV)')")
   (
     umask 077
-    jq -c --arg iv "${iv}" '{encrypted: .encrypted, iv: $iv}' <<<"${resp}" >"${wrapped}.tmp"
+    IV="${iv}" yq -p json -o json -I=0 '{"encrypted": .encrypted, "iv": strenv(IV)}' <<<"${resp}" >"${wrapped}.tmp"
   )
   mv "${wrapped}.tmp" "${wrapped}"
 }
@@ -93,7 +93,7 @@ run() {
   [[ -r ${template} ]] || die "${template} is missing"
   wait_ready
   plain=$(operator "${api}/keys/${NETHSM_KEY_ID}/decrypt" \
-    -d "$(jq -c '{mode: "AES_CBC", encrypted: .encrypted, iv: .iv}' "${wrapped}")" | jq -r .decrypted)
+    -d "$(yq -p json -o json -I=0 '{"mode": "AES_CBC", "encrypted": .encrypted, "iv": .iv}' "${wrapped}")" | yq -p json '.decrypted')
   [[ ${plain} =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "the NetHSM did not return a 32-byte key"
   conf=$(<"${template}")
   conf=${conf//@ENCRYPTION_KEY@/${plain}}

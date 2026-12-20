@@ -29,7 +29,7 @@ module "server_image" {
   name    = "netbirdio/netbird-server:${var.server_image_tag}"
 }
 
-# The pulled image above stays as is; this one adds curl, jq and the wrapper that unwraps the
+# The pulled image above stays as is; this one adds curl, yq and the wrapper that unwraps the
 # store key, and replaces it only when nethsm is set.
 module "server_hsm_image" {
   count  = local.hsm ? 1 : 0
