@@ -370,7 +370,7 @@ variable "apple" {
   default = null
 
   validation {
-    condition     = var.apple == null || var.apple.scheme == null || contains(["http", "https"], coalesce(var.apple.scheme, "https"))
+    condition     = var.apple == null ? true : (var.apple.scheme == null ? true : contains(["http", "https"], var.apple.scheme))
     error_message = "apple.scheme must be \"http\" or \"https\"."
   }
 }
