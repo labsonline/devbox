@@ -44,20 +44,21 @@ resource "local_sensitive_file" "network_config" {
   }
 }
 
-resource "terraform_data" "iso" {
+resource "terraform_data" "seed" {
   depends_on = [local_sensitive_file.user_data, local_file.meta_data, local_sensitive_file.network_config]
 
-  count = var.build_iso ? 1 : 0
+  count = var.seed_format == null ? 0 : 1
 
-  triggers_replace = [local.instance_id, sha256(local.meta_data), local.iso_path]
-  input            = local.iso_path
+  triggers_replace = [local.instance_id, sha256(local.meta_data), local.seed_path]
+  input            = local.seed_path
 
   provisioner "local-exec" {
     interpreter = ["/usr/bin/env", "bash"]
-    command     = "${path.module}/files/build-iso.sh"
+    command     = "${path.module}/files/build-seed.sh"
     environment = {
-      SEED_DIR = var.output_dir
-      SEED_ISO = local.iso_path
+      SEED_DIR    = var.output_dir
+      SEED_FILE   = local.seed_path
+      SEED_FORMAT = var.seed_format
     }
   }
 }

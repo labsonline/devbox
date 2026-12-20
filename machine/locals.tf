@@ -390,5 +390,5 @@ locals {
     hostname    = var.hostname
   })
 
-  iso_path = "${coalesce(var.iso_dir, "${var.output_dir}/..")}/seed.iso"
+  seed_path = var.seed_format == null ? null : "${coalesce(var.seed_dir, "${var.output_dir}/..")}/seed.${var.seed_format}"
 }

@@ -6,7 +6,7 @@
 
 ## Description
 
-Renders the install seed for an Ubuntu host: `user-data`, `meta-data` and, when you describe the network, `network-config`, plus an optional `seed.iso` with the volume label `cidata`. In `autoinstall` mode the output is a Subiquity autoinstall file for a bare-metal or installer-ISO install, with disk layout, reset partition and optional second data disk. In `cloud-init` mode it is plain cloud-config for a cloud image.
+Renders the install seed for an Ubuntu host: `user-data`, `meta-data` and, when you describe the network, `network-config`, plus an optional `seed.iso` or floppy image `seed.img` with the volume label `cidata`. In `autoinstall` mode the output is a Subiquity autoinstall file for a bare-metal or installer-ISO install, with disk layout, reset partition and optional second data disk. In `cloud-init` mode it is plain cloud-config for a cloud image.
 
 The seed also hardens and prepares the host. It creates an admin user with your SSH keys, locks the `ubuntu` and `rescue` accounts out of SSH, installs your CA certificates, writes sysctls, DNS, NTP and `systemd` manager settings, and can install Docker, trust an SSH user CA and send a phone-home when the first boot finishes. Pair it with [`machine/redfish`](redfish/README.md) to boot a host from the seed.
 
@@ -24,7 +24,7 @@ module "machine" {
   ssh_authorized_keys  = [file("~/.ssh/id_ed25519.pub")]
   install_disk         = "/dev/vda"
   phone_home_url       = "${var.home_url}/node-01"
-  build_iso            = true
+  seed_format          = "iso"
 }
 ```
 
@@ -50,8 +50,8 @@ network_devices = {
 | Name                   | Type           | Default        | Required | Description                                                                                                                                                           |
 | ---------------------- | -------------- | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`                 | `string`       | `"cloud-init"` | No       | "autoinstall" renders Subiquity autoinstall user-data (bare metal or installer ISO). "cloud-init" renders plain cloud-config for a cloud image.                       |
-| `output_dir`           | `string`       | -              | Yes      | Directory that receives user-data, meta-data and network-config. Created if missing; seed.iso goes to iso_dir.                                                        |
-| `iso_dir`              | `string`       | `null`         | No       | Directory that receives seed.iso. null puts it in the parent of output_dir, so serving output_dir does not publish the ISO.                                           |
+| `output_dir`           | `string`       | -              | Yes      | Directory that receives user-data, meta-data and network-config. Created if missing; the built seed goes to seed_dir.                                                 |
+| `seed_dir`             | `string`       | `null`         | No       | Directory that receives seed.iso or seed.img. null puts it in the parent of output_dir, so serving output_dir does not publish the seed.                              |
 | `hostname`             | `string`       | -              | Yes      | Host name. The FQDN is `<hostname>.<domain>`.                                                                                                                         |
 | `domain`               | `string`       | -              | Yes      | Domain for the FQDN and the DOMAIN_NAME entry in /etc/environment.                                                                                                    |
 | `rescue_password_hash` | `string`       | -              | Yes      | sha512crypt hash (openssl passwd -6) for the rescue user. Never a plain password. Sensitive.                                                                          |
@@ -75,7 +75,7 @@ network_devices = {
 | `timezone`             | `string`       | `"Etc/UTC"`    | No       | Time zone.                                                                                                                                                            |
 | `locale`               | `string`       | `"en_CA"`      | No       | Locale.                                                                                                                                                               |
 | `keyboard_layout`      | `string`       | `"us"`         | No       | Keyboard layout.                                                                                                                                                      |
-| `build_iso`            | `bool`         | `false`        | No       | Also build seed.iso (volume label cidata) in iso_dir with xorriso, mkisofs, genisoimage or hdiutil.                                                                   |
+| `seed_format`          | `string`       | `null`         | No       | Also build the seed as one file (volume label cidata) in seed_dir. null builds nothing. - iso: seed.iso, an ISO 9660 image for a VM or virtual CD.                    |
 | `ssh_deny_extra_users` | `list(string)` | `[]`           | No       | Names added to sshd DenyUsers. ubuntu and rescue are always denied and cannot be removed.                                                                             |
 | `ssh_ca_public_key`    | `string`       | `null`         | No       | SSH CA public key (ssh-keygen -f ca): installed as /etc/ssh/ca.pem and trusted for user certificates. null skips it.                                                  |
 | `ssh_listen`           | `object`       | `null`         | No       | Opt-in sshd listen configuration (10-net.conf). port defaults to 22; addresses are IPv4 or IPv6, and empty listens on all. null leaves sshd as shipped.               |
@@ -89,28 +89,29 @@ network_devices = {
 
 ## Outputs
 
-| Name                  | Description                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `user_data_path`      | Path of the written `user-data` (mode 0600).                                                                 |
-| `meta_data_path`      | Path of the written `meta-data`.                                                                             |
-| `network_config_path` | null when no network configuration is set.                                                                   |
-| `instance_id`         | Cloud-init instance ID. It changes when the seed content changes.                                            |
-| `iso_path`            | null unless build_iso is true. Attach it to the VM, or serve the three files over HTTP for Redfish installs. |
+| Name                  | Description                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `user_data_path`      | Path of the written `user-data` (mode 0600).                                                                                                           |
+| `meta_data_path`      | Path of the written `meta-data`.                                                                                                                       |
+| `network_config_path` | null when no network configuration is set.                                                                                                             |
+| `instance_id`         | Cloud-init instance ID. It changes when the seed content changes.                                                                                      |
+| `seed_path`           | null unless seed_format is set. Attach seed.iso to a VM, mount seed.img as a floppy on a BMC, or serve the three files over HTTP for Redfish installs. |
 
 ## Resources Created
 
 - `local_sensitive_file.user_data`
 - `local_file.meta_data`
 - `local_sensitive_file.network_config`
-- `terraform_data.iso`
+- `terraform_data.seed`
 
 ## Notes
 
 - `rescue_password_hash` is a sha512crypt hash, never a plain password: `openssl passwd -6`. `user-data` and `network-config` are written with mode 0600, and the hash is in the Terraform state.
-- The `output_dir` holds `user-data`, `meta-data` and `network-config`, and `user-data` carries the rescue password hash and the SSH keys, so serve it over HTTP only on a network you trust and keep the directory out of git. `seed.iso` goes to `iso_dir`, by default the parent of `output_dir`, so serving `output_dir` over HTTP does not publish the ISO. The ISO is written with mode 0600 and is built in a temporary file first, so a failed build keeps the previous ISO.
+- The `output_dir` holds `user-data`, `meta-data` and `network-config`, and `user-data` carries the rescue password hash and the SSH keys, so serve it over HTTP only on a network you trust and keep the directory out of git. The built seed goes to `seed_dir`, by default the parent of `output_dir`, so serving `output_dir` over HTTP does not publish it. It is written with mode 0600 and built in a temporary file first, so a failed build keeps the previous seed.
 - When `network_devices` and `network_config` are both empty, no `network-config` is written and the host uses DHCP.
 - Wi-Fi passwords end up in `network-config`, `user-data` and the state. Pass them as sensitive values.
-- `build_iso` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil` on the machine that runs Terraform.
+- `seed_format = "iso"` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil` on the machine that runs Terraform.
+- `seed_format = "img"` builds a 1.44 MB FAT12 floppy image for a BMC's virtual floppy, such as iLO. It needs `mformat` and `mcopy` from mtools (`brew install mtools`), or `hdiutil` on macOS, and the build fails when `user-data`, `meta-data` and `network-config` do not fit in 1440 KiB. BMCs pick the device type from the `.img` extension, so serve it as `seed.img` and mount it with `seed_url` in [`machine/redfish`](redfish/README.md).
 - If you run Terraform with `sudo`, give the output directory back to your own user afterwards with `chown -R`, so you can serve and clean it.
 - Password logins over SSH are off (`ssh_pwauth: false` and `PasswordAuthentication no`), `ubuntu` and `rescue` are denied, and sshd restarts on first boot to read the drop-ins. The `rescue` account only works on the console.
 - `sysctls` is empty by default. A host that runs `service/bind` with `network_mode = "host"` needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up.

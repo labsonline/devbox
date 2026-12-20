@@ -13,12 +13,12 @@ variable "mode" {
 }
 
 variable "output_dir" {
-  description = "Directory that receives user-data, meta-data and network-config. Created if missing; seed.iso goes to iso_dir."
+  description = "Directory that receives user-data, meta-data and network-config. Created if missing; the built seed goes to seed_dir."
   type        = string
 }
 
-variable "iso_dir" {
-  description = "Directory that receives seed.iso. null puts it in the parent of output_dir, so serving output_dir does not publish the ISO. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
+variable "seed_dir" {
+  description = "Directory that receives seed.iso or seed.img. null puts it in the parent of output_dir, so serving output_dir does not publish the seed. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
   type        = string
   default     = null
 }
@@ -343,10 +343,21 @@ variable "keyboard_layout" {
   default = "us"
 }
 
-variable "build_iso" {
-  description = "Also build seed.iso (volume label cidata) in iso_dir with xorriso, mkisofs, genisoimage or hdiutil."
-  type        = bool
-  default     = false
+variable "seed_format" {
+  description = <<-EOT
+    Also build the seed as one file (volume label cidata) in seed_dir. null builds nothing.
+      - iso: seed.iso, an ISO 9660 image for a VM or virtual CD. Needs xorriso, mkisofs, genisoimage or hdiutil.
+      - img: seed.img, a 1.44 MB FAT12 floppy image for a BMC's virtual floppy (for example iLO). Needs mformat and
+        mcopy from mtools, or hdiutil on macOS. The build fails when user-data, meta-data and network-config
+        do not fit in 1440 KiB.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.seed_format == null || contains(["iso", "img"], coalesce(var.seed_format, "iso"))
+    error_message = "seed_format must be null, iso or img."
+  }
 }
 
 # MARK: - ssh
