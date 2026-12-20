@@ -201,14 +201,14 @@ Cilium's BGP control plane can advertise the cluster's LoadBalancer addresses to
 enable_bgp = true
 
 bgp = {
-  local_asn   = 64512
-  peer_asn    = 64513
+  local_asn   = 64513 # the cluster, the default
+  peer_asn    = 64512 # FRR, the default
   peer_ipv4   = "172.19.0.1"
   pool_blocks = ["172.30.255.0/24"]
 }
 ```
 
-On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` must be 64513 and its `peer_asn` 64512, because each module names the ASNs from its own side. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack.
+On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` defaults to 64512 and its `peer_asn` to 64513, because each module names the ASNs from its own side. Change them on both sides together. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack.
 
 ## Outputs
 

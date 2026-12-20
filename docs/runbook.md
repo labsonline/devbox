@@ -48,7 +48,7 @@ The addresses below are the module defaults and the values the guides use. Chang
 | NetBird network                       | `172.30.0.0/24` (Traefik is host 10) | none                 |
 | Zone                                  | `sandbox.example.com`                |                      |
 
-BGP uses two ASNs, and each module names them from its own side: the cluster's `bgp.local_asn` is `64512` and its `bgp.peer_asn` is `64513`, so FRR is configured with `local_asn = 64513` and `peer_asn = 64512`. The zone and addresses here are documentation placeholders: use a domain you control, and publicly delegate it if Let's Encrypt must validate against BIND.
+BGP uses two ASNs, and each module names them from its own side: FRR's `local_asn` is `64512` and its `peer_asn` is `64513`, and the cluster's `bgp.local_asn` is `64513` and its `bgp.peer_asn` is `64512`, so the defaults of the two modules mirror each other. The zone and addresses here are documentation placeholders: use a domain you control, and publicly delegate it if Let's Encrypt must validate against BIND.
 
 ## Before you start
 

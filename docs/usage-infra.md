@@ -123,8 +123,6 @@ module "frr" {
 
   router_id     = "172.19.0.1"
   listen_ranges = ["172.19.0.0/16", "fc00:f853:ccd:e793::/64"]
-  local_asn     = 64513 # the cluster's bgp.peer_asn
-  peer_asn      = 64512 # the cluster's bgp.local_asn
 }
 ```
 
