@@ -19,6 +19,7 @@ repos:
     hooks:
       - id: terraform-fmt
         name: terraform fmt
-        entry: terraform fmt -check
+        # terraform fmt takes a single path, so check the staged files one by one.
+        entry: bash -c 'printf "%s\0" "$@" | xargs -0 -n1 terraform fmt -check' --
         language: system
         files: \.(tf|tfvars|tftest\.hcl)$
