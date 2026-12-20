@@ -85,9 +85,9 @@ variable "nethsm_provisioner_image_tag" {
 }
 
 variable "nethsm_port" {
-  description = "Port of the test instance, published on 127.0.0.1 of the Docker host."
+  description = "Port of the test instance, published on 127.0.0.1 of the Docker host. Not 8443, which the kms-auth entrypoint publishes."
   type        = number
-  default     = 8443
+  default     = 8444
 }
 
 variable "nethsm" {

@@ -7,7 +7,13 @@ output "container_name" {
 
 output "unsupported" {
   description = "Settings the container backend cannot honour (empty on Docker); see the container/run module."
-  value       = try(module.kms[0].unsupported, [])
+  value = distinct(concat(
+    try(module.kms[0].unsupported, []),
+    try(module.auth[0].unsupported, []),
+    try(module.auth_setup[0].unsupported, []),
+    try(module.nethsm[0].unsupported, []),
+    try(module.nethsm_provisioner[0].unsupported, []),
+  ))
 }
 
 output "network_name" {
