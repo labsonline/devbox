@@ -64,7 +64,7 @@ variable "tsig_secrets" {
   sensitive   = true
 
   validation {
-    condition     = alltrue([for s in values(var.tsig_secrets) : can(base64decode(s))])
+    condition     = alltrue([for s in values(var.tsig_secrets) : length(s) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", s))])
     error_message = "every TSIG secret must be base64."
   }
 }
@@ -75,7 +75,7 @@ variable "rndc_secret" {
   sensitive   = true
 
   validation {
-    condition     = can(base64decode(var.rndc_secret))
+    condition     = length(var.rndc_secret) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", var.rndc_secret))
     error_message = "rndc_secret must be base64."
   }
 }
