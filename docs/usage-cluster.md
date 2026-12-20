@@ -145,12 +145,16 @@ module "cluster" {
   enable_dnsmasq    = true
   dnsmasq_domain    = "sandbox.example.com"
   dnsmasq_interface = "oam"
+
+  # The identity that may change the objects the admission policy locks.
+  admission_gitops_user      = "system:serviceaccount:projectsveltos:sveltos-applier"
+  admission_breakglass_group = "sandbox:breakglass"
 }
 ```
 
 The module renders a `cluster.yaml` into `output_dir`, runs `k0sctl apply`, and fetches the kubeconfig with mode 0600. The rendered file holds SSH key paths, and with `vrrp_auth_pass` or `bgp_password_b64` set it holds those secrets too, so keep `output_dir` out of git. A host's SSH port is `ssh_port` (default 22). `terraform destroy` runs `k0sctl reset --force`, which removes k0s from every host.
 
-One host answers dnsmasq: `enable_dnsmasq` runs a single dnsmasq per host, so a second cluster on the same host conflicts on port 53. With `enable_admission`, `admission_gitops_user = null` removes the GitOps exemption, so only `admission_breakglass_group` can then change protected namespaces: keep that group reachable.
+One host answers dnsmasq: `enable_dnsmasq` runs a single dnsmasq per host, so a second cluster on the same host conflicts on port 53. With `enable_admission`, `admission_gitops_user = null` removes the GitOps exemption, so nobody can change the locked objects through the API. The policy is a static manifest, so lifting it takes access to the controller host, which `kubectl debug` does not give. `admission_breakglass_group` only skips the `deny-node-access-pods` policy, so keep that group reachable if you need it.
 
 Host roles are `controller`, `controller+worker` and `worker`. `external_address` is the name clients use for the API and goes into the certificate; it defaults to the first virtual IP, or the controller's address.
 

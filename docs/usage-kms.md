@@ -60,7 +60,7 @@ module "nethsm" {
 }
 ```
 
-The `nethsm` output then gives the `address` that containers on the Cosmian network use, and the `host_address` for the Docker host. BIND (`dnssec_hsm`) and NetBird (`nethsm`) are not on the Cosmian network, so `address` (`nethsm:8443`) does not resolve from them: give them the host-reachable form, such as `host.docker.internal:<port>` or the `host_address`.
+The `nethsm` output then gives the `address` that containers on the Cosmian network use, and the `host_address` for the Docker host. BIND (`dnssec_hsm`) and NetBird (`nethsm`) are not on the Cosmian network, so `address` (`nethsm:8443`) does not resolve from them: give them the host-reachable form, `host.docker.internal:<nethsm_port>`. Do not pass `host_address`: it is `127.0.0.1:<port>`, which is the other container's own loopback. The test instance publishes on the Docker host's loopback only, which Docker Desktop reaches through `host.docker.internal`; on a Linux host, BIND in its default host network mode can use `host_address`, and anything else needs a real NetHSM.
 
 > [!WARNING]
 > The NetHSM test image is for testing only. Its certificate is self-signed, and it is not a substitute for a real NetHSM or a hardware-backed one.
