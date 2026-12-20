@@ -7,6 +7,10 @@ resource "terraform_data" "checks" {
       condition     = local.hsm || var.encryption_key != null
       error_message = "encryption_key is required unless nethsm is set."
     }
+    precondition {
+      condition     = !local.hsm || var.encryption_key != null || var.generate_store_key
+      error_message = "nethsm without encryption_key generates a new store key, which orphans existing data. Set generate_store_key = true to allow it, or supply the current encryption_key to import it."
+    }
   }
 }
 
@@ -76,13 +80,14 @@ module "data_volume" {
 module "setup" {
   source = "../../container/run"
 
-  backend      = var.container_backend
-  name         = "netbird-setup"
-  image        = module.setup_image.image_id
-  network_mode = var.container_backend == "docker" ? "none" : null
-  must_run     = false
-  attach       = true
-  command      = ["sh", "-ec", "chown -R 65532:65532 /data && chmod 755 /data"]
+  backend        = var.container_backend
+  name           = "netbird-setup"
+  image          = module.setup_image.image_id
+  image_revision = module.setup_image.image_revision
+  network_mode   = var.container_backend == "docker" ? "none" : null
+  must_run       = false
+  attach         = true
+  command        = ["sh", "-ec", "chown -R 65532:65532 /data && chmod 755 /data"]
 
   volumes = [{ volume_name = module.data_volume.name, container_path = "/data" }]
 }
@@ -94,15 +99,23 @@ module "hsm_init" {
   source     = "../../container/run"
   depends_on = [module.setup]
 
-  backend      = var.container_backend
-  name         = "netbird-hsm-init"
-  image        = module.server_hsm_image[0].image_id
-  user         = "65532:65532"
-  entrypoint   = ["/usr/local/bin/netbird-start"]
-  command      = ["init"]
-  network_mode = var.container_backend == "docker" ? "bridge" : null
-  must_run     = false
-  attach       = true
+  backend        = var.container_backend
+  name           = "netbird-hsm-init"
+  image          = module.server_hsm_image[0].image_id
+  image_revision = module.server_hsm_image[0].image_revision
+  user           = "65532:65532"
+  entrypoint     = ["/usr/local/bin/netbird-start"]
+  command        = ["init"]
+  network_mode   = var.container_backend == "docker" ? "bridge" : null
+  must_run       = false
+  attach         = true
+
+  # Holds the administrator passphrase: no capabilities, no new privileges, nothing writable
+  # but the data volume and a small tmpfs for curl's credential file.
+  capabilities  = { drop = ["ALL"] }
+  security_opts = ["no-new-privileges:true"]
+  read_only     = true
+  tmpfs         = { "/tmp" = "rw,noexec,nosuid,size=1m,uid=65532,mode=0700" }
 
   env = concat(local.hsm_env, [
     "NETHSM_ADMIN_USERNAME=${local.hsm_admin}",
@@ -119,15 +132,16 @@ module "server" {
   source     = "../../container/run"
   depends_on = [module.setup, module.hsm_init, terraform_data.checks]
 
-  backend       = var.container_backend
-  name          = "netbird"
-  image         = local.hsm ? module.server_hsm_image[0].image_id : module.server_image.image_id
-  restart       = "unless-stopped"
-  user          = var.container_backend == "apple" ? "0:0" : "65532:65532"
-  security_opts = ["no-new-privileges:true"]
-  entrypoint    = local.hsm ? ["/usr/local/bin/netbird-start"] : null
-  command       = local.hsm ? ["run"] : ["--config", "/etc/netbird/config.yaml"]
-  env           = local.hsm ? local.hsm_env : null
+  backend        = var.container_backend
+  name           = "netbird"
+  image          = local.hsm ? module.server_hsm_image[0].image_id : module.server_image.image_id
+  image_revision = local.hsm ? module.server_hsm_image[0].image_revision : module.server_image.image_revision
+  restart        = "unless-stopped"
+  user           = var.container_backend == "apple" ? "0:0" : "65532:65532"
+  security_opts  = ["no-new-privileges:true"]
+  entrypoint     = local.hsm ? ["/usr/local/bin/netbird-start"] : null
+  command        = local.hsm ? ["run"] : ["--config", "/etc/netbird/config.yaml"]
+  env            = local.hsm ? local.hsm_env : null
   # The decrypted key and the rendered configuration live here and nowhere else.
   tmpfs = local.hsm ? { "/run/netbird" = "rw,noexec,nosuid,size=1m,uid=65532,mode=0700" } : null
 
@@ -166,12 +180,13 @@ module "server" {
 module "dashboard" {
   source = "../../container/run"
 
-  backend       = var.container_backend
-  name          = "dashboard"
-  image         = module.dashboard_image.image_id
-  restart       = "unless-stopped"
-  security_opts = ["no-new-privileges:true"]
-  env           = [for k, v in local.dashboard_env : "${k}=${v}"]
+  backend        = var.container_backend
+  name           = "dashboard"
+  image          = module.dashboard_image.image_id
+  image_revision = module.dashboard_image.image_revision
+  restart        = "unless-stopped"
+  security_opts  = ["no-new-privileges:true"]
+  env            = [for k, v in local.dashboard_env : "${k}=${v}"]
 
   # No `user`: supervisord in this image requires root
   capabilities = {

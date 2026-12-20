@@ -8,7 +8,8 @@
 #         NETBIRD_STORE_KEY, else a random one) and keep only the ciphertext there.
 #   run   With the operator only: decrypt the key, render the configuration into a tmpfs
 #         and start the server. The plaintext key never touches a disk.
-# Passphrases must not contain quotes or backslashes: they are written to a curl config.
+# Usernames and passphrases must not contain control characters, quotes or backslashes:
+# they are written to a curl config file.
 set -Eeuo pipefail
 
 readonly wrapped=/var/lib/netbird/store.key.enc
@@ -55,13 +56,20 @@ wait_ready() {
 init() {
   : "${NETHSM_ADMIN_USERNAME:?NETHSM_ADMIN_USERNAME is not set}"
   : "${NETHSM_ADMIN_PASSPHRASE:?NETHSM_ADMIN_PASSPHRASE is not set}"
-  local key=${NETHSM_KEY_ID} plain iv resp
+  local key=${NETHSM_KEY_ID} plain iv resp code
   wait_ready
-  if ! admin "${api}/keys/${key}" >/dev/null 2>&1; then
+  # Only a 404 means the key is missing; bad credentials, TLS or server errors must stop
+  # the step instead of generating a second key.
+  code=$(admin "${api}/keys/${key}" -o /dev/null -w '%{http_code}' 2>/dev/null || true)
+  case ${code} in
+  200) ;;
+  404)
     log "creating the AES key ${key} on the NetHSM"
     admin "${api}/keys/generate" -d "$(jq -cn --arg id "${key}" \
       '{type: "Generic", length: 256, id: $id, mechanisms: ["AES_Encryption_CBC", "AES_Decryption_CBC"]}')" >/dev/null
-  fi
+    ;;
+  *) die "looking up the AES key ${key} answered HTTP ${code:-none}, not 200 or 404" ;;
+  esac
   if [[ -s ${wrapped} ]]; then
     log "the store key is already wrapped"
     return 0
@@ -94,6 +102,8 @@ run() {
     printf '%s\n' "${conf}" >"${rendered}"
   )
   unset plain conf NETHSM_OPERATOR_PASSPHRASE
+  # exec does not run the EXIT trap, so remove the credential file here.
+  rm -f "${auth}"
   exec /go/bin/netbird-server --config "${rendered}"
 }
 
@@ -114,7 +124,8 @@ main() {
   : "${NETHSM_OPERATOR_USERNAME:?NETHSM_OPERATOR_USERNAME is not set}"
   : "${NETHSM_OPERATOR_PASSPHRASE:?NETHSM_OPERATOR_PASSPHRASE is not set}"
   api="https://${NETHSM_URL}/api/v1"
-  auth=$(mktemp)
+  # The tmpfs of the server container when there is one, otherwise /tmp.
+  auth=$(mktemp -p "$([[ -d /run/netbird && -w /run/netbird ]] && echo /run/netbird || echo "${TMPDIR:-/tmp}")")
   trap 'rm -f "${auth}"' EXIT
   curl_args=(-sS --fail-with-body --connect-timeout 10 -H "Content-Type: application/json")
   [[ ${NETHSM_INSECURE:-false} == true ]] && curl_args+=(-k)

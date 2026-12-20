@@ -2,17 +2,28 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "domain_name" {
-  description = "NetBird is server at vpn.<domain_name>."
+  description = "NetBird is served at vpn.<domain_name>."
   type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name))
+    error_message = "domain_name must be a lower-case domain name such as example.com."
+  }
 }
 
 variable "auth_secret" {
-  type      = string
-  sensitive = true
+  description = "Shared secret for the relay authentication. At least 16 printable characters without quotes or backslashes."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[!#-&(-\\[\\]-~]{16,}$", var.auth_secret))
+    error_message = "auth_secret must be at least 16 printable characters without spaces, quotes or backslashes."
+  }
 }
 
 variable "encryption_key" {
-  description = "base64 of 32 bytes. Changing it orphans the existing store. Optional with nethsm: null generates one inside the init step, and a given one is imported on the first start only."
+  description = "base64 of 32 bytes. Changing it orphans the existing store. Optional with nethsm: null generates one inside the init step (only with generate_store_key), and a given one is imported on the first start only. A given key is stored in plaintext in the Terraform state and in the init container's environment."
   type        = string
   default     = null
   sensitive   = true
@@ -23,16 +34,25 @@ variable "encryption_key" {
   }
 }
 
+variable "generate_store_key" {
+  description = "Allow nethsm without encryption_key, so the init step generates a random store key. Enabling nethsm on a deployment that already has data under a different key orphans that data, and a generated key is unrecoverable if the HSM is lost, so this must be set on purpose."
+  type        = bool
+  default     = false
+}
+
 variable "nethsm" {
   description = <<-EOT
-    Opt-in: keep the store encryption key wrapped by an AES key on a NetHSM, so that its
-    plaintext is never in the Terraform state, the uploaded configuration or a disk. null
-    keeps today's behaviour and encryption_key is then required.
+    Opt-in: keep the store encryption key wrapped by an AES key on a NetHSM, so that, when
+    the init step generates the key (generate_store_key), its plaintext is never in the
+    Terraform state, the uploaded configuration or a disk. A key you supply as
+    encryption_key is stored in plaintext in the state and passed to the init container.
+    null keeps today's behaviour and encryption_key is then required.
       - address: host:port the containers can reach, such as host.docker.internal:8443.
       - ca_cert: PEM of the CA that signed the NetHSM's certificate; null uses the system
         trust. insecure skips the checks (needed for the self-signed test instance).
       - administrator_*: used once, by the init step, to create the AES key. The server
-        gets the operator only. Passphrases must not contain quotes or backslashes.
+        gets the operator only. Usernames and passphrases must be printable characters
+        without quotes or backslashes, because they are written to a curl config file.
       - key_id: the AES key; created when missing.
   EOT
   type = object({
@@ -50,39 +70,57 @@ variable "nethsm" {
 
   validation {
     condition = var.nethsm == null ? true : alltrue([
-      for p in [var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase] : !can(regex("[\"\\\\]", p))
+      for p in [
+        var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase,
+        var.nethsm.operator_username, var.nethsm.administrator_username,
+      ] : can(regex("^[^[:cntrl:]\"\\\\]+$", p))
     ])
-    error_message = "nethsm passphrases must not contain quotes or backslashes."
+    error_message = "nethsm usernames and passphrases must not contain control characters, quotes or backslashes."
   }
 }
 
 variable "server_image_tag" {
-  type    = string
-  default = "0.85.1"
+  description = "Tag of the netbirdio/netbird-server image."
+  type        = string
+  default     = "0.85.1"
 }
 
 variable "dashboard_image_tag" {
-  type    = string
-  default = "v2.102.1"
+  description = "Tag of the netbirdio/dashboard image."
+  type        = string
+  default     = "v2.102.1"
 }
 
 variable "network_name" {
-  type    = string
-  default = "netbird"
+  description = "Name of the network NetBird and Traefik share."
+  type        = string
+  default     = "netbird"
 }
 
 variable "network_label" {
-  type = string
+  description = "Value of the network_label label on the network, so Traefik can find it."
+  type        = string
 }
 
 variable "subnet" {
   description = "Subnet of the network. Traefik takes host number 10."
   type        = string
+
+  validation {
+    condition     = can(cidrhost(var.subnet, 10))
+    error_message = "subnet must be a CIDR with room for host number 10."
+  }
 }
 
 variable "stun_port" {
-  type    = number
-  default = 3478
+  description = "UDP port of the STUN server, published on the host."
+  type        = number
+  default     = 3478
+
+  validation {
+    condition     = var.stun_port >= 1 && var.stun_port <= 65535 && floor(var.stun_port) == var.stun_port
+    error_message = "stun_port must be a port number."
+  }
 }
 
 variable "container_backend" {
