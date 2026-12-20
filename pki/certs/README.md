@@ -2,7 +2,7 @@
 
 **Module:** `pki/certs`
 **Source:** `git::https://github.com/labsonline/devbox.git//pki/certs?ref=main`
-**Requires:** Terraform >= 1.4; `tls` ~> 4.0; `local` ~> 2.5
+**Requires:** Terraform >= 1.5; `tls` ~> 4.0; `local` ~> 2.5
 
 ## Description
 
@@ -33,16 +33,16 @@ module "certs" {
 }
 ```
 
-Leaf names may contain letters, digits, `_` and `-`. They must not be `ca`, `ca-bundle`, `intermediate`, `intermediate-full` or `root`, and must not end in `-key`, because they would collide with the written files.
+Leaf names may contain letters, digits, `_` and `-`. They must not be `ca`, `ca-bundle`, `intermediate`, `intermediate-full` or `root`, and must not end in `-key`, because they would collide with the written files. The check ignores case, because the default macOS and Windows file systems do, so `CA` is rejected too, and two names that differ only by case are rejected. A `server` leaf needs a DNS name or an IP address, and an IPv6 address cannot carry a zone ID (`fe80::1%eth0`).
 
 ## Inputs
 
-| Name            | Type          | Default | Required | Description                                                                                                                       |
-| --------------- | ------------- | ------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `name`          | `string`      | -       | Yes      | Organization name, also used in the CA common names.                                                                              |
-| `leaves`        | `map(object)` | -       | Yes      | Leaf certificates by name. Each takes `common_name`, `usage` (`server` or `client`), and optional `dns_names` and `ip_addresses`. |
-| `output_dir`    | `string`      | -       | Yes      | Where PEM files are written. Keep it out of git.                                                                                  |
-| `mldsa_enabled` | `bool`        | `false` | No       | Also issue an ML-DSA (post-quantum) chain with OpenSSL 3.5 through `uv run files/mldsa.py`, written to `<output_dir>/mldsa`.      |
+| Name            | Type          | Default | Required | Description                                                                                                                                |
+| --------------- | ------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`          | `string`      | -       | Yes      | Organization name, also used in the CA common names.                                                                                       |
+| `leaves`        | `map(object)` | -       | Yes      | Leaf certificates by name. The name is the file name stem, so it is checked without regard to case.                                        |
+| `output_dir`    | `string`      | -       | Yes      | Where PEM files are written. Keep it out of git.                                                                                           |
+| `mldsa_enabled` | `bool`        | `false` | No       | Also issue a post-quantum (ML-DSA) chain into <output_dir>/mldsa with the same leaves. Needs OpenSSL 3.5 or later and uv with Python 3.14. |
 
 ## Outputs
 
@@ -51,6 +51,7 @@ Leaf names may contain letters, digits, `_` and `-`. They must not be `ca`, `ca-
 | `ca_bundle`    | Intermediate and root CA certificates as one PEM string.                                |
 | `certificates` | Map of leaf name to `cert` and `key` PEM strings. Sensitive.                            |
 | `files`        | Paths of the written files: `ca`, `certs` and `keys` (the last two keyed by leaf name). |
+| `mldsa_files`  | Paths of the ML-DSA chain and leaves, or null when mldsa_enabled is false.              |
 
 ## Resources Created
 
@@ -69,4 +70,14 @@ Leaf names may contain letters, digits, `_` and `-`. They must not be `ca`, `ca-
 - The private keys of the root, the intermediate and every leaf are in the Terraform state, and the intermediate key signs every leaf. Keep the state private, and keep `output_dir` out of git.
 - `certificates` is sensitive. Pass `ca_bundle` and the leaf `cert` and `key` values straight into the modules that consume them, as the usage guide shows.
 - Changing a leaf reissues only that leaf. Changing `name` changes the CA subject names, so the CA certificates are reissued and every leaf follows.
-- To keep the issuing CA key out of Terraform state, create an issuing CA inside Cosmian KMS and sign it under this chain. The runbook describes the steps.
+- To keep an issuing CA key out of Terraform state, create the issuing CA inside Cosmian KMS. The runbook describes the steps and what it has not verified.
+- `output_dir` is created with mode 0700 because it holds the private keys.
+- With `mldsa_enabled`, `uv run files/mldsa.py` writes a second chain to `<output_dir>/mldsa` with OpenSSL 3.5 or later (RSA keeps using the `tls` provider). It needs `uv` and Python 3.14, which `uv` downloads on the first run, so an offline first run fails. It only issues what is missing, changed or within 30 days of expiry, and the module re-runs it once a month (the month is a trigger, which is why `plantimestamp` needs Terraform 1.5). Reissue by hand with `terraform apply -replace='module.certs.terraform_data.mldsa[0]'`. Changing `name` makes the ML-DSA run stop with "NAME changed; delete ca.pem", because replacing the root means trusting it again everywhere; delete `<output_dir>/mldsa/ca.pem` when you mean it. `mldsa_files` lists the written paths.
+
+## Development
+
+Run the tests of the ML-DSA script from `files/`. They skip themselves unless OpenSSL 3.5 or later is on the path:
+
+```bash
+cd files && uv run --python 3.14 python -m unittest
+```

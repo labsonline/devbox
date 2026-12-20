@@ -5,7 +5,7 @@
 # requires-python = ">=3.14"
 # dependencies = []
 # ///
-"""Issue the ML-DSA CA chain and leaf certificates described in CERT.md.
+"""Issue the ML-DSA CA chain and leaf certificates described in the module README.
 
 ML-DSA-87 signs the root and intermediate CAs, ML-DSA-65 the leaves. Reruns are
 safe: an existing CA key is never overwritten, and a certificate is reissued only
@@ -54,6 +54,19 @@ class PkiError(Exception):
     """A problem the operator has to resolve."""
 
 
+class OpenSslError(PkiError):
+    """An openssl invocation that exited non-zero."""
+
+    def __init__(self, message: str, returncode: int) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
+# `openssl verify` exits with 2 when the certificate does not verify; any other
+# failure (a broken configuration, a missing file) is not a verdict.
+VERIFY_FAILED = 2
+
+
 @dataclass(frozen=True)
 class Leaf:
     name: str
@@ -69,14 +82,25 @@ def parse_leaves(raw: str) -> list[Leaf]:
     except (json.JSONDecodeError, AttributeError) as error:
         raise PkiError(f"LEAVES must be a JSON object: {error}") from error
 
-    return [parse_leaf(name, spec) for name, spec in sorted(items)]
+    parsed = [parse_leaf(name, spec) for name, spec in sorted(items)]
+    # Filesystems such as macOS APFS ignore case, so "Web" and "web" collide.
+    names: dict[str, str] = {}
+    for leaf in parsed:
+        other = names.setdefault(leaf.name.lower(), leaf.name)
+        if other != leaf.name:
+            raise PkiError(
+                f"leaf names {other!r} and {leaf.name!r} differ only by case"
+            )
+    return parsed
 
 
 def parse_leaf(name: str, spec: dict) -> Leaf:
+    # Compare in lower case: on a case-insensitive filesystem "CA" is ca.pem.
+    folded = name.lower()
     if (
         not re.fullmatch(r"[A-Za-z0-9_-]+", name)
-        or name in RESERVED
-        or name.endswith("-key")
+        or folded in RESERVED
+        or folded.endswith("-key")
     ):
         raise PkiError(f"leaf name {name!r} is reserved or not a safe file name")
     usage = spec.get("usage")
@@ -91,12 +115,17 @@ def parse_leaf(name: str, spec: dict) -> Leaf:
         # A comma or newline would add entries to the OpenSSL extension file.
         if not re.fullmatch(r"[A-Za-z0-9*._-]+", dns):
             raise PkiError(f"{name}: invalid DNS name {dns!r}")
+    ips = spec.get("ip_addresses") or []
+    for ip in ips:
+        # A zone ID such as "fe80::1%eth0" parses but is not valid in a SAN.
+        if "%" in str(ip):
+            raise PkiError(f"{name}: IPv6 zone IDs are not allowed: {ip!r}")
     try:
-        addresses = [
-            str(ipaddress.ip_address(ip)) for ip in spec.get("ip_addresses") or []
-        ]
+        addresses = [str(ipaddress.ip_address(ip)) for ip in ips]
     except ValueError as error:
-        raise PkiError(f"{name}: {error}") from error
+        raise PkiError(f"{name}: invalid IP address: {error}") from error
+    if usage == "server" and not dns_names and not addresses:
+        raise PkiError(f"{name}: a server leaf needs a DNS name or an IP address")
 
     san = ",".join([f"DNS:{d}" for d in dns_names] + [f"IP:{a}" for a in addresses])
     return Leaf(name, common_name, USAGES[usage], san)
@@ -148,8 +177,8 @@ class Pki:
         except FileNotFoundError as error:
             raise PkiError(f"{self.openssl} not found") from error
         except subprocess.CalledProcessError as error:
-            raise PkiError(
-                f"openssl {args[0]} failed: {error.stderr.strip()}"
+            raise OpenSslError(
+                f"openssl {args[0]} failed: {error.stderr.strip()}", error.returncode
             ) from error
         return result.stdout
 
@@ -167,9 +196,17 @@ class Pki:
     def verifies(self, cert: Path, *chain: str) -> bool:
         try:
             self.ssl("verify", "-x509_strict", *chain, str(cert))
-        except PkiError:
-            return False
+        except OpenSslError as error:
+            if error.returncode == VERIFY_FAILED:
+                return False
+            raise
         return True
+
+    def pair_matches(self, cert: Path, key: Path) -> bool:
+        """True when the certificate was issued for this private key."""
+        from_cert = self.ssl("x509", "-in", str(cert), "-noout", "-pubkey")
+        from_key = self.ssl("pkey", "-in", str(key), "-pubout")
+        return from_cert == from_key
 
     def generate_key(self, algorithm: str, path: Path) -> None:
         self.ssl("genpkey", *SEED_ONLY, "-algorithm", algorithm, "-out", str(path))
@@ -201,6 +238,8 @@ class Pki:
         key = self.ca_key("ca")
         cert = self.output / ROOT_CERT
         if cert.exists():
+            if not self.pair_matches(cert, key):
+                raise PkiError(f"{cert.name} was not issued for {key.name}")
             # Replacing the root means trusting it again everywhere, so only warn.
             if self.recorded("ca") not in (None, subj):
                 raise PkiError("NAME changed; delete ca.pem to reissue the root CA")
@@ -225,6 +264,7 @@ class Pki:
         current = (
             cert.exists()
             and self.recorded("intermediate") in (None, subj)
+            and self.pair_matches(cert, key)
             and self.verifies(cert, "-CAfile", str(root))
             and self.days_left(cert) >= INTERMEDIATE_RENEW_DAYS
         )
@@ -257,6 +297,7 @@ class Pki:
             cert.exists()
             and key.exists()
             and self.recorded(leaf.name) == spec
+            and self.pair_matches(cert, key)
             and self.verifies(cert, *chain)
             and self.days_left(cert) >= LEAF_RENEW_DAYS
         ):
@@ -271,7 +312,10 @@ class Pki:
         if leaf.san:
             extensions.append(f"subjectAltName={leaf.san}")
 
-        # Build both files aside so that a failure keeps the old pair.
+        # Build both files aside so that a failure keeps the old pair. The two
+        # renames below are not one atomic step; a crash between them leaves a
+        # key that no longer matches the certificate, which pair_matches() finds
+        # on the next run and reissues.
         with tempfile.TemporaryDirectory(dir=self.output) as tmp:
             new_key, new_cert = Path(tmp) / key.name, Path(tmp) / cert.name
             self.generate_key("ML-DSA-65", new_key)

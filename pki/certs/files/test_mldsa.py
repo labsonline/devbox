@@ -6,11 +6,24 @@ Run from this directory: uv run --python 3.14 python -m unittest
 """
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 import mldsa
+
+
+def openssl_supported() -> bool:
+    """True when the openssl on PATH can issue ML-DSA certificates."""
+    try:
+        mldsa.Pki(Path(".")).check_version()
+    except mldsa.PkiError:
+        return False
+    return True
+
+
+needs_openssl = unittest.skipUnless(openssl_supported(), "needs OpenSSL 3.5 or later")
 
 SERVER = {
     "common_name": "kms.example.com",
@@ -35,12 +48,25 @@ class ParseTests(unittest.TestCase):
             {"web": {**CLIENT, "usage": "both"}},
             {"web": {**SERVER, "dns_names": ["a,DNS:b"]}},
             {"web": {**SERVER, "ip_addresses": ["not-an-ip"]}},
+            {"web": {**SERVER, "ip_addresses": ["fe80::1%eth0"]}},
+            {"web": {"common_name": "web", "usage": "server"}},
         ]
         for spec in bad:
             with self.subTest(spec=spec), self.assertRaises(mldsa.PkiError):
                 mldsa.parse_leaves(json.dumps(spec))
 
+    def test_rejects_reserved_names_in_any_case(self) -> None:
+        # On a case-insensitive filesystem these overwrite the CA files.
+        for name in ("CA", "Root", "Intermediate", "Ca-Bundle", "foo-KEY", "Web-Key"):
+            with self.subTest(name=name), self.assertRaises(mldsa.PkiError):
+                mldsa.parse_leaves(json.dumps({name: CLIENT}))
 
+    def test_rejects_names_that_differ_only_by_case(self) -> None:
+        with self.assertRaises(mldsa.PkiError):
+            mldsa.parse_leaves(json.dumps({"Web": CLIENT, "web": CLIENT}))
+
+
+@needs_openssl
 class IssueTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -82,6 +108,31 @@ class IssueTests(unittest.TestCase):
         (self.dir / "intermediate.pem").unlink()
         self.pki.run("Test", leaves(server=SERVER))
         self.assertEqual(key, self.read("intermediate-key.pem"))
+
+    def test_mismatched_key_is_reissued(self) -> None:
+        # A crash between the two renames leaves a key that does not fit.
+        server = self.read("server.pem")
+        shutil.copyfile(self.dir / "client-key.pem", self.dir / "server-key.pem")
+        self.pki.run("Test", leaves(server=SERVER, client=CLIENT))
+        self.assertNotEqual(server, self.read("server.pem"))
+        cert, key = self.dir / "server.pem", self.dir / "server-key.pem"
+        self.assertTrue(self.pki.pair_matches(cert, key))
+
+    def test_root_that_does_not_fit_its_key_is_an_error(self) -> None:
+        shutil.copyfile(self.dir / "intermediate-key.pem", self.dir / "ca-key.pem")
+        with self.assertRaises(mldsa.PkiError):
+            self.pki.run("Test", leaves(server=SERVER))
+
+    def test_verify_failure_is_false_but_tool_errors_are_raised(self) -> None:
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other)
+        mldsa.Pki(other / "mldsa").run("Other", leaves(server=SERVER))
+        chain = ["-CAfile", str(other / "mldsa" / "ca.pem")]
+        self.assertFalse(self.pki.verifies(self.dir / "server.pem", *chain))
+
+        broken = mldsa.Pki(self.dir, openssl=shutil.which("false") or "false")
+        with self.assertRaises(mldsa.OpenSslError):
+            broken.verifies(self.dir / "server.pem", *chain)
 
     def test_missing_ca_key_is_never_replaced(self) -> None:
         (self.dir / "ca-key.pem").unlink()

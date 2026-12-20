@@ -66,18 +66,22 @@ resource "local_file" "ca" {
   filename        = "${var.output_dir}/ca-bundle.pem"
   content         = local.ca_bundle
   file_permission = "0644"
+  # The directory also holds private keys, so create it for the owner only.
+  directory_permission = "0700"
 }
 
 resource "local_file" "cert" {
-  for_each        = var.leaves
-  filename        = "${var.output_dir}/${each.key}.pem"
-  content         = tls_locally_signed_cert.leaf[each.key].cert_pem
-  file_permission = "0644"
+  for_each             = var.leaves
+  filename             = "${var.output_dir}/${each.key}.pem"
+  content              = tls_locally_signed_cert.leaf[each.key].cert_pem
+  file_permission      = "0644"
+  directory_permission = "0700"
 }
 
 resource "local_sensitive_file" "key" {
-  for_each        = var.leaves
-  filename        = "${var.output_dir}/${each.key}-key.pem"
-  content         = tls_private_key.this[each.key].private_key_pem
-  file_permission = "0600"
+  for_each             = var.leaves
+  filename             = "${var.output_dir}/${each.key}-key.pem"
+  content              = tls_private_key.this[each.key].private_key_pem
+  file_permission      = "0600"
+  directory_permission = "0700"
 }

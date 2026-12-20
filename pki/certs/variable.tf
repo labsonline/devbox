@@ -7,6 +7,7 @@ variable "name" {
 }
 
 variable "leaves" {
+  description = "Leaf certificates by name. The name is the file name stem, so it is checked without regard to case. usage is server or client; a server leaf needs a DNS name or an IP address."
   type = map(object({
     common_name  = string
     usage        = string # "server" or "client"
@@ -22,9 +23,27 @@ variable "leaves" {
   validation {
     condition = alltrue([
       for name in keys(var.leaves) :
-      !contains(["ca", "ca-bundle", "intermediate", "intermediate-full", "root"], name) && !endswith(name, "-key")
+      !contains(["ca", "ca-bundle", "intermediate", "intermediate-full", "root"], lower(name)) && !endswith(lower(name), "-key")
     ])
-    error_message = "leaf names must not be ca, ca-bundle, intermediate, intermediate-full or root, or end in -key"
+    error_message = "leaf names must not be ca, ca-bundle, intermediate, intermediate-full or root, or end in -key (in any case: macOS and Windows file systems ignore case)"
+  }
+
+  validation {
+    condition     = length(distinct([for name in keys(var.leaves) : lower(name)])) == length(var.leaves)
+    error_message = "leaf names must differ by more than case"
+  }
+
+  validation {
+    condition = alltrue([
+      for l in var.leaves :
+      l.usage != "server" || length(l.dns_names) + length(l.ip_addresses) > 0
+    ])
+    error_message = "a server leaf needs at least one DNS name or IP address"
+  }
+
+  validation {
+    condition     = alltrue([for l in var.leaves : alltrue([for ip in l.ip_addresses : !strcontains(ip, "%")])])
+    error_message = "IPv6 zone IDs (fe80::1%eth0) are not valid in a certificate"
   }
 
   validation {
@@ -39,6 +58,7 @@ variable "output_dir" {
 }
 
 variable "mldsa_enabled" {
-  type    = bool
-  default = false
+  description = "Also issue a post-quantum (ML-DSA) chain into <output_dir>/mldsa with the same leaves. Needs OpenSSL 3.5 or later and uv with Python 3.14."
+  type        = bool
+  default     = false
 }

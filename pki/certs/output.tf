@@ -22,3 +22,14 @@ output "files" {
     keys  = { for k, v in local_sensitive_file.key : k => v.filename }
   }
 }
+
+output "mldsa_files" {
+  description = "Paths of the ML-DSA chain and leaves, or null when mldsa_enabled is false."
+  value = var.mldsa_enabled ? {
+    ca           = "${var.output_dir}/mldsa/ca.pem"
+    intermediate = "${var.output_dir}/mldsa/intermediate-full.pem"
+    certs        = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}.pem" }
+    keys         = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}-key.pem" }
+  } : null
+  depends_on = [terraform_data.mldsa]
+}
