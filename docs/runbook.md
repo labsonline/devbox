@@ -57,7 +57,7 @@ On the machine that runs Terraform:
 
 - Terraform 1.6 or later, `uv`, `kubectl`, and a container engine: Docker, [Podman](podman.md) or [Apple container](apple-container.md).
 - `k0sctl` for the persistent environment.
-- `jq`, to read Terraform outputs in the commands below.
+- `yq` (mikefarah, v4), to read Terraform outputs in the commands below.
 - A checkout of this repository next to your roots, as the [usage guide](usage.md#layout-of-a-root) lays out.
 - A filled-in `.env`, loaded with `source .env`. Start from [`.example.env`](../.example.env), which marks which variables each stack needs.
 
@@ -85,7 +85,7 @@ The local sandbox runs on one workstation. It is the fastest way to try a change
 
    ```bash
    docker logs traefik --tail 20     # no router conflicts
-   curl --cacert ../pki/ca-bundle.pem -sS -o /dev/null -w '%{http_code}\n' "$(terraform output -json kms | jq -r .url)"
+   curl --cacert ../pki/ca-bundle.pem -sS -o /dev/null -w '%{http_code}\n' "$(terraform output -json kms | yq -p json '.url')"
    ```
 
 3. **Cluster.** Create it with kind, or with Apple's `container` on macOS. See the [cluster guide](usage-cluster.md).
