@@ -107,12 +107,12 @@ locals {
     } : k2 => v2 if v2 != null }
   } : k => v if v != null } } if d.type == "wifi" }
 
-  wifis = { for name, d in local.devices : name => merge(local.device_common[name], {
+  wifis = { for name, d in local.devices : name => { for k, v in merge(local.device_common[name], {
     "set-name"          = name
     match               = { macaddress = d.mac }
     "regulatory-domain" = d.regulatory_domain
     "access-points"     = local.access_points[name]
-  }) if d.type == "wifi" }
+  }) : k => v if v != null } if d.type == "wifi" }
 
   netplan = { for k, v in {
     version   = 2
@@ -150,7 +150,7 @@ locals {
       path        = "/etc/ssh/sshd_config.d/90-user.conf"
       permissions = "0644"
       owner       = "root"
-      content     = "${local.file_header}DenyUsers ${join(" ", local.ssh_deny_users)}\n"
+      content     = "${local.file_header}PasswordAuthentication no\nDenyUsers ${join(" ", local.ssh_deny_users)}\n"
     }],
     var.ssh_ca_public_key == null ? [] : [
       {
@@ -286,7 +286,8 @@ locals {
     [["systemctl", "daemon-reload"]],
     [for u in local.enabled_units : ["systemctl", "enable", "--now", u]],
     length(var.systemd_manager) > 0 ? [["systemctl", "daemon-reexec"]] : [],
-    var.ssh_listen != null ? [["sh", "-c", "systemctl restart ssh.socket || systemctl restart ssh"]] : [],
+    # The drop-ins above always exist, so sshd always restarts to read them.
+    [["sh", "-c", "systemctl restart ssh.socket || systemctl restart ssh"]],
     # Runs in cloud-final, after packages, so the docker group exists.
     var.install_docker ? [["usermod", "-aG", "docker", "admin"]] : [],
   )
@@ -313,8 +314,10 @@ locals {
   common = {
     fqdn             = local.fqdn
     manage_etc_hosts = true
-    package_update   = true
-    package_upgrade  = true
+    # Also rewrites cloud-init's own sshd drop-in, which sorts before ours and would win.
+    ssh_pwauth      = false
+    package_update  = true
+    package_upgrade = true
     # timesyncd is configured by the seed's own drop-in (see write_files).
     ntp         = { enabled = false }
     write_files = local.write_files
@@ -362,9 +365,12 @@ locals {
       ssh      = { "install-server" = true, "allow-pw" = false }
       apt      = var.install_docker ? local.docker_apt : null
       packages = local.packages
+      # wipefs clears an old signature that would make pvcreate prompt, which a
+      # non-interactive install cannot answer. The disk is claimed on purpose.
       "late-commands" = var.data_disk == null ? [] : [
-        "pvcreate ${var.data_disk}",
-        "vgcreate openebs-vg ${var.data_disk}",
+        "wipefs --all --force '${var.data_disk}'",
+        "pvcreate --yes '${var.data_disk}'",
+        "vgcreate openebs-vg '${var.data_disk}'",
       ]
       "user-data" = { for k2, v2 in merge(local.common, {
         users = [local.admin_user]

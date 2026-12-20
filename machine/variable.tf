@@ -18,7 +18,7 @@ variable "output_dir" {
 }
 
 variable "iso_dir" {
-  description = "Directory that receives seed.iso. null puts it in the parent of output_dir, so output_dir holds only the files a server may expose (user-data, meta-data, network-config)."
+  description = "Directory that receives seed.iso. null puts it in the parent of output_dir, so serving output_dir does not publish the ISO. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
   type        = string
   default     = null
 }
@@ -35,6 +35,11 @@ variable "hostname" {
 variable "domain" {
   description = "Domain for the FQDN and the DOMAIN_NAME entry in /etc/environment."
   type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain))
+    error_message = "domain must be a lowercase DNS name such as lab.example.com."
+  }
 }
 
 variable "rescue_password_hash" {
@@ -68,6 +73,11 @@ variable "install_disk" {
   description = "Autoinstall only: target disk, for example /dev/nvme0n1."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.install_disk == null ? true : can(regex("^/dev/[A-Za-z0-9/_.-]+$", var.install_disk))
+    error_message = "install_disk must be a device path such as /dev/nvme0n1."
+  }
 }
 
 variable "storage_layout" {
@@ -88,9 +98,19 @@ variable "reset_partition" {
 }
 
 variable "data_disk" {
-  description = "Autoinstall only: a second disk claimed for the openebs-vg volume group. null skips it."
+  description = "Autoinstall only: a second disk claimed for the openebs-vg volume group. It is wiped (wipefs --all) during the install. Must differ from install_disk. null skips it."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.data_disk == null ? true : can(regex("^/dev/[A-Za-z0-9/_.-]+$", var.data_disk))
+    error_message = "data_disk must be a device path such as /dev/sdb."
+  }
+
+  validation {
+    condition     = var.data_disk == null || var.data_disk != var.install_disk
+    error_message = "data_disk must not be the install_disk."
+  }
 }
 
 variable "kernel_flavor" {
@@ -141,9 +161,14 @@ variable "docker_apt_key_id" {
 }
 
 variable "sysctls" {
-  description = "Written to /etc/sysctl.d/99-seed.conf. The default lets BIND bind port 53 without root."
+  description = "Written to /etc/sysctl.d/99-seed.conf. Empty skips the file. A host that runs service/bind with network_mode = \"host\" needs { \"net.ipv4.ip_unprivileged_port_start\" = \"53\" }, which lets every unprivileged user bind ports 53 and up."
   type        = map(string)
-  default     = { "net.ipv4.ip_unprivileged_port_start" = "53" }
+  default     = {}
+
+  validation {
+    condition     = alltrue([for k, val in var.sysctls : can(regex("^[a-z0-9_.-]+$", k)) && can(regex("^[^\\n\\r]*$", val))])
+    error_message = "sysctls keys must be sysctl names and values must be single-line."
+  }
 }
 
 variable "network_devices" {
@@ -296,6 +321,11 @@ variable "ntp_pools" {
   description = "FallbackNTP of systemd-timesyncd, used when ntp_servers is empty or unreachable."
   type        = list(string)
   default     = ["0.ca.pool.ntp.org", "1.ca.pool.ntp.org", "2.ca.pool.ntp.org", "3.ca.pool.ntp.org"]
+
+  validation {
+    condition     = alltrue([for s in var.ntp_pools : can(regex("^[A-Za-z0-9.:_%-]+$", s))])
+    error_message = "ntp_pools entries must be host names or IP addresses without spaces."
+  }
 }
 
 variable "timezone" {
@@ -325,6 +355,11 @@ variable "ssh_deny_extra_users" {
   description = "Names added to sshd DenyUsers. ubuntu and rescue are always denied and cannot be removed."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for u in var.ssh_deny_extra_users : can(regex("^[a-z_][a-z0-9_-]{0,31}$", u))])
+    error_message = "ssh_deny_extra_users entries must be Unix user names."
+  }
 }
 
 variable "ssh_ca_public_key" {
@@ -365,24 +400,44 @@ variable "dns_servers" {
   description = "DNS of systemd-resolved. Empty leaves it unset."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for s in var.dns_servers : can(regex("^[A-Za-z0-9.:_%-]+$", s))])
+    error_message = "dns_servers entries must be host names or IP addresses without spaces."
+  }
 }
 
 variable "dns_fallback_servers" {
   description = "FallbackDNS of systemd-resolved."
   type        = list(string)
   default     = ["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111", "2620:fe::9"]
+
+  validation {
+    condition     = alltrue([for s in var.dns_fallback_servers : can(regex("^[A-Za-z0-9.:_%-]+$", s))])
+    error_message = "dns_fallback_servers entries must be host names or IP addresses without spaces."
+  }
 }
 
 variable "dns_domains" {
   description = "Extra Domains of systemd-resolved. ~local and the domain are always set."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for s in var.dns_domains : can(regex("^~?[A-Za-z0-9._-]+$", s))])
+    error_message = "dns_domains entries must be DNS names, optionally with a leading ~."
+  }
 }
 
 variable "ntp_servers" {
   description = "NTP of systemd-timesyncd. Empty leaves it unset, so ntp_pools apply."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for s in var.ntp_servers : can(regex("^[A-Za-z0-9.:_%-]+$", s))])
+    error_message = "ntp_servers entries must be host names or IP addresses without spaces."
+  }
 }
 
 variable "systemd_manager" {
