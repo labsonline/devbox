@@ -312,7 +312,10 @@ def wait_or_clean_up(spec: dict[str, Any]) -> None:
             spec["name"],
             "\n".join((logs.stdout + logs.stderr).splitlines()[-30:]),
         )
-        remove_container(spec["name"])
+        if not os.environ.get(
+            "CONTAINER_DRIVER_KEEP"
+        ):  # set it to inspect a failed container
+            remove_container(spec["name"])
         raise
 
 
