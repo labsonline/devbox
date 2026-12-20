@@ -18,9 +18,11 @@ import argparse
 import base64
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import os
+import shutil
 import subprocess  # nosec B404 - the driver's whole job is running the container CLI
 import sys
 import tempfile
@@ -213,6 +215,8 @@ def cli(
     check: bool = True,
     quiet: bool = False,
     timeout: float | None = None,
+    env: dict[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the container CLI with an argument list.
 
@@ -222,7 +226,13 @@ def cli(
     LOG.debug("%s %s", CLI, " ".join(args))
     try:
         result = subprocess.run(
-            [CLI, *args], capture_output=True, text=True, check=False, timeout=timeout
+            [CLI, *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, **env} if env else None,
+            input=stdin,
+            timeout=timeout,
         )  # nosec B603 - argument list, no shell
     except subprocess.TimeoutExpired:
         result = subprocess.CompletedProcess(
@@ -535,17 +545,356 @@ def destroy(kind: str, spec: dict[str, Any]) -> None:
             prune_derived_images(spec["name"])
     elif kind in ("network", "volume"):
         delete_existing(kind, spec["name"])
+    elif kind == "cluster":
+        destroy_cluster(spec)
     elif kind == "image" and not spec.get("keep_locally"):
         delete_existing("image", spec["name"])
 
 
+# MARK: - cluster (container cluster)
+
+NODE_MANIFESTS = "/etc/kubernetes/manifests"
+APISERVER_MANIFEST = f"{NODE_MANIFESTS}/kube-apiserver.yaml"
+AUDIT_POLICY_DIR = "/etc/kubernetes/policies"
+AUDIT_POLICY_PATH = f"{AUDIT_POLICY_DIR}/audit-policy.yaml"
+AUDIT_LOG_DIR = "/var/log/kubernetes"
+
+
+def cluster_args(spec: dict[str, Any]) -> list[str]:
+    """Arguments of `container cluster create` for a cluster spec."""
+    args = ["cluster", "create", "--name", spec["name"]]
+    for flag, key in (
+        ("--cpus", "cpus"),
+        ("--memory", "memory"),
+        ("--node-image", "node_image"),
+        ("--scheme", "scheme"),
+        ("--max-concurrent-downloads", "max_concurrent_downloads"),
+    ):
+        if spec.get(key) is not None:
+            args += [flag, str(spec[key])]
+    if spec.get("cni_none"):
+        args += ["--cni", "NONE"]
+    for group in spec.get("workers") or []:
+        parts = [f"count={group.get('count') or 1}"]
+        parts += [f"{key}={group[key]}" for key in ("cpus", "memory") if group.get(key)]
+        args += ["--workers", ",".join(parts)]
+    if spec.get("shared_image_store"):
+        args.append("--shared-image-store")
+    return args
+
+
+def kubeconfig_env(spec: dict[str, Any]) -> dict[str, str]:
+    """Point the container CLI at the module's kubeconfig, never at ~/.kube/config."""
+    return {"KUBECONFIG": spec["kubeconfig"]}
+
+
+def find_cluster(name: str) -> dict[str, Any] | None:
+    """The cluster entry from `container cluster list`, or None."""
+    result = cli("cluster", "list", "--format", "json", check=False, quiet=True)
+    try:
+        entries = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    return next((entry for entry in entries if entry.get("id") == name), None)
+
+
+def cluster_info(name: str) -> dict[str, str]:
+    """API endpoint and the gateway of the network the control-plane node is on."""
+    entry = find_cluster(name)
+    if entry is None:
+        return {"endpoint": "", "gateway": ""}
+    addresses = [
+        address
+        for node in entry.get("status", {}).get("nodes", [])
+        for address in node.get("addresses", [])
+    ]
+    gateway = ""
+    result = cli("network", "ls", "--format", "json", check=False, quiet=True)
+    for network in json.loads(result.stdout or "[]"):
+        status = network.get("status", {})
+        subnet = status.get("ipv4Subnet")
+        if subnet and addresses:
+            if ipaddress.ip_address(addresses[0]) in ipaddress.ip_network(subnet):
+                gateway = status.get("ipv4Gateway", "")
+    fqdn = entry["configuration"].get("fqdn") or f"{name}"
+    return {"endpoint": f"https://{fqdn}:6443", "gateway": gateway}
+
+
+def ensure_cluster(spec: dict[str, Any]) -> None:
+    """Create the cluster when missing or stopped; keep a running one as it is."""
+    config = Path(spec["kubeconfig"])
+    config.parent.mkdir(parents=True, exist_ok=True)
+    existing = find_cluster(spec["name"])
+    if existing is not None and existing.get("status", {}).get("state") == "running":
+        if not config.exists():
+            cli(
+                "cluster",
+                "write-config",
+                "--name",
+                spec["name"],
+                "--kubeconfig",
+                str(config),
+            )
+            config.chmod(0o600)
+        return
+    if existing is not None:
+        cli(
+            "cluster",
+            "delete",
+            "--name",
+            spec["name"],
+            env=kubeconfig_env(spec),
+            check=False,
+        )
+    previous = os.umask(0o077)  # the kubeconfig holds client credentials
+    try:
+        result = cli(*cluster_args(spec), env=kubeconfig_env(spec), check=False)
+    finally:
+        os.umask(previous)
+    if result.returncode != 0:
+        LOG.error("cluster create failed: %s", result.stderr.strip()[-600:])
+        # Terraform skips destroy provisioners when creation failed.
+        if not os.environ.get("CONTAINER_DRIVER_KEEP"):
+            destroy_cluster(spec)
+        raise SystemExit(result.returncode)
+    config.chmod(0o600)
+
+
+def destroy_cluster(spec: dict[str, Any]) -> None:
+    """Delete the cluster and its kubeconfig context; a missing cluster is fine."""
+    cli(
+        "cluster",
+        "delete",
+        "--name",
+        spec["name"],
+        env=kubeconfig_env(spec),
+        check=False,
+        quiet=True,
+    )
+
+
+def patch_apiserver_manifest(
+    text: str, flags: list[tuple[str, str]], audit: bool
+) -> str:
+    """Add API server flags and the audit mounts to a kubeadm static pod manifest.
+
+    The edit is line based, anchored on the `- kube-apiserver` command entry, so it
+    never depends on the node's addresses or interface names, and it adds nothing
+    that is already present.
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    for line in lines:
+        out.append(line)
+        if line == "    - kube-apiserver":
+            out += [
+                f"    - --{key}={value}"
+                for key, value in flags
+                if not any(entry.strip().startswith(f"- --{key}=") for entry in lines)
+            ]
+        if audit and "name: audit-policies" not in text:
+            if line == "    volumeMounts:":
+                out += [
+                    f"    - mountPath: {AUDIT_POLICY_DIR}",
+                    "      name: audit-policies",
+                    "      readOnly: true",
+                    f"    - mountPath: {AUDIT_LOG_DIR}",
+                    "      name: audit-logs",
+                ]
+            if line == "  volumes:":
+                out += [
+                    "  - hostPath:",
+                    f"      path: {AUDIT_POLICY_DIR}",
+                    "      type: DirectoryOrCreate",
+                    "    name: audit-policies",
+                    "  - hostPath:",
+                    f"      path: {AUDIT_LOG_DIR}",
+                    "      type: DirectoryOrCreate",
+                    "    name: audit-logs",
+                ]
+    return "\n".join(out) + "\n"
+
+
+def apiserver_flags(spec: dict[str, Any]) -> list[tuple[str, str]]:
+    """Flags the spec asks for, in a stable order."""
+    flags: list[tuple[str, str]] = []
+    if spec.get("audit_policy"):
+        flags += [
+            ("audit-log-path", f"{AUDIT_LOG_DIR}/kube-apiserver-audit.log"),
+            ("audit-policy-file", AUDIT_POLICY_PATH),
+        ]
+    if spec.get("service_node_port_range"):
+        flags.append(("service-node-port-range", spec["service_node_port_range"]))
+    return flags
+
+
+def node_exec(
+    spec: dict[str, Any], *command: str, stdin: str | None = None, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """Run a command in the control-plane node (named like the cluster)."""
+    args = ["exec", *(["-i"] if stdin is not None else []), spec["name"], *command]
+    return cli(*args, stdin=stdin, check=check, quiet=True)
+
+
+def kubectl(spec: dict[str, Any], *args: str) -> subprocess.CompletedProcess[str]:
+    """Run kubectl against the module's kubeconfig."""
+    return subprocess.run(
+        ["kubectl", "--kubeconfig", spec["kubeconfig"], *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # nosec B603 B607 - argument list, no shell
+
+
+def api_ready(spec: dict[str, Any]) -> bool:
+    return kubectl(spec, "get", "--raw", "/readyz").returncode == 0
+
+
+def wait_api_restart(spec: dict[str, Any], timeout: float = 240.0) -> None:
+    """Wait for the API server to go down and come back after a manifest change."""
+    start = time.monotonic()
+    deadline = start + timeout
+    went_down = False
+    while time.monotonic() < deadline:
+        ready = api_ready(spec)
+        went_down = went_down or not ready
+        # No restart seen after a while: the kubelet kept the running pod.
+        if ready and (went_down or time.monotonic() - start > 45):
+            return
+        time.sleep(3)
+    LOG.error("API server did not come back within %ss", timeout)
+    raise SystemExit(1)
+
+
+def patch_node_apiserver(spec: dict[str, Any]) -> None:
+    """Write the audit policy and patch the API server manifest, once."""
+    if spec.get("audit_policy"):
+        node_exec(
+            spec,
+            "sh",
+            "-c",
+            f"mkdir -p {AUDIT_POLICY_DIR} {AUDIT_LOG_DIR} && cat > {AUDIT_POLICY_PATH}",
+            stdin=Path(spec["audit_policy"]).read_text(),
+        )
+    current = node_exec(spec, "cat", APISERVER_MANIFEST).stdout
+    patched = patch_apiserver_manifest(
+        current, apiserver_flags(spec), bool(spec.get("audit_policy"))
+    )
+    if patched == current:
+        return
+    # Written outside the manifests directory, then moved in: the kubelet never sees a partial file.
+    node_exec(
+        spec,
+        "sh",
+        "-c",
+        f"cat > /etc/kubernetes/kube-apiserver.yaml.new && mv /etc/kubernetes/kube-apiserver.yaml.new {APISERVER_MANIFEST}",
+        stdin=patched,
+    )
+    wait_api_restart(spec)
+
+
+def first_upstream(resolv_conf: str) -> str:
+    """First non-loopback nameserver of a resolv.conf, or an empty string."""
+    for line in resolv_conf.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == "nameserver":
+            if not fields[1].startswith("127."):
+                return fields[1]
+    return ""
+
+
+def prefer_local_resolver(resolv_conf: str) -> str:
+    """Put dnsmasq (127.0.0.1) first in a resolv.conf, once."""
+    lines = resolv_conf.splitlines()
+    if any(line.split()[:2] == ["nameserver", "127.0.0.1"] for line in lines):
+        return resolv_conf
+    return "\n".join(["nameserver 127.0.0.1", *lines]) + "\n"
+
+
+def patch_node_dnsmasq(spec: dict[str, Any]) -> None:
+    """Install dnsmasq in the node, run the module's script and make the node use it.
+
+    The node has no systemd-resolved, so nothing routes the domain to dnsmasq by itself:
+    the upstream is read first (dnsmasq must not forward to itself), then /etc/resolv.conf
+    lists dnsmasq first, which the script's final check needs.
+    """
+    dns = spec["dnsmasq"]
+    node_exec(
+        spec,
+        "bash",
+        "-c",
+        "command -v dnsmasq >/dev/null || (apt-get update -qq && "
+        "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq)",
+    )
+    iface = node_exec(
+        spec, "sh", "-c", "ip route show default | awk '{print $5; exit}'"
+    ).stdout.strip()
+    resolv_conf = node_exec(spec, "cat", "/etc/resolv.conf").stdout
+    upstream = dns.get("upstream") or first_upstream(resolv_conf)
+    environment = [f"DOMAIN_NAME={dns['domain']}", f"IFACE={iface or 'eth0'}"]
+    if upstream:
+        environment.append(f"UPSTREAM_DNS={upstream}")
+    node_exec(
+        spec,
+        "sh",
+        "-c",
+        "cat > /etc/resolv.conf",
+        stdin=prefer_local_resolver(resolv_conf),
+    )
+    node_exec(
+        spec,
+        "env",
+        *environment,
+        "bash",
+        "-s",
+        stdin=Path(dns["script"]).read_text(),
+    )
+
+
+def label_node(spec: dict[str, Any]) -> None:
+    """Label the control-plane node, once the API answers."""
+    for _ in range(60):
+        if api_ready(spec):
+            break
+        time.sleep(3)
+    pairs = [f"{key}={value}" for key, value in sorted(spec["labels"].items())]
+    result = kubectl(spec, "label", "node", spec["name"], *pairs, "--overwrite")
+    if result.returncode != 0:
+        LOG.error("labelling failed: %s", result.stderr.strip())
+        raise SystemExit(result.returncode)
+
+
+def ensure_node(spec: dict[str, Any]) -> None:
+    """Apply the node settings the cluster command has no flag for."""
+    wants_node = (
+        spec.get("audit_policy")
+        or spec.get("service_node_port_range")
+        or spec.get("dnsmasq")
+    )
+    can_exec = node_exec(spec, "true", check=False).returncode == 0
+    if wants_node and not can_exec:
+        LOG.warning("skipped: cannot exec into node %s", spec["name"])
+    elif wants_node:
+        if apiserver_flags(spec):
+            patch_node_apiserver(spec)
+        if spec.get("dnsmasq"):
+            patch_node_dnsmasq(spec)
+    if spec.get("labels"):
+        if shutil.which("kubectl"):
+            label_node(spec)
+        else:
+            LOG.warning("skipped: node labels need kubectl on PATH")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Command line: `up|down KIND`."""
+    """Command line: `up|down KIND`, and `info cluster` for a Terraform external data source."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("action", choices=["up", "down"])
-    parser.add_argument("kind", choices=["container", "network", "volume", "image"])
+    parser.add_argument("action", choices=["up", "down", "info"])
+    parser.add_argument(
+        "kind", choices=["container", "network", "volume", "image", "cluster", "node"]
+    )
     parser.add_argument(
         "--spec-env", default="SPEC", help="environment variable holding the JSON spec"
     )
@@ -573,6 +922,11 @@ def main(argv: list[str] | None = None) -> int:
     handler = logging.FileHandler(log_file)
     handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     LOG.addHandler(handler)
+    if args.action == "info":
+        # Terraform's external protocol: a JSON query on stdin, a flat JSON object of strings out.
+        query = json.load(sys.stdin)
+        json.dump(cluster_info(query["name"]), sys.stdout)
+        return 0
     spec = json.loads(os.environ[args.spec_env])
     if args.action == "down":
         destroy(args.kind, spec)
@@ -582,6 +936,8 @@ def main(argv: list[str] | None = None) -> int:
         "network": ensure_network,
         "volume": ensure_volume,
         "image": ensure_image,
+        "cluster": ensure_cluster,
+        "node": ensure_node,
     }[args.kind](spec)
     return 0
 

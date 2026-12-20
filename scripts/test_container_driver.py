@@ -409,5 +409,131 @@ class Uploads(unittest.TestCase):
         self.assertEqual(text.splitlines(), ["FROM img:1", "COPY t0/ /"])
 
 
+MANIFEST = """apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - command:
+    - kube-apiserver
+    - --advertise-address=192.168.64.49
+    - --allow-privileged=true
+    volumeMounts:
+    - mountPath: /etc/ssl/certs
+      name: ca-certs
+      readOnly: true
+  volumes:
+  - hostPath:
+      path: /etc/ssl/certs
+      type: DirectoryOrCreate
+    name: ca-certs
+"""
+
+
+class ClusterArgs(unittest.TestCase):
+    def test_minimal(self):
+        self.assertEqual(
+            driver.cluster_args({"name": "dev"}), ["cluster", "create", "--name", "dev"]
+        )
+
+    def test_sizing_cni_workers_and_store(self):
+        args = driver.cluster_args(
+            {
+                "name": "dev",
+                "cpus": 4,
+                "memory": "8g",
+                "node_image": "kindest/node:v1",
+                "cni_none": True,
+                "scheme": "http",
+                "max_concurrent_downloads": 5,
+                "shared_image_store": True,
+                "workers": [{"count": 2, "cpus": 2, "memory": "4g"}, {}],
+            }
+        )
+        self.assertEqual(args[args.index("--cpus") + 1], "4")
+        self.assertEqual(args[args.index("--cni") + 1], "NONE")
+        self.assertEqual(args[args.index("--scheme") + 1], "http")
+        self.assertIn("--shared-image-store", args)
+        groups = [args[i + 1] for i, a in enumerate(args) if a == "--workers"]
+        self.assertEqual(groups, ["count=2,cpus=2,memory=4g", "count=1"])
+
+    def test_unset_options_are_left_out(self):
+        args = driver.cluster_args({"name": "dev", "cpus": None, "cni_none": False})
+        self.assertNotIn("--cpus", args)
+        self.assertNotIn("--cni", args)
+
+    def test_kubeconfig_env_isolates_default_config(self):
+        self.assertEqual(
+            driver.kubeconfig_env({"kubeconfig": "kubeconfig.yaml"}),
+            {"KUBECONFIG": "kubeconfig.yaml"},
+        )
+
+
+class ApiServerManifest(unittest.TestCase):
+    FLAGS = [("service-node-port-range", "1-32767")]
+
+    def test_flag_is_added_after_the_command(self):
+        out = driver.patch_apiserver_manifest(MANIFEST, self.FLAGS, audit=False)
+        lines = out.splitlines()
+        index = lines.index("    - kube-apiserver")
+        self.assertEqual(lines[index + 1], "    - --service-node-port-range=1-32767")
+        self.assertNotIn("audit-policies", out)
+
+    def test_patch_is_idempotent(self):
+        once = driver.patch_apiserver_manifest(MANIFEST, self.FLAGS, audit=True)
+        twice = driver.patch_apiserver_manifest(once, self.FLAGS, audit=True)
+        self.assertEqual(once, twice)
+
+    def test_audit_adds_mounts_and_volumes(self):
+        out = driver.patch_apiserver_manifest(MANIFEST, [], audit=True)
+        self.assertEqual(out.count("name: audit-policies"), 2)
+        self.assertEqual(out.count("name: audit-logs"), 2)
+        self.assertIn(
+            "    volumeMounts:\n    - mountPath: /etc/kubernetes/policies", out
+        )
+        self.assertIn(
+            "  volumes:\n  - hostPath:\n      path: /etc/kubernetes/policies", out
+        )
+
+    def test_existing_flag_is_not_duplicated(self):
+        text = MANIFEST.replace(
+            "    - --allow-privileged=true",
+            "    - --service-node-port-range=30000-32000\n    - --allow-privileged=true",
+        )
+        out = driver.patch_apiserver_manifest(text, self.FLAGS, audit=False)
+        self.assertEqual(out.count("service-node-port-range"), 1)
+
+    def test_nothing_requested_changes_nothing(self):
+        self.assertEqual(
+            driver.patch_apiserver_manifest(MANIFEST, [], audit=False), MANIFEST
+        )
+
+    def test_flags_from_spec(self):
+        self.assertEqual(driver.apiserver_flags({}), [])
+        flags = driver.apiserver_flags(
+            {"audit_policy": "/p", "service_node_port_range": "1-32767"}
+        )
+        self.assertEqual(
+            [key for key, _ in flags],
+            ["audit-log-path", "audit-policy-file", "service-node-port-range"],
+        )
+
+
+class NodeResolver(unittest.TestCase):
+    CONF = "nameserver 192.168.64.1\ndomain cn.example.io\n"
+
+    def test_upstream_skips_loopback(self):
+        self.assertEqual(driver.first_upstream(self.CONF), "192.168.64.1")
+        self.assertEqual(
+            driver.first_upstream("nameserver 127.0.0.1\n" + self.CONF), "192.168.64.1"
+        )
+        self.assertEqual(driver.first_upstream("nameserver 127.0.0.53\n"), "")
+
+    def test_local_resolver_goes_first_once(self):
+        once = driver.prefer_local_resolver(self.CONF)
+        self.assertEqual(once.splitlines()[0], "nameserver 127.0.0.1")
+        self.assertEqual(driver.prefer_local_resolver(once), once)
+        self.assertIn("domain cn.example.io", once)
+
+
 if __name__ == "__main__":
     unittest.main()
