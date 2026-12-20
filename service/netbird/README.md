@@ -2,7 +2,7 @@
 
 **Module:** `service/netbird`
 **Source:** `git::https://github.com/labsonline/devbox.git//service/netbird?ref=main`
-**Requires:** Terraform >= 1.4; `external` ~> 2.3; `docker` ~> 4.7
+**Requires:** Terraform >= 1.5; `external` ~> 2.3; `docker` ~> 4.7
 
 ## Description
 

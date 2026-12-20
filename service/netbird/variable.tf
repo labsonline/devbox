@@ -107,8 +107,8 @@ variable "subnet" {
   type        = string
 
   validation {
-    condition     = can(cidrhost(var.subnet, 10))
-    error_message = "subnet must be a CIDR with room for host number 10."
+    condition     = can(cidrhost(var.subnet, 10)) && !strcontains(var.subnet, ":")
+    error_message = "subnet must be an IPv4 CIDR with room for host number 10."
   }
 }
 

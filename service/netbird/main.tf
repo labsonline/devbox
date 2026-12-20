@@ -106,7 +106,7 @@ module "hsm_init" {
   user           = "65532:65532"
   entrypoint     = ["/usr/local/bin/netbird-start"]
   command        = ["init"]
-  network_mode   = var.container_backend == "docker" ? "bridge" : null
+  networks       = [{ name = local.network }]
   must_run       = false
   attach         = true
 
@@ -152,6 +152,9 @@ module "server" {
     drop = ["ALL"]
     add  = var.container_backend == "apple" ? ["CAP_NET_BIND_SERVICE", "CAP_DAC_OVERRIDE"] : null
   }
+  # On Docker the non-root user binds port 80 through this sysctl, set in the container's own
+  # network namespace (recent Docker already defaults it to 0).
+  sysctls  = var.container_backend == "docker" ? { "net.ipv4.ip_unprivileged_port_start" = "80" } : null
   networks = [{ name = local.network }]
   ports    = [{ internal = var.stun_port, external = var.stun_port, protocol = "udp" }]
   volumes  = [{ volume_name = module.data_volume.name, container_path = "/var/lib/netbird" }]
