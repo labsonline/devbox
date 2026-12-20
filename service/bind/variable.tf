@@ -100,6 +100,20 @@ variable "static_ns" {
     condition     = alltrue([for servers in values(var.static_ns) : length(servers) > 0])
     error_message = "each static_ns entry needs at least one server address"
   }
+
+  validation {
+    condition     = alltrue([for name in keys(var.static_ns) : can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", name))])
+    error_message = "static_ns keys must be relative DNS names such as lab or lab.sub, without a trailing dot."
+  }
+
+  validation {
+    condition = alltrue([
+      for servers in values(var.static_ns) : alltrue([
+        for s in servers : can(cidrhost("${s}/${strcontains(s, ":") ? 128 : 32}", 0))
+      ])
+    ])
+    error_message = "static_ns servers must be IPv4 or IPv6 addresses."
+  }
 }
 
 variable "network_mode" {
