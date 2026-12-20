@@ -2,14 +2,14 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "distribution" {
-  description = "Cluster engine: \"kind\" or \"k0s\". Variables for the other engine are ignored."
+  description = "Cluster engine: \"kind\", \"k0s\" or \"apple\" (Apple's `container cluster`, macOS only). Variables for the other engines are ignored."
   nullable    = false
   type        = string
   default     = "kind"
 
   validation {
-    condition     = contains(["kind", "k0s"], var.distribution)
-    error_message = "distribution must be \"kind\" or \"k0s\"."
+    condition     = contains(["kind", "k0s", "apple"], var.distribution)
+    error_message = "distribution must be \"kind\", \"k0s\" or \"apple\"."
   }
 }
 
@@ -342,6 +342,36 @@ variable "k0s" {
   validation {
     condition     = var.k0s == null ? true : length(var.k0s.network_provider) > 0
     error_message = "k0s.network_provider must not be empty."
+  }
+}
+
+variable "apple" {
+  description = <<-EOT
+    Used only when distribution = "apple". Needs Apple's `container` CLI (1.7 or later) on PATH. node_image (null keeps the CLI's kindest/node default),
+    disable_default_cni (installs no CNI), kubeconfig_path, node_labels, enable_audit, enable_dnsmasq and service_node_port_range apply to it;
+    the other kind settings (mounts, kubeadm and containerd patches, port mappings, subnets, Docker socket, admission) are ignored.
+    - cpus, memory: size of the control-plane node, or of the single node (null: the CLI's default, a quarter of the host).
+    - workers: worker groups; count defaults to 1, and cpus and memory left out take the CLI's default.
+    - shared_image_store: let nodes pull images built with `container build`.
+    - scheme, max_concurrent_downloads: registry scheme and download concurrency.
+  EOT
+  type = object({
+    cpus   = optional(number)
+    memory = optional(string)
+    workers = optional(list(object({
+      count  = optional(number, 1)
+      cpus   = optional(number)
+      memory = optional(string)
+    })), [])
+    shared_image_store       = optional(bool, false)
+    scheme                   = optional(string)
+    max_concurrent_downloads = optional(number)
+  })
+  default = null
+
+  validation {
+    condition     = var.apple == null || var.apple.scheme == null || contains(["http", "https"], coalesce(var.apple.scheme, "https"))
+    error_message = "apple.scheme must be \"http\" or \"https\"."
   }
 }
 

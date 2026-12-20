@@ -34,3 +34,17 @@ data "external" "k0sctl" {
   count   = local.is_k0s ? 1 : 0
   program = ["bash", "-c", "if command -v k0sctl >/dev/null; then echo '{\"found\":\"true\"}'; else echo '{\"found\":\"false\"}'; fi"]
 }
+
+data "external" "container_cli" {
+  count   = local.is_apple ? 1 : 0
+  program = ["bash", "-c", "if command -v container >/dev/null; then echo '{\"found\":\"true\"}'; else echo '{\"found\":\"false\"}'; fi"]
+}
+
+# The API address and the gateway of the node's network are only known once the cluster is up.
+data "external" "apple_info" {
+  depends_on = [terraform_data.apple_node]
+
+  count   = local.is_apple ? 1 : 0
+  program = [local.apple_driver, "info", "cluster"]
+  query   = { name = var.name }
+}

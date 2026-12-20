@@ -235,3 +235,43 @@ resource "terraform_data" "k0s_kubeconfig" {
     command = "set -Eeuo pipefail; tmp=$(mktemp \"$KUBECONFIG_PATH.XXXXXX\"); trap 'rm -f \"$tmp\"' EXIT; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$tmp\"; chmod 0600 \"$tmp\"; mv -f \"$tmp\" \"$KUBECONFIG_PATH\""
   }
 }
+
+# MARK: - apple
+
+# Apple's `container cluster` has no Terraform provider, so the driver wraps the CLI. The cluster is created with the
+# module's kubeconfig as KUBECONFIG, so ~/.kube/config is never touched. Destroy reads the spec from `self`.
+resource "terraform_data" "apple" {
+  count = local.is_apple ? 1 : 0
+
+  triggers_replace = [local.apple_cluster_spec]
+
+  provisioner "local-exec" {
+    command     = "${local.apple_driver} up cluster"
+    environment = { SPEC = jsonencode(local.apple_cluster_spec) }
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    command     = "${abspath(path.module)}/../scripts/container-driver.py down cluster"
+    environment = { SPEC = jsonencode(self.triggers_replace[0]) }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = data.external.container_cli[0].result.found == "true"
+      error_message = "Apple's container CLI is not on PATH. Install it first (brew install container)."
+    }
+  }
+}
+
+resource "terraform_data" "apple_node" {
+  depends_on = [terraform_data.apple]
+
+  count            = local.is_apple ? 1 : 0
+  triggers_replace = [terraform_data.apple[0].id, local.apple_node_spec]
+
+  provisioner "local-exec" {
+    command     = "${local.apple_driver} up node"
+    environment = { SPEC = jsonencode(local.apple_node_spec) }
+  }
+}

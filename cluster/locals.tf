@@ -2,8 +2,9 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 locals {
-  is_kind = var.distribution == "kind"
-  is_k0s  = var.distribution == "k0s"
+  is_kind  = var.distribution == "kind"
+  is_k0s   = var.distribution == "k0s"
+  is_apple = var.distribution == "apple"
 
   # MARK: - kind
 
@@ -69,6 +70,42 @@ locals {
     ] : [],
     var.extra_mounts,
   )
+
+  # MARK: - apple
+
+  apple_driver = abspath("${path.module}/../scripts/container-driver.py")
+
+  # Everything `container cluster create` takes. A change replaces the cluster. No secrets: the spec is stored in state
+  # and read again when the cluster is destroyed.
+  apple_cluster_spec = {
+    name                     = var.name
+    kubeconfig               = abspath(var.kubeconfig_path)
+    node_image               = var.node_image
+    cni_none                 = var.disable_default_cni
+    cpus                     = try(var.apple.cpus, null)
+    memory                   = try(var.apple.memory, null)
+    workers                  = try(var.apple.workers, [])
+    shared_image_store       = try(var.apple.shared_image_store, false)
+    scheme                   = try(var.apple.scheme, null)
+    max_concurrent_downloads = try(var.apple.max_concurrent_downloads, null)
+  }
+
+  # What the cluster command has no flag for, applied to the running node. A change re-applies it without a new cluster.
+  # The file hashes make an edited policy or script count as a change.
+  apple_node_spec = {
+    name                    = var.name
+    kubeconfig              = abspath(var.kubeconfig_path)
+    service_node_port_range = var.service_node_port_range
+    audit_policy            = var.enable_audit ? abspath("${path.module}/files/policy.yaml") : null
+    audit_policy_sha256     = var.enable_audit ? filesha256("${path.module}/files/policy.yaml") : null
+    labels                  = var.node_labels
+    dnsmasq = var.enable_dnsmasq ? {
+      domain        = var.dnsmasq_domain
+      upstream      = var.dnsmasq_upstream
+      script        = abspath("${path.module}/files/dnsmasq.sh")
+      script_sha256 = filesha256("${path.module}/files/dnsmasq.sh")
+    } : null
+  }
 
   # MARK: - k0s
 
