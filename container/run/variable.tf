@@ -89,8 +89,9 @@ variable "ports" {
 
 variable "networks" {
   type = list(object({
-    name    = string
-    aliases = optional(list(string))
+    name         = string
+    aliases      = optional(list(string))
+    ipv4_address = optional(string)
   }))
   default = []
 }

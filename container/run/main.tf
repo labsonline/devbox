@@ -53,8 +53,9 @@ resource "docker_container" "this" {
   dynamic "networks_advanced" {
     for_each = var.networks
     content {
-      name    = networks_advanced.value.name
-      aliases = networks_advanced.value.aliases
+      name         = networks_advanced.value.name
+      aliases      = networks_advanced.value.aliases
+      ipv4_address = networks_advanced.value.ipv4_address
     }
   }
 

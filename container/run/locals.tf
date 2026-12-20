@@ -13,6 +13,7 @@ locals {
     var.group_add == null ? "" : "group_add",
     var.privileged == null ? "" : "privileged",
     length(var.hosts) == 0 ? "" : "hosts",
+    anytrue([for n in var.networks : n.ipv4_address != null]) ? "ipv4_address" : "",
   ])
 
   env_map = { for e in coalesce(var.env, []) : split("=", e)[0] => substr(e, length(split("=", e)[0]) + 1, -1) }
