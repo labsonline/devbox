@@ -19,7 +19,15 @@ container:
           - "**/compose.{yml,yaml}"
           - "**/Dockerfile"
 
-# Add 'toolchain' label to any changes in the 'scripts' or 'tools' directories
+# Add 'terraform' label to any changes in Terraform files
+terraform:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.tf"
+          - "**/*.tftpl"
+          - "**/*.tfvars.example"
+
+# Add 'toolchain' label to any changes in the 'scripts' or 'hack' directories
 toolchain:
   - changed-files:
       - any-glob-to-any-file:
@@ -27,8 +35,8 @@ toolchain:
           - "**/*.sh"
           - scripts/*
           - scripts/*/**
-          - tools/*
-          - tools/*/**
+          - hack/*
+          - hack/*/**
 
 # Add 'python' label to any changes in Python files
 python:
