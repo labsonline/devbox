@@ -39,7 +39,7 @@ variable "password" {
 }
 
 variable "seed_url" {
-  description = "Optional cloud-init NoCloud image (FAT, volume label cidata) mounted as a floppy or USB stick next to the ISO. It must end in .img: BMCs choose the device type from the extension. null mounts nothing."
+  description = "Optional cloud-init NoCloud image (FAT, volume label cidata) mounted as a floppy or USB stick next to the ISO. It must end in .img: BMCs choose the device type from the extension. The seed module builds one with seed_format = \"img\" (a 1.44 MB floppy). null mounts nothing."
   type        = string
   default     = null
 

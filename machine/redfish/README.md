@@ -84,6 +84,7 @@ module "instance" {
 - Run the helper's tests with `uv run python -m unittest discover -s machine/redfish/files`.
 - Set `phone_home_url` or `wait_for_host`, never both. A precondition rejects both, because the module does not race two signals.
 - The BMC fetches `media_url` and `seed_url` itself, so both must be reachable from the BMC, not only from your workstation. Serve them over HTTP.
+- Build `seed_url`'s image with the seed module: `seed_format = "img"` writes `seed.img`, a 1.44 MB FAT12 floppy that iLO and other BMCs mount, and its `seed_path` output is the file to serve. The ISO that `seed_format = "iso"` writes is not a floppy and cannot be mounted this way.
 - `phone_home_url` is an `http://host:port/path` URL on an address the installed host can reach. The module listens there while it waits.
 - Run `uv run --script machine/redfish/files/redfish.py discover` with `REDFISH_URL`, `REDFISH_USERNAME` and `REDFISH_PASSWORD` set (and `REDFISH_INSECURE=true` for a self-signed BMC) to list systems and virtual media slots when you need `system_id`, `media_slot` or `seed_slot`.
 - `reset_type` falls back to what the BMC allows. A host that is off gets `On`, and `PowerCycle` is emulated as `ForceOff` then `On` when the BMC lacks it.
