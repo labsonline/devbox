@@ -1060,7 +1060,7 @@ def label_node(spec: dict[str, Any]) -> None:
             raise SystemExit(result.returncode)
     if previous or wanted:
         value = ",".join(sorted(wanted))
-        kubectl(
+        result = kubectl(
             spec,
             "annotate",
             "node",
@@ -1068,6 +1068,10 @@ def label_node(spec: dict[str, Any]) -> None:
             f"{LABELS_ANNOTATION}={value}",
             "--overwrite",
         )
+        if result.returncode != 0:
+            # Without the record, a later label removal would not be noticed.
+            LOG.error("recording the managed labels failed: %s", result.stderr.strip())
+            raise SystemExit(result.returncode)
 
 
 def ensure_node(spec: dict[str, Any]) -> None:

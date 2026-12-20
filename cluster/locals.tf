@@ -104,6 +104,7 @@ locals {
     var.subnet_v6 != null ? "subnet_v6" : "",
     var.subnet != local.default_subnet ? "subnet" : "",
     var.create_network != null ? "create_network" : "",
+    var.kube_proxy_mode != "iptables" ? "kube_proxy_mode" : "",
   ])
 
   # What the cluster command has no flag for, applied to the running node. A change re-applies it without a new cluster.

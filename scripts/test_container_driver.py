@@ -991,6 +991,21 @@ class NodeSettings(unittest.TestCase):
         self.assertIn(("label", "node", "dev", "keep=1", "--overwrite"), seen)
         self.assertTrue(any(a[0] == "annotate" and "keep" in a[3] for a in seen))
 
+    def test_a_failed_annotation_is_an_error(self):
+        def kubectl(spec, *args):
+            if args[0] == "get":
+                return out(json.dumps({"metadata": {}}))
+            if args[0] == "annotate":
+                return out("", "denied", 1)
+            return out()
+
+        with (
+            mock.patch.object(driver, "kubectl", kubectl),
+            mock.patch.object(driver, "api_ready", return_value=True),
+            self.assertRaises(SystemExit),
+        ):
+            driver.label_node({"name": "dev", "labels": {"keep": "1"}})
+
     def test_main_turns_a_driver_error_into_a_failure_status(self):
         with (
             mock.patch.object(
