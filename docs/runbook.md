@@ -319,13 +319,14 @@ The KMS must be reachable for every signature, so plan a break-glass key for out
 Import the sandbox CA so browsers and tools trust the certificates that `pki/certs` issues. The file is the `ca-bundle.pem` in the `pki/` directory that `output_dir` names: the intermediate CA followed by the root, not the root alone. No host does this automatically, except those whose seed lists the CA in `ca_certificates`.
 
 > [!WARNING]
-> A trusted sandbox CA can vouch for any host name, and its private keys sit in the Terraform state. Trust it only on machines you use for this sandbox, protect the state, and remove the CA when you are done (below). To trust a root alone, import the root certificate from the bundle on its own.
+> A trusted sandbox CA can vouch for any host name, and its private keys sit in the Terraform state. Trust it only on machines you use for this sandbox, protect the state, and remove the CA when you are done (below).
 
-**macOS**, which adds it to the System keychain as a trusted root:
+**macOS** adds the root to the System keychain as a trusted root. It needs the root alone, and the bundle holds the intermediate first and the root second, so cut the second certificate out of it:
 
 ```bash
+awk '/BEGIN CERTIFICATE/ { n++ } n == 2' pki/ca-bundle.pem > pki/root.pem
 sudo security add-trusted-cert -d -r trustRoot \
-  -k /Library/Keychains/System.keychain pki/ca-bundle.pem
+  -k /Library/Keychains/System.keychain pki/root.pem
 ```
 
 **Linux (Debian and Ubuntu)**:
@@ -335,7 +336,7 @@ sudo cp pki/ca-bundle.pem /usr/local/share/ca-certificates/sandbox-ca.crt
 sudo update-ca-certificates
 ```
 
-To remove the trust again, on macOS run `sudo security delete-certificate -c "<common name>" /Library/Keychains/System.keychain` for each certificate of the bundle, and on Linux delete `/usr/local/share/ca-certificates/sandbox-ca.crt` and run `sudo update-ca-certificates --fresh`.
+To remove the trust again, on macOS run `sudo security delete-certificate -c "<common name of the root>" /Library/Keychains/System.keychain`, and on Linux delete `/usr/local/share/ca-certificates/sandbox-ca.crt` and run `sudo update-ca-certificates --fresh`.
 
 The public wildcard certificate from Let's Encrypt needs no import.
 

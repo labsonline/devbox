@@ -37,8 +37,8 @@ Traffic from outside the Mac reaches the VM through gvproxy forwards. Forward DN
 
 ```bash
 GVSOCK="$HOME/.local/share/containers/podman/machine/podman-machine-default-gvproxy.sock"
-for f in '{"local":":53","remote":"192.168.127.2:53","protocol":"udp"}' \
-         '{"local":":53","remote":"192.168.127.2:53","protocol":"tcp"}'; do
+for f in '{"local":"192.0.2.10:53","remote":"192.168.127.2:53","protocol":"udp"}' \
+         '{"local":"192.0.2.10:53","remote":"192.168.127.2:53","protocol":"tcp"}'; do
   curl -s --unix-socket "$GVSOCK" http://unix/services/forwarder/expose -X POST -d "$f"
 done
 ```

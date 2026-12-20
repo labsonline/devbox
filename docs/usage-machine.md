@@ -42,7 +42,7 @@ module "machine" {
   hostname             = local.name
   domain               = "example.com"
   rescue_password_hash = var.rescue_password_hash
-  ssh_authorized_keys  = [file("~/.ssh/id_ed25519.pub")]
+  ssh_authorized_keys  = [file(pathexpand("~/.ssh/id_ed25519.pub"))]
   install_disk         = "/dev/vda"
   phone_home_url       = local.phone_home
   seed_format          = "iso"
