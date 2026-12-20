@@ -117,6 +117,11 @@ variable "publish_port" {
   description = "Host port that publishes DNS in bridge mode. Something on the Mac can already listen on port 53 on every address (on some Macs mDNSResponder does, see `sudo lsof -nP -i :53`), which makes publishing 53 fail on any address: free it, or pick another port such as 5300 and point clients at it."
   type        = number
   default     = 53
+
+  validation {
+    condition     = var.publish_port >= 1 && var.publish_port <= 65535 && floor(var.publish_port) == var.publish_port
+    error_message = "publish_port must be an integer from 1 to 65535."
+  }
 }
 
 variable "publish_address" {
