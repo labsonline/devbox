@@ -368,8 +368,9 @@ class Converge(unittest.TestCase):
             "wait_timeout": "60s",
             "healthcheck": {"test": ["CMD", "true"], "interval": "1s"},
         }
-        with mock.patch.object(driver, "cli", fake), mock.patch.object(
-            driver.time, "sleep"
+        with (
+            mock.patch.object(driver, "cli", fake),
+            mock.patch.object(driver.time, "sleep"),
         ):
             with self.assertRaises(SystemExit):
                 driver.wait_healthy(spec)
@@ -383,8 +384,9 @@ class Converge(unittest.TestCase):
     def test_healthy_container_returns(self):
         fake = FakeCli({("exec",): done()})
         spec = {"name": "web", "healthcheck": {"test": ["CMD", "true"]}}
-        with mock.patch.object(driver, "cli", fake), mock.patch.object(
-            driver.time, "sleep"
+        with (
+            mock.patch.object(driver, "cli", fake),
+            mock.patch.object(driver.time, "sleep"),
         ):
             driver.wait_healthy(spec)
 
@@ -719,6 +721,55 @@ class EnsureCluster(unittest.TestCase):
         self.assertFalse(fake.ran("cluster", "delete"))
 
 
+class ClusterHygiene(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.config = Path(self.tmp.name) / "kc.yaml"
+        self.spec = {"name": "dev", "kubeconfig": str(self.config)}
+
+    def test_a_failed_create_keeps_a_kubeconfig_that_was_already_there(self):
+        self.config.write_text("current-context: other\n")
+        lists = iter([listing(), listing(RUNNING)])
+        fake = ClusterCli({("cluster", "create"): out("", "late failure", 3)})
+        original = fake.__call__
+
+        def call(*args, **kwargs):
+            if args[:2] == ("cluster", "list"):
+                fake.calls.append(args)
+                return next(lists)
+            return original(*args, **kwargs)
+
+        with mock.patch.object(driver, "cli", call):
+            with self.assertRaises(SystemExit):
+                driver.ensure_cluster(self.spec)
+        self.assertTrue(fake.ran("cluster", "delete"))
+        self.assertTrue(self.config.exists())
+
+    def test_a_running_cluster_tightens_a_loose_kubeconfig(self):
+        self.config.write_text("current-context: dev\n")
+        self.config.chmod(0o644)
+        fake = ClusterCli({("cluster", "list"): listing(RUNNING)})
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_cluster(self.spec)
+        self.assertEqual(stat.S_IMODE(self.config.stat().st_mode), 0o600)
+
+    def test_unexpected_network_json_is_a_driver_error(self):
+        for body in ("{}", "[null]"):
+            fake = ClusterCli(
+                {
+                    ("cluster", "list"): listing(ClusterInfo.ENTRY),
+                    ("network", "ls"): out(body),
+                }
+            )
+            with self.subTest(body=body), mock.patch.object(driver, "cli", fake):
+                if body == "{}":
+                    with self.assertRaises(driver.DriverError):
+                        driver.cluster_info("dev")
+                else:
+                    self.assertEqual(driver.cluster_info("dev")["gateway"], "")
+
+
 class DestroyCluster(unittest.TestCase):
     def test_deletes_the_cluster_and_its_kubeconfig(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -807,16 +858,18 @@ class ClusterInfo(unittest.TestCase):
 class NodeSettings(unittest.TestCase):
     def test_a_setting_that_cannot_be_applied_is_an_error(self):
         spec = {"name": "dev", "service_node_port_range": "1-32767"}
-        with mock.patch.object(
-            driver, "node_exec", return_value=out("", "no", 1)
-        ), self.assertRaises(driver.DriverError):
+        with (
+            mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)),
+            self.assertRaises(driver.DriverError),
+        ):
             driver.ensure_node(spec)
 
     def test_labels_without_kubectl_are_an_error(self):
         spec = {"name": "dev", "labels": {"a": "b"}}
-        with mock.patch.object(
-            driver, "node_exec", return_value=out("", "no", 1)
-        ), mock.patch.object(driver.shutil, "which", return_value=None):
+        with (
+            mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)),
+            mock.patch.object(driver.shutil, "which", return_value=None),
+        ):
             with self.assertRaises(driver.DriverError):
                 driver.ensure_node(spec)
 
@@ -856,6 +909,87 @@ class NodeSettings(unittest.TestCase):
         ):
             with self.assertRaises(driver.DriverError):
                 driver.wait_api_restart({"name": "dev"}, [], timeout=10)
+
+    def test_the_live_command_is_read_from_the_pod_json(self):
+        pod = {"spec": {"containers": [{"command": ["kube-apiserver", "--x=y"]}]}}
+        with mock.patch.object(driver, "kubectl", return_value=out(json.dumps(pod))):
+            self.assertEqual(
+                driver.live_apiserver_command({"name": "dev"}),
+                ["kube-apiserver", "--x=y"],
+            )
+        with mock.patch.object(driver, "kubectl", return_value=out("not json")):
+            self.assertIsNone(driver.live_apiserver_command({"name": "dev"}))
+
+    def test_a_changed_audit_policy_restarts_the_api_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy.yaml"
+            policy.write_text("new")
+            spec = {"name": "dev", "audit_policy": str(policy)}
+            calls = []
+
+            def node_exec(spec, *command, stdin=None, check=True):
+                calls.append(command)
+                if command[:2] == ("cat", driver.AUDIT_POLICY_PATH):
+                    return out("old")
+                if command[:2] == ("cat", driver.APISERVER_MANIFEST):
+                    return out("manifest")
+                return out()
+
+            with (
+                mock.patch.object(driver, "node_exec", node_exec),
+                mock.patch.object(driver, "apiserver_flags", return_value=[]),
+                mock.patch.object(
+                    driver, "patch_apiserver_manifest", return_value="manifest"
+                ),
+                mock.patch.object(driver, "wait_api_restart") as wait,
+            ):
+                driver.patch_node_apiserver(spec)
+        self.assertTrue(any("sleep" in " ".join(c) for c in calls))
+        wait.assert_called_once()
+
+    def test_an_unchanged_policy_and_manifest_only_verifies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy.yaml"
+            policy.write_text("same")
+            spec = {"name": "dev", "audit_policy": str(policy)}
+            calls = []
+
+            def node_exec(spec, *command, stdin=None, check=True):
+                calls.append(command)
+                if command[:2] == ("cat", driver.AUDIT_POLICY_PATH):
+                    return out("same")
+                if command[:2] == ("cat", driver.APISERVER_MANIFEST):
+                    return out("manifest")
+                return out()
+
+            with (
+                mock.patch.object(driver, "node_exec", node_exec),
+                mock.patch.object(driver, "apiserver_flags", return_value=[]),
+                mock.patch.object(
+                    driver, "patch_apiserver_manifest", return_value="manifest"
+                ),
+                mock.patch.object(driver, "wait_api_restart") as wait,
+            ):
+                driver.patch_node_apiserver(spec)
+        self.assertFalse(any("sleep" in " ".join(c) for c in calls))
+        wait.assert_called_once()
+
+    def test_a_label_dropped_from_the_spec_is_removed_from_the_node(self):
+        node = {"metadata": {"annotations": {driver.LABELS_ANNOTATION: "old,keep"}}}
+        seen = []
+
+        def kubectl(spec, *args):
+            seen.append(args)
+            return out(json.dumps(node)) if args[0] == "get" else out()
+
+        with (
+            mock.patch.object(driver, "kubectl", kubectl),
+            mock.patch.object(driver, "api_ready", return_value=True),
+        ):
+            driver.label_node({"name": "dev", "labels": {"keep": "1"}})
+        self.assertIn(("label", "node", "dev", "old-"), seen)
+        self.assertIn(("label", "node", "dev", "keep=1", "--overwrite"), seen)
+        self.assertTrue(any(a[0] == "annotate" and "keep" in a[3] for a in seen))
 
     def test_main_turns_a_driver_error_into_a_failure_status(self):
         with (

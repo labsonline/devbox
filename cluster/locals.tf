@@ -90,6 +90,9 @@ locals {
     max_concurrent_downloads = try(var.apple.max_concurrent_downloads, null)
   }
 
+  # The kind network's default, to tell a subnet someone chose from one that was not set.
+  default_subnet = { cidr = "10.20.0.0/16", gateway = "10.20.0.1" }
+
   # Kind settings the apple engine has no use for; the check in main.tf lists the ones that are set.
   apple_ignored = compact([
     length(var.port_mappings) > 0 ? "port_mappings" : "",
@@ -99,6 +102,7 @@ locals {
     var.mount_docker_socket ? "mount_docker_socket" : "",
     var.enable_admission ? "enable_admission" : "",
     var.subnet_v6 != null ? "subnet_v6" : "",
+    var.subnet != local.default_subnet ? "subnet" : "",
     var.create_network != null ? "create_network" : "",
   ])
 

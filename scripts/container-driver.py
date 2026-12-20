@@ -656,7 +656,11 @@ def cluster_info(name: str, kubeconfig: str = "") -> dict[str, str]:
         networks = json.loads(result.stdout or "[]")
     except json.JSONDecodeError as err:
         raise DriverError(f"container network ls printed invalid JSON: {err}") from err
+    if not isinstance(networks, list):
+        raise DriverError("container network ls did not print a list")
     for network in networks:
+        if not isinstance(network, dict):
+            continue
         status = network.get("status", {})
         subnet = status.get("ipv4Subnet")
         if subnet and addresses:
@@ -698,6 +702,7 @@ def ensure_cluster(spec: dict[str, Any]) -> None:
     """Create the cluster when missing or stopped; keep a running one as it is."""
     config = Path(spec["kubeconfig"])
     config.parent.mkdir(parents=True, exist_ok=True)
+    had_config = config.exists()
     existing = find_cluster(spec["name"])  # raises when it cannot tell
     if (
         existing is not None
@@ -705,6 +710,7 @@ def ensure_cluster(spec: dict[str, Any]) -> None:
     ):
         if not config.exists():
             write_config(spec)
+        config.chmod(0o600)  # a file an earlier run or another tool left may be looser
         return
     if existing is not None:
         # The CLI has no `cluster start`, so a stopped cluster is replaced and its state is lost.
@@ -723,18 +729,20 @@ def ensure_cluster(spec: dict[str, Any]) -> None:
         # Terraform skips destroy provisioners when creation failed.
         if not os.environ.get("CONTAINER_DRIVER_KEEP"):
             try:
-                destroy_cluster(spec)
+                # A kubeconfig that was there before this run is not ours to delete.
+                destroy_cluster(spec, remove_config=not had_config)
             except DriverError as err:
                 LOG.error("cleanup skipped: %s", err)
         raise SystemExit(result.returncode)
     config.chmod(0o600)
 
 
-def destroy_cluster(spec: dict[str, Any]) -> None:
-    """Delete the cluster and its kubeconfig; a cluster that is not listed is fine."""
+def destroy_cluster(spec: dict[str, Any], remove_config: bool = True) -> None:
+    """Delete the cluster and, unless told not to, its kubeconfig; a cluster that is not listed is fine."""
     if find_cluster(spec["name"]) is not None:
         cli("cluster", "delete", "--name", spec["name"], env=kubeconfig_env(spec))
-    Path(spec["kubeconfig"]).unlink(missing_ok=True)
+    if remove_config:
+        Path(spec["kubeconfig"]).unlink(missing_ok=True)
 
 
 AUDIT_MOUNTS = [
@@ -755,6 +763,10 @@ AUDIT_VOLUMES = [
     "    name: audit-logs",
 ]
 # Flags the module manages: one the spec no longer asks for is removed again.
+# Seconds the manifest stays away, longer than the kubelet's 20 s file check, so it sees the removal.
+STATIC_POD_PAUSE = 30
+# Node annotation that lists the label keys this module manages.
+LABELS_ANNOTATION = "devbox.local/managed-labels"
 MANAGED_FLAGS = ("audit-log-path", "audit-policy-file", "service-node-port-range")
 
 
@@ -866,13 +878,14 @@ def live_apiserver_command(spec: dict[str, Any]) -> list[str] | None:
         "pod",
         f"kube-apiserver-{spec['name']}",
         "-o",
-        "jsonpath={.spec.containers[0].command}",
+        "json",
     )
     if result.returncode != 0:
         return None
     try:
-        command = json.loads(result.stdout)
-    except json.JSONDecodeError:
+        pod = json.loads(result.stdout)
+        command = pod["spec"]["containers"][0]["command"]
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
         return None
     return command if isinstance(command, list) else None
 
@@ -906,13 +919,17 @@ def wait_api_restart(
 
 def patch_node_apiserver(spec: dict[str, Any]) -> None:
     """Write the audit policy and patch the API server manifest, once."""
+    policy_changed = False
     if spec.get("audit_policy"):
+        policy = Path(spec["audit_policy"]).read_text()
+        before = node_exec(spec, "cat", AUDIT_POLICY_PATH, check=False)
+        policy_changed = before.returncode != 0 or before.stdout != policy
         node_exec(
             spec,
             "sh",
             "-c",
             f"mkdir -p {AUDIT_POLICY_DIR} {AUDIT_LOG_DIR} && cat > {AUDIT_POLICY_PATH}",
-            stdin=Path(spec["audit_policy"]).read_text(),
+            stdin=policy,
         )
     current = node_exec(spec, "cat", APISERVER_MANIFEST).stdout
     if not current.strip():
@@ -921,6 +938,19 @@ def patch_node_apiserver(spec: dict[str, Any]) -> None:
         current, apiserver_flags(spec), bool(spec.get("audit_policy"))
     )
     if patched == current:
+        if policy_changed:
+            # The API server reads the policy file only at start, and the manifest did not change,
+            # so take the static pod away and bring it back to make the kubelet start it again.
+            LOG.info("audit policy changed: restarting the API server")
+            node_exec(
+                spec,
+                "sh",
+                "-c",
+                f"mv {APISERVER_MANIFEST} /etc/kubernetes/kube-apiserver.yaml.off && "
+                f"sleep {STATIC_POD_PAUSE} && "
+                f"mv /etc/kubernetes/kube-apiserver.yaml.off {APISERVER_MANIFEST}",
+            )
+        wait_api_restart(spec, apiserver_flags(spec))
         return
     # Written outside the manifests directory, then moved in: the kubelet never sees a partial file.
     node_exec(
@@ -1001,11 +1031,43 @@ def label_node(spec: dict[str, Any]) -> None:
         raise DriverError(
             "the API server did not answer, so the node cannot be labelled"
         )
-    pairs = [f"{key}={value}" for key, value in sorted(spec["labels"].items())]
-    result = kubectl(spec, "label", "node", spec["name"], *pairs, "--overwrite")
-    if result.returncode != 0:
-        LOG.error("labelling failed: %s", result.stderr.strip())
-        raise SystemExit(result.returncode)
+    wanted = spec.get("labels") or {}
+    # The keys this module set earlier live in an annotation, so a label dropped from the spec
+    # is removed from the node too.
+    node = kubectl(spec, "get", "node", spec["name"], "-o", "json")
+    previous: set[str] = set()
+    if node.returncode == 0:
+        try:
+            annotations = json.loads(node.stdout)["metadata"].get("annotations") or {}
+            previous = {
+                k for k in annotations.get(LABELS_ANNOTATION, "").split(",") if k
+            }
+        except (json.JSONDecodeError, KeyError, TypeError):
+            previous = set()
+    stale = sorted(previous - set(wanted))
+    if stale:
+        result = kubectl(
+            spec, "label", "node", spec["name"], *[f"{key}-" for key in stale]
+        )
+        if result.returncode != 0:
+            LOG.error("removing labels failed: %s", result.stderr.strip())
+            raise SystemExit(result.returncode)
+    pairs = [f"{key}={value}" for key, value in sorted(wanted.items())]
+    if pairs:
+        result = kubectl(spec, "label", "node", spec["name"], *pairs, "--overwrite")
+        if result.returncode != 0:
+            LOG.error("labelling failed: %s", result.stderr.strip())
+            raise SystemExit(result.returncode)
+    if previous or wanted:
+        value = ",".join(sorted(wanted))
+        kubectl(
+            spec,
+            "annotate",
+            "node",
+            spec["name"],
+            f"{LABELS_ANNOTATION}={value}",
+            "--overwrite",
+        )
 
 
 def ensure_node(spec: dict[str, Any]) -> None:
@@ -1030,6 +1092,9 @@ def ensure_node(spec: dict[str, Any]) -> None:
     if spec.get("labels"):
         if not shutil.which("kubectl"):
             raise DriverError("node labels need kubectl on PATH")
+        label_node(spec)
+    elif spec.get("kubeconfig") and shutil.which("kubectl") and api_ready(spec):
+        # No labels wanted: take off any this module set before.
         label_node(spec)
 
 
