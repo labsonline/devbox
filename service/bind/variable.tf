@@ -114,7 +114,7 @@ variable "network_mode" {
 }
 
 variable "publish_port" {
-  description = "Host port that publishes DNS in bridge mode. Below 1024 needs root on macOS."
+  description = "Host port that publishes DNS in bridge mode. On macOS mDNSResponder already listens on port 53 on every address, so publishing 53 fails there: pick another port, such as 5300, and point clients at it."
   type        = number
   default     = 53
 }
