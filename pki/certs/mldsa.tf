@@ -11,6 +11,7 @@ resource "terraform_data" "mldsa" {
     filesha256("${path.module}/files/mldsa.py"),
     var.name,
     var.leaves,
+    var.output_dir,
     formatdate("YYYY-MM", plantimestamp()),
   ]
 

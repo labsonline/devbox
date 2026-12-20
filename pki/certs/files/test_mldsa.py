@@ -6,10 +6,12 @@ Run from this directory: uv run --python 3.14 python -m unittest
 """
 
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import mldsa
 
@@ -117,6 +119,23 @@ class IssueTests(unittest.TestCase):
         self.assertNotEqual(server, self.read("server.pem"))
         cert, key = self.dir / "server.pem", self.dir / "server-key.pem"
         self.assertTrue(self.pki.pair_matches(cert, key))
+
+    def test_failed_certificate_swap_restores_the_old_key(self) -> None:
+        key = self.read("server-key.pem")
+        cert = self.read("server.pem")
+        changed = {**SERVER, "dns_names": ["other.example.com"]}
+        real = os.replace
+
+        def failing(src: object, dst: object) -> None:
+            if Path(str(dst)).name == "server.pem":
+                raise OSError("simulated I/O error")
+            real(src, dst)
+
+        with mock.patch("mldsa.os.replace", side_effect=failing):
+            with self.assertRaises(OSError):
+                self.pki.run("Test", leaves(server=changed))
+        self.assertEqual(key, self.read("server-key.pem"))
+        self.assertEqual(cert, self.read("server.pem"))
 
     def test_root_that_does_not_fit_its_key_is_an_error(self) -> None:
         shutil.copyfile(self.dir / "intermediate-key.pem", self.dir / "ca-key.pem")

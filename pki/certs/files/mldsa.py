@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import ssl
 
 # Needed to drive the openssl CLI; calls pass an argument list, never a shell.
@@ -313,9 +314,10 @@ class Pki:
             extensions.append(f"subjectAltName={leaf.san}")
 
         # Build both files aside so that a failure keeps the old pair. The two
-        # renames below are not one atomic step; a crash between them leaves a
-        # key that no longer matches the certificate, which pair_matches() finds
-        # on the next run and reissues.
+        # renames below are not one atomic step: if the second one fails the old
+        # key is put back, and a crash between them leaves a key that no longer
+        # matches the certificate, which pair_matches() finds on the next run and
+        # reissues.
         with tempfile.TemporaryDirectory(dir=self.output) as tmp:
             new_key, new_cert = Path(tmp) / key.name, Path(tmp) / cert.name
             self.generate_key("ML-DSA-65", new_key)
@@ -323,8 +325,16 @@ class Pki:
                 new_key, subj, issuer, self.output / "intermediate-key.pem",
                 min(LEAF_DAYS, self.days_left(issuer) - 1), new_cert, extensions,
             )  # fmt: skip
+            backup = Path(tmp) / "previous-key.pem"
+            if key.exists():
+                shutil.copy2(key, backup)
             os.replace(new_key, key)
-            os.replace(new_cert, cert)
+            try:
+                os.replace(new_cert, cert)
+            except OSError:
+                if backup.exists():
+                    os.replace(backup, key)
+                raise
         self.record(leaf.name, spec)
 
     def sign(
