@@ -139,7 +139,7 @@ resource "local_file" "k0sctl" {
       error_message = "More than one controller needs k0s.vrrp, a virtual IP in front of them."
     }
     precondition {
-      condition     = local.k0s_vrrp == null || (local.k0s_ha && local.k0s_vrrp_has_key && length(local.k0s_vrrp.virtual_ips) >= 1)
+      condition     = local.k0s_vrrp == null ? true : (local.k0s_ha && local.k0s_vrrp_has_key && length(local.k0s_vrrp.virtual_ips) >= 1)
       error_message = "k0s.vrrp needs at least two controllers, vrrp_auth_pass and one virtual IP; k0s does not support control plane load balancing on a single node."
     }
     precondition {

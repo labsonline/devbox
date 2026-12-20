@@ -323,14 +323,14 @@ variable "k0s" {
   default = null
 
   validation {
-    condition = var.k0s == null || alltrue([
+    condition = var.k0s == null ? true : alltrue([
       for h in var.k0s.hosts : contains(["controller", "controller+worker", "worker"], h.role)
     ])
     error_message = "Every k0s host role must be controller, controller+worker or worker."
   }
 
   validation {
-    condition     = var.k0s == null || length(var.k0s.network_provider) > 0
+    condition     = var.k0s == null ? true : length(var.k0s.network_provider) > 0
     error_message = "k0s.network_provider must not be empty."
   }
 }
