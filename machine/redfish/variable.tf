@@ -2,12 +2,13 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "insecure_tls" {
-  type    = bool
-  default = false
+  description = "Skip certificate and host name checks on the BMC's HTTPS endpoint. BMCs often ship a self-signed certificate; prefer installing a trusted one."
+  type        = bool
+  default     = false
 }
 
 variable "endpoint" {
-  description = "BMC base URL, for example https://10.0.0.5."
+  description = "BMC base URL, for example https://10.0.0.5. Use https: the credentials travel in a basic-auth header, and plain http only suits a BMC on an isolated management network (a warning is shown)."
   type        = string
 
   validation {
@@ -17,7 +18,8 @@ variable "endpoint" {
 }
 
 variable "username" {
-  type = string
+  description = "BMC account with the right to manage virtual media and power."
+  type        = string
 
   validation {
     condition     = trimspace(var.username) != ""
@@ -26,8 +28,9 @@ variable "username" {
 }
 
 variable "password" {
-  type      = string
-  sensitive = true
+  description = "Password of the BMC account. Passed to the helper through the environment only."
+  type        = string
+  sensitive   = true
 
   validation {
     condition     = var.password != ""
@@ -79,7 +82,7 @@ variable "media_slot" {
 }
 
 variable "reinstall_token" {
-  description = "Changing it is the only thing that reinstalls the host."
+  description = "Changing it runs the install again on the next apply, and nothing else does. The host must be powered off at that point, or power_off_before_install must be set: a running host is left alone, with a warning, because nothing here changes its boot order."
   type        = string
   default     = "1"
 
@@ -125,7 +128,7 @@ variable "wait_for_host" {
 }
 
 variable "phone_home_url" {
-  description = "Install-finished signal: an http://host:port/path URL this module listens on while it waits. Give the same URL to the seed module's phone_home_url; the installed system POSTs to it on first boot. host must be an address of this machine that the guest can reach (the VM network's bridge address). Only a fresh install sends it: a host that already has an OS never does, so leave this null when re-applying to an installed host. Not combinable with wait_for_host. null disables it."
+  description = "Install-finished signal: an http://host:port/path URL this module listens on while it waits. End the path in an unguessable token (for example from random_id): the listener is unauthenticated, and phone_home_hostname must match too. Give the same URL to the seed module's phone_home_url; the installed system POSTs to it on first boot. host must be an address of this machine that the guest can reach (the VM network's bridge address). Only a fresh install sends it: a host that already has an OS never does, so leave this null when re-applying to an installed host. Not combinable with wait_for_host. null disables it."
   type        = string
   default     = null
 
@@ -136,9 +139,20 @@ variable "phone_home_url" {
 }
 
 variable "phone_home_hostname" {
-  description = "When set, only a phone-home from this host name counts (first label compared). Use the seed module's hostname. The installed system makes its own instance id, so that is not checked."
+  description = "Required with phone_home_url: only a phone-home from this host name counts (first label, case-insensitive). Use the seed module's hostname. The installed system makes its own instance id, so that is not checked. The listener is not authenticated, so also end phone_home_url in an unguessable token."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.phone_home_hostname == null ? true : can(regex("^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", var.phone_home_hostname))
+    error_message = "phone_home_hostname must be a host name."
+  }
+}
+
+variable "power_off_before_install" {
+  description = "Force a running host off before the install mounts the media. Off by default, because an installed host that is on is normally left alone. The host loses unsaved state, so set it only when you mean to reinstall."
+  type        = bool
+  default     = false
 }
 
 variable "eject_after_install" {
@@ -148,7 +162,7 @@ variable "eject_after_install" {
 }
 
 variable "wait_timeout" {
-  description = "Seconds, for power-on and for the install-finished signal (phone-home or SSH). Running out of time for the signal is only a warning, not an error: a host that is already installed never sends it. The media then stays mounted."
+  description = "Seconds, for power-on and for the install-finished signal (phone-home or SSH). Running out of time for the signal fails the apply when this run mounted media, since the install did not report back (the media stays mounted for inspection). When the host was left alone, because it was already on, it is only a warning."
   type        = number
   default     = 900
 

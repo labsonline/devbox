@@ -10,10 +10,12 @@
 Commands (configuration comes from REDFISH_* environment variables):
   discover  print systems and CD/DVD-capable virtual media slots as JSON
   install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), never touch the boot
-            order, restart the host, wait for power on; a host that is already on is left alone
+            order, restart the host, wait for power on. A host that is already on is left alone,
+            unless REDFISH_POWER_OFF is "true": then it is forced off first
   wait      wait for the install to finish: a POST to REDFISH_PHONE_HOME (cloud-init phone_home),
-            else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set. A timeout is only a
-            warning (an already installed host never signals), so it does not fail the run
+            else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set. A timeout fails the run
+            when this apply mounted media (the install never finished) and is only a warning
+            otherwise (an already installed host never signals)
   eject     eject the media install mounted when REDFISH_EJECT is "true", but only after the
             preceding `wait` received its signal
 """
@@ -21,6 +23,7 @@ Commands (configuration comes from REDFISH_* environment variables):
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -45,6 +48,10 @@ RESET_TIMEOUT = 120  # powering a VM off can outlast the default 30s read timeou
 CD_TYPES = ("CD", "DVD")
 FLOPPY_TYPES = ("Floppy", "USBStick")
 FALLBACK_RESETS = ("ForceRestart", "PowerCycle", "GracefulRestart")
+RETRIES = 3  # attempts for a GET that hit a 5xx or a dropped connection
+RETRY_DELAY = 2.0  # seconds, doubled after each attempt
+POLL_INTERVAL = 5.0
+HANDLER_TIMEOUT = 10  # seconds a phone-home client may take to send its request
 
 
 class RedfishError(Exception):
@@ -57,6 +64,25 @@ class SignalTimeout(RedfishError):
 
 class RedfishTimeout(RedfishError):
     """The BMC did not answer in time. The action may still have taken effect."""
+
+
+class RedfishTransient(RedfishError):
+    """A 5xx or a dropped connection: worth retrying a GET, never a write."""
+
+
+class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects within the BMC only: the Authorization header must not travel elsewhere."""
+
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            raise urllib.error.HTTPError(
+                req.full_url, code, f"redirect to {new.netloc} refused", headers, fp
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class Client:
@@ -77,6 +103,9 @@ class Client:
         if insecure:
             self.context.check_hostname = False
             self.context.verify_mode = ssl.CERT_NONE
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=self.context), SameOriginRedirect
+        )
 
     def call(
         self,
@@ -85,24 +114,48 @@ class Client:
         body: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
+        """One request. A GET is retried on a 5xx or a dropped connection; a write never is."""
+        attempts = RETRIES if method == "GET" else 1
+        delay = RETRY_DELAY
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._once(method, path, body, timeout)
+            except RedfishTransient as err:
+                if attempt == attempts:
+                    raise RedfishError(str(err)) from err
+                LOG.warning("%s; retrying in %.0fs", err, delay)
+                time.sleep(delay)
+                delay *= 2
+        raise AssertionError("unreachable")  # the loop returns or raises
+
+    def _once(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        timeout: float | None,
+    ) -> dict[str, Any]:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(
             self.base + path, data=data, method=method, headers=self.headers
         )
         try:
-            with urllib.request.urlopen(
-                request, context=self.context, timeout=timeout or self.timeout
-            ) as response:
+            with self.opener.open(request, timeout=timeout or self.timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as err:
             detail = err.read().decode(errors="replace")[:300]
-            raise RedfishError(f"{method} {path}: HTTP {err.code} {detail}") from err
+            message = f"{method} {path}: HTTP {err.code} {detail}"
+            if err.code >= 500:
+                raise RedfishTransient(message) from err
+            raise RedfishError(message) from err
         except urllib.error.URLError as err:
             if isinstance(err.reason, TimeoutError):
                 raise RedfishTimeout(f"{method} {path}: timed out") from err
-            raise RedfishError(f"{method} {path}: {err.reason}") from err
+            raise RedfishTransient(f"{method} {path}: {err.reason}") from err
         except TimeoutError as err:
             raise RedfishTimeout(f"{method} {path}: timed out") from err
+        except (ConnectionError, http.client.HTTPException) as err:
+            raise RedfishTransient(f"{method} {path}: {err}") from err
         return json.loads(raw) if raw else {}
 
     def members(self, path: str) -> list[str]:
@@ -276,9 +329,13 @@ def wait_until(
 ) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if check():
-            return
-        time.sleep(5)
+        try:
+            if check():
+                return
+        except RedfishError as err:
+            # A BMC that restarts or drops a request must not fail the apply while time is left.
+            LOG.warning("waiting for %s: %s", what, err)
+        time.sleep(POLL_INTERVAL)
     raise error(f"timed out after {timeout:.0f}s waiting for {what}")
 
 
@@ -338,14 +395,39 @@ def cmd_install() -> int:
             slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
         )
     timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    mounted_marker().unlink(missing_ok=True)
+    signal_marker().unlink(missing_ok=True)
     if system.get("PowerState") == "On":
-        # An installed disk must win and nothing here sets the boot order, so a running
-        # host would just be rebooted into whatever it already runs. Power it off to install.
-        LOG.info("host is already on; nothing mounted, not restarting")
-        return 0
+        if env.get("REDFISH_POWER_OFF") != "true":
+            # An installed disk must win and nothing here sets the boot order, so a running
+            # host would just be rebooted into whatever it already runs.
+            LOG.warning(
+                "host is already on: nothing mounted and not restarted. Power it off "
+                "first, or set power_off_before_install, to reinstall it"
+            )
+            return 0
+        LOG.warning("host is on and power_off_before_install is set: forcing it off")
+        reset_target = (
+            system.get("Actions", {})
+            .get(RESET, {})
+            .get("target", f"{system_path}/Actions/ComputerSystem.Reset")
+        )
+        client.call(
+            "POST",
+            reset_target,
+            {"ResetType": "ForceOff"},
+            timeout=max(RESET_TIMEOUT, client.timeout),
+        )
+        wait_until(
+            lambda: client.call("GET", system_path).get("PowerState") == "Off",
+            "power off",
+            timeout,
+        )
+        system = client.call("GET", system_path)
     mount(client, iso_path, iso_slot, env["MEDIA_URL"])
     if seed:
         mount(client, *seed, seed_url)
+    mounted_marker().touch()
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -357,6 +439,11 @@ def cmd_install() -> int:
     return 0
 
 
+def same_host(sent: str, wanted: str) -> bool:
+    """Host names match on their first label, ignoring case."""
+    return sent.split(".")[0].lower() == wanted.split(".")[0].lower()
+
+
 def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
     """Listen on the host:port of `url` until the guest POSTs to its path (cloud-init phone_home)."""
     parts = urllib.parse.urlsplit(url)
@@ -364,15 +451,24 @@ def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
     done = False
 
     class Handler(BaseHTTPRequestHandler):
+        # Bounds every read of one request: a client that connects and goes quiet must not
+        # hold the listener past the deadline.
+        timeout = HANDLER_TIMEOUT
+
         def do_POST(self) -> None:
             nonlocal done
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, 65536)).decode(errors="replace")
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(min(length, 65536)).decode(errors="replace")
+            except (ValueError, OSError):
+                self.send_response(400)
+                self.end_headers()
+                return
             fields = urllib.parse.parse_qs(body)
             # The installer makes its own instance id, so match the host name instead.
             sent = fields.get("hostname", [""])[0]
             ok = self.path.split("?")[0] == path and (
-                not hostname or sent.split(".")[0] == hostname.split(".")[0]
+                not hostname or same_host(sent, hostname)
             )
             self.send_response(200 if ok else 403)
             self.end_headers()
@@ -386,7 +482,8 @@ def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
             pass
 
     try:
-        # Bound before the guest boots into its installed system; HTTPServer sets SO_REUSEADDR.
+        # Bound right after the host powers on, long before an installer finishes;
+        # HTTPServer sets SO_REUSEADDR.
         server = HTTPServer((parts.hostname or "", parts.port or 80), Handler)
     except OSError as err:
         raise RedfishError(f"cannot listen on {parts.netloc}: {err}") from err
@@ -404,14 +501,34 @@ def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
         )
 
 
-def signal_marker() -> Path:
-    """File that tells `eject` the install-finished signal arrived in the preceding `wait`."""
+def marker_dir() -> Path:
+    """A per-user directory only this user can enter, so nobody else can plant or read a marker."""
+    path = Path(tempfile.gettempdir()) / f"redfish-{os.getuid()}"
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not path.is_dir() or path.is_symlink() or info.st_uid != os.getuid():
+        raise RedfishError(f"{path} is not a private directory of this user")
+    path.chmod(0o700)
+    return path
+
+
+def marker(kind: str) -> Path:
     key = "|".join(
         os.environ.get(name, "")
         for name in ("REDFISH_URL", "REDFISH_SYSTEM", "MEDIA_URL")
     )
     digest = hashlib.sha256(key.encode()).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / f"redfish-signal-{digest}"
+    return marker_dir() / f"{kind}-{digest}"
+
+
+def signal_marker() -> Path:
+    """File that tells `eject` the install-finished signal arrived in the preceding `wait`."""
+    return marker("signal")
+
+
+def mounted_marker() -> Path:
+    """File that tells `wait` this apply mounted media, so a missing signal is a failure."""
+    return marker("mounted")
 
 
 def wait_signal() -> bool:
@@ -445,8 +562,12 @@ def cmd_wait() -> int:
         if wait_signal():
             marker.touch()
     except SignalTimeout as err:
-        # Not an error: a host that was already installed never sends the signal, and
-        # failing here would taint the resource. The media stays mounted.
+        if mounted_marker().exists():
+            # This apply mounted the media and the install never reported back: a host that
+            # still boots its old disk, or an installer that failed. Do not report success.
+            LOG.error("%s; the media stays mounted for inspection", err)
+            return 1
+        # A host that was already installed never sends the signal.
         LOG.warning(
             "%s; assuming the host is already installed, leaving its media mounted", err
         )
