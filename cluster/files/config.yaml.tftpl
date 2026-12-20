@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 schubert@anselm.es
 #
-# Rendered by the cluster module (local.tf); namespaces come from admission_extra_namespaces.
+# Rendered by the cluster module (local.tf); namespaces come from admission_extra_namespaces and the Pod Security version from the k0s version.
 apiVersion: apiserver.config.k8s.io/v1
 kind: AdmissionConfiguration
 plugins:
@@ -12,11 +12,11 @@ plugins:
       kind: PodSecurityConfiguration
       defaults:
         enforce: baseline
-        enforce-version: v1.35
+        enforce-version: ${pod_security_version}
         audit: restricted
-        audit-version: v1.35
+        audit-version: ${pod_security_version}
         warn: restricted
-        warn-version: v1.35
+        warn-version: ${pod_security_version}
       exemptions:
         usernames: []
         runtimeClasses: []

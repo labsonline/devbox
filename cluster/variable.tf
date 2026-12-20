@@ -280,7 +280,7 @@ variable "k0s" {
     Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.
     - only_bind_to_address: bind the API server to the controller's address only.
     - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
-    - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement.
+    - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement. Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
     - vrrp: k0s control plane load balancing with keepalived (multicast VRRP; needs vrrp_auth_pass and at least two controllers). Required with more than one controller. Cilium talks to the first virtual IP.
     - external_address: the name or address clients use for the API, written to externalAddress and the certificate SANs, e.g. a DNS name for the VIP. Defaults to the first virtual IP, or the controller's address with one controller.
     - dual_stack: enables IPv6 (needs address_v6 on every controller). Also sets etcd's peerAddress, the pod and service CIDRs and Cilium's nodePort addresses.
@@ -307,7 +307,7 @@ variable "k0s" {
     }))
     only_bind_to_address = optional(bool, false)
     network_provider     = optional(string, "custom")
-    kube_proxy_disabled  = optional(bool, true)
+    kube_proxy_disabled  = optional(bool)
     feature_gates = optional(list(object({
       name       = string
       enabled    = optional(bool, true)

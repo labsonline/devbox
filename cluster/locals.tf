@@ -87,6 +87,9 @@ locals {
     ) : { for k, v in g : k => v if v != null }
   ]
 
+  # The Pod Security policy version follows the cluster's own minor release, which the API server always supports.
+  k0s_pod_security_version = try("v${regex("^v?([0-9]+\\.[0-9]+)", var.k0s.version)[0]}", "latest")
+
   k0s_controllers = [for h in local.k0s_hosts : h if strcontains(h.role, "controller")]
   k0s_api_address = try(local.k0s_controllers[0].address, "")
   k0s_ha          = length(local.k0s_controllers) > 1
@@ -115,7 +118,7 @@ locals {
   }
 
   k0s_network_provider = try(var.k0s.network_provider, "custom")
-  k0s_kube_proxy_off   = try(var.k0s.kube_proxy_disabled, true)
+  k0s_kube_proxy_off   = coalesce(try(var.k0s.kube_proxy_disabled, null), local.k0s_network_provider == "custom")
   k0s_dual_stack       = try(var.k0s.dual_stack, null)
   k0s_is_dual          = local.k0s_dual_stack != null
   k0s_api_address_v6   = try(local.k0s_controllers[0].address_v6, null)
@@ -209,7 +212,7 @@ locals {
     var.enable_admission ? [
       # vap.yaml is a normal object, not a static one (its name lacks the .static.k8s.io suffix), so k0s's manifest
       # deployer creates it from the "admission" stack. protect.yaml must stay a static manifest to be tamper-proof.
-      { name = "admission-config", dst = "/etc/k0s/admission/config.yaml", src = null, perm = "0644", data = templatefile("${path.module}/files/config.yaml.tftpl", { namespaces = local.k0s_admission_namespaces }) },
+      { name = "admission-config", dst = "/etc/k0s/admission/config.yaml", src = null, perm = "0644", data = templatefile("${path.module}/files/config.yaml.tftpl", { namespaces = local.k0s_admission_namespaces, pod_security_version = local.k0s_pod_security_version }) },
       { name = "admission-protect", dst = "/etc/k0s/admission/policies/protect.yaml", src = null, perm = "0644", data = templatefile("${path.module}/files/protect.yaml.tftpl", { namespaces_cel = local.k0s_admission_namespaces_cel, gitops_user = var.admission_gitops_user, label_prefix = local.k0s_admission_label_prefix }) },
       { name = "admission-vap", dst = "/var/lib/k0s/manifests/admission/vap.yaml", src = null, perm = "0644", data = templatefile("${path.module}/files/vap.yaml.tftpl", { namespaces_cel = local.k0s_admission_namespaces_cel, breakglass_group = var.admission_breakglass_group, label_prefix = local.k0s_admission_label_prefix }) },
     ] : [],

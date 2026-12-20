@@ -151,6 +151,10 @@ resource "local_file" "k0sctl" {
       error_message = "The admission label prefix (admission_label_prefix, else network_label) must be a DNS subdomain such as example.com."
     }
     precondition {
+      condition     = !var.enable_admission || alltrue([for g in try(var.k0s.feature_gates, []) : g.name != "ManifestBasedAdmissionControlConfig" || g.enabled])
+      error_message = "enable_admission needs the ManifestBasedAdmissionControlConfig feature gate: remove it from k0s.feature_gates or set enabled = true."
+    }
+    precondition {
       condition     = !local.k0s_is_dual || alltrue([for c in local.k0s_controllers : c.address_v6 != null])
       error_message = "k0s.dual_stack needs address_v6 on every controller host."
     }
