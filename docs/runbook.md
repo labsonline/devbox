@@ -2,7 +2,7 @@
 
 This runbook takes you from nothing to a running sandbox: a cluster, the infra services around it, and the keys and certificates they use. It sequences the [usage guides](usage.md) and adds the glue between them. Pick an environment, follow it in order, then do the on-demand tasks you need.
 
-This repository covers everything up to and including the cluster: certificates, the infra services, host provisioning and the Kubernetes distribution. The workloads that run on the cluster, such as external-dns, cert-manager and gateways, live in the separate `kubernetes` repository, which has a runbook of its own. See [Hand off to the workloads](#hand-off-to-the-workloads).
+This repository covers everything up to and including the cluster: certificates, the infra services, host provisioning and the Kubernetes distribution. The workloads that run on the cluster, such as external-dns, cert-manager and gateways, live in the separate [`kubebox`](https://github.com/labsonline/kubebox) repository, which has a runbook of its own. See [Hand off to the workloads](#hand-off-to-the-workloads).
 
 ## Table of contents
 
@@ -340,7 +340,7 @@ The public wildcard certificate from Let's Encrypt needs no import.
 
 ## Hand off to the workloads
 
-When `kubectl get nodes` shows the cluster ready, switch to the `kubernetes` repository. It deploys external-dns and cert-manager (wired to BIND with the TSIG secrets from this repository), issuers, gateways, secrets, and the future k0rdent `ServiceTemplate`. Give it:
+When `kubectl get nodes` shows the cluster ready, switch to the [`kubebox`](https://github.com/labsonline/kubebox) repository. It deploys external-dns and cert-manager (wired to BIND with the TSIG secrets from this repository), issuers, gateways, secrets, and the k0rdent `ServiceTemplate`. Give it:
 
 - the cluster's kubeconfig, from `kubeconfig_path`;
 - the TSIG secrets for `externaldns` and `certmanager`, from `TF_VAR_tsig_secrets`;

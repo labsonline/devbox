@@ -1,6 +1,6 @@
 # Devbox
 
-Terraform modules for a sandbox that validates the infrastructure side of a deployment flow: internal and public certificates, a key manager, DNS, a VPN, BGP, host provisioning through Redfish, and a Kubernetes cluster. The flow is meant to be packaged as a Kubernetes template with [k0rdent](https://k0rdent.github.io/docs/). This repository covers everything up to and including cluster creation; the workloads that run on the cluster live in the separate `kubernetes` repository.
+Terraform modules for a sandbox that validates the infrastructure side of a deployment flow: internal and public certificates, a key manager, DNS, a VPN, BGP, host provisioning through Redfish, and a Kubernetes cluster. The flow is meant to be packaged as a Kubernetes template with [k0rdent](https://k0rdent.github.io/docs/). This repository covers everything up to and including cluster creation; the workloads that run on the cluster, and the k0rdent `ServiceTemplate`, live in the separate [`kubebox`](https://github.com/labsonline/kubebox) repository.
 
 ## Features
 

@@ -219,4 +219,4 @@ On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local
 | `endpoint`        | The API server URL                                                                       |
 | `network_gateway` | FRR's router ID and the Cilium BGP peer address. `null` for k0s                          |
 
-When the cluster is up, hand off to the separate `kubernetes` repository, which holds the workloads. The [runbook](runbook.md#hand-off-to-the-workloads) says where.
+When the cluster is up, hand off to the separate [`kubebox`](https://github.com/labsonline/kubebox) repository, which holds the workloads and the k0rdent `ServiceTemplate`. The [runbook](runbook.md#hand-off-to-the-workloads) says where.
