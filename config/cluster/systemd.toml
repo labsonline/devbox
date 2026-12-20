@@ -1,6 +1,0 @@
-[plugins."io.containerd.cri.v1.runtime"]
-  [plugins."io.containerd.cri.v1.runtime".containerd]
-    [plugins."io.containerd.cri.v1.runtime".containerd.runtimes]
-      [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]
-        [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc.options]
-          SystemdCgroup = true
