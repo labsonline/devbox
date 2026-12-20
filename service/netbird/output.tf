@@ -7,7 +7,7 @@ output "management_url" {
 
 output "dashboard_url" {
   value      = local.url
-  depends_on = [docker_container.dashboard]
+  depends_on = [module.dashboard]
 }
 
 output "network_name" {

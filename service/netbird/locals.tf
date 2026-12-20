@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 locals {
-  network = try(docker_network.this[0].name, var.network_name)
+  network = try(module.network[0].name, var.network_name)
 
   hsm = nonsensitive(var.nethsm != null)
 

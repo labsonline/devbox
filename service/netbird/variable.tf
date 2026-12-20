@@ -84,3 +84,14 @@ variable "stun_port" {
   type    = number
   default = 3478
 }
+
+variable "container_backend" {
+  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no extra host entries, so nethsm.address must resolve from inside the container there."
+  type        = string
+  default     = "docker"
+
+  validation {
+    condition     = contains(["docker", "apple"], var.container_backend)
+    error_message = "container_backend must be docker or apple."
+  }
+}
