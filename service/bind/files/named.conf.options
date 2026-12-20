@@ -17,6 +17,9 @@ options {
   // Accept queries from anywhere (RFC2136 updates are TSIG-gated).
   allow-query       { any; };
 
+  // No zone transfers unless a zone allows one to a key (see named.conf.local).
+  allow-transfer    { none; };
+
   // DNSSEC: disabled for ephemeral / internal zones.
   dnssec-validation no;
 

@@ -6,6 +6,10 @@ locals {
   bridge = var.network_mode == "bridge" || local.apple
   hsm    = nonsensitive(var.dnssec_hsm != null)
 
+  # The tag without its digest names the derived image; a tag cannot contain "@".
+  image_name = split("@", var.image_tag)[0]
+  hsm_files  = local.hsm ? ["openssl.cnf", "hsm.pin", "p11nethsm.conf"] : []
+
   # The object is sensitive as a whole; these fields are not secrets.
   hsm_address      = try(nonsensitive(var.dnssec_hsm.nethsm.address), null)
   hsm_insecure     = try(nonsensitive(var.dnssec_hsm.nethsm.insecure), false)

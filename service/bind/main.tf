@@ -1,6 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
+# Fails the plan when the TSIG grants and secrets disagree, which would otherwise show up
+# as a template error or a key BIND cannot load.
+resource "terraform_data" "checks" {
+  lifecycle {
+    precondition {
+      condition     = length(setsubtract(keys(var.tsig_grants), nonsensitive(keys(var.tsig_secrets)))) == 0
+      error_message = "every key in tsig_grants needs a secret in tsig_secrets."
+    }
+    precondition {
+      condition     = length(setsubtract(nonsensitive(keys(var.tsig_secrets)), keys(var.tsig_grants))) == 0
+      error_message = "tsig_secrets has a key that tsig_grants does not grant anything."
+    }
+  }
+}
+
 module "bind_image" {
   source = "../../container/image"
 
@@ -15,7 +30,7 @@ module "bind_hsm_image" {
   source = "../../container/image"
 
   backend  = var.container_backend
-  name     = "bind9-nethsm:${var.image_tag}"
+  name     = "bind9-nethsm:${local.image_name}"
   platform = "linux/amd64"
 
   build = {
@@ -50,14 +65,16 @@ module "zones_volume" {
 
 # Seeds the zone only when it is missing, so a re-apply never wipes records
 module "setup" {
-  source = "../../container/run"
+  source     = "../../container/run"
+  depends_on = [terraform_data.checks]
 
-  backend      = var.container_backend
-  name         = "bind-setup"
-  image        = module.setup_image.image_id
-  network_mode = var.container_backend == "docker" ? "none" : null
-  must_run     = false
-  attach       = true
+  backend        = var.container_backend
+  name           = "bind-setup"
+  image          = module.setup_image.image_id
+  image_revision = module.setup_image.image_revision
+  network_mode   = var.container_backend == "docker" ? "none" : null
+  must_run       = false
+  attach         = true
 
   command = ["sh", "-ec", <<-EOT
     [ -e /zones/db.${var.zone} ] || cp /seed/db.zone /zones/db.${var.zone}
@@ -73,11 +90,13 @@ module "bind" {
   source     = "../../container/run"
   depends_on = [module.setup]
 
-  backend  = var.container_backend
-  name     = "bind"
-  image    = local.hsm ? module.bind_hsm_image[0].image_id : module.bind_image.image_id
-  platform = local.hsm ? "linux/amd64" : null
-  env      = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
+  backend = var.container_backend
+  name    = "bind"
+  image   = local.hsm ? module.bind_hsm_image[0].image_id : module.bind_image.image_id
+  # Apple keeps an image's reference when it is rebuilt or pulled again.
+  image_revision = local.hsm ? module.bind_hsm_image[0].image_revision : module.bind_image.image_revision
+  platform       = local.hsm ? "linux/amd64" : null
+  env            = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
 
   # Apple's container has no host networking: it always publishes port 53.
   network_mode  = var.container_backend == "docker" ? var.network_mode : null
@@ -105,13 +124,19 @@ module "bind" {
   volumes = [{ volume_name = module.zones_volume.name, container_path = "/var/cache/bind" }]
 
   uploads = concat(
+    # Files with secrets are 0400 for the BIND user; mode and owner apply on the apple
+    # backend only (Docker uploads are root-owned and world-readable, see container/run).
     [for f in ["named.conf", "named.conf.options", "named.conf.keys", "named.conf.dnssec", "named.conf.local", "rndc.key"] : {
       file    = "/etc/bind/${f}"
       content = local.config[f]
+      mode    = contains(["named.conf.keys", "rndc.key"], f) ? "0400" : null
+      owner   = contains(["named.conf.keys", "rndc.key"], f) ? "584792:584792" : null
     }],
-    [for f in nonsensitive(keys(local.hsm_config)) : {
+    [for f in local.hsm_files : {
       file    = f == "p11nethsm.conf" ? "/etc/nitrokey/p11nethsm.conf" : "/etc/bind/${f}"
       content = local.hsm_config[f]
+      mode    = f == "openssl.cnf" ? null : "0400"
+      owner   = f == "openssl.cnf" ? null : "584792:584792"
     }],
   )
 
