@@ -164,7 +164,7 @@ class FakeCli:
         self.calls = []
         self.answers = answers or {}
 
-    def __call__(self, *args, check=True, quiet=False):
+    def __call__(self, *args, check=True, quiet=False, timeout=None):
         self.calls.append(args)
         for prefix, result in self.answers.items():
             if args[: len(prefix)] == prefix:
@@ -224,6 +224,9 @@ class DerivedImages(unittest.TestCase):
         )
         self.assertNotEqual(
             tag, driver.derived_image_tag("web", {**base, "platform": "linux/amd64"})
+        )
+        self.assertNotEqual(
+            tag, driver.derived_image_tag("web", {**base, "image_revision": "r2"})
         )
         self.assertEqual(tag, driver.derived_image_tag("web", dict(base)))
 
@@ -315,6 +318,12 @@ class Converge(unittest.TestCase):
         ):
             with self.assertRaises(SystemExit):
                 driver.wait_healthy(spec)
+
+    def test_a_hung_probe_counts_as_a_failure(self):
+        expired = subprocess.TimeoutExpired(["container"], 1)
+        with mock.patch.object(driver.subprocess, "run", side_effect=expired):
+            result = driver.cli("exec", "web", "true", check=False, timeout=1)
+        self.assertEqual(result.returncode, 124)
 
     def test_healthy_container_returns(self):
         fake = FakeCli({("exec",): done()})

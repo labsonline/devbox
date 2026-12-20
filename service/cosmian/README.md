@@ -79,16 +79,16 @@ module "cosmian" {
 
 ## Outputs
 
-| Name             | Description                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| `container_name` | Name of the KMS container, null when `kms_enabled` is false.                                                   |
-| `unsupported`    | Settings the container backend cannot honour (empty on Docker); see the container/run module.                  |
-| `network_name`   | Name of the Docker network the services share.                                                                 |
-| `server_url`     | Public URL `https://kms.<domain_name>`, null without `domain_name`.                                            |
-| `api_url`        | KMS REST and KMIP-over-HTTPS endpoint on the Docker host.                                                      |
-| `auth_url`       | Authentication server admin API, on the Docker host only.                                                      |
-| `nethsm`         | The test instance, for services that use a NetHSM (bind, netbird). null unless deploy_nethsm.                  |
-| `traefik_routes` | Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend. |
+| Name             | Description                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `container_name` | Name of the KMS container, null when `kms_enabled` is false.                                                                                                  |
+| `unsupported`    | Settings the container backend cannot honour (empty on Docker); see the container/run module.                                                                 |
+| `network_name`   | Name of the Docker network the services share.                                                                                                                |
+| `server_url`     | Public URL `https://kms.<domain_name>`, null without `domain_name`.                                                                                           |
+| `api_url`        | KMS REST and KMIP-over-HTTPS endpoint, on the host through Traefik's kms-mtls entrypoint (TLS passthrough; nothing is published by the KMS container itself). |
+| `auth_url`       | Authentication server admin API, on the host through Traefik's kms-auth entrypoint (TLS passthrough; nothing is published by the container itself).           |
+| `nethsm`         | The test instance, for services that use a NetHSM (bind, netbird). null unless deploy_nethsm.                                                                 |
+| `traefik_routes` | Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend.                                                |
 
 ## Resources Created
 
@@ -117,7 +117,7 @@ module "cosmian" {
 - The SoftHSM2 token PIN is fixed once the token exists. Changing `token_pin` later does not re-initialise the token.
 - The KMS, authentication and NetHSM data live in named volumes with `prevent_destroy`. `terraform destroy` stops at them on purpose; see the runbook's teardown section.
 - Password login comes from the authentication server, not from Traefik: Traefik passes the TLS through unchanged. The server's own certificate is `tls.auth_cert`.
-- The authentication server's admin API (`auth_url`) and the KMS API (`api_url`) are published on the Docker host only.
+- The authentication server's admin API (`auth_url`) and the KMS API (`api_url`) are reached on the host through Traefik's `kms-auth` and `kms-mtls` entrypoints; the containers publish no ports themselves.
 - On the first start of the SoftHSM2 variant the entrypoint runs the KMS once and creates the key-encryption key `hsm::<slot>::master-kek` inside the HSM through the KMS's KMIP JSON API (`POST /kmip/2_1`, with the `admin` client certificate), using `files/create_kek.py` on the image's Python 3 and the standard library. It first looks the key up, so an interrupted first start can be repeated. The request shape follows the Cosmian KMS documentation; the existence lookup has not been run against a live KMS.
 - `nethsm.kek_wrap_alg` becomes `key_encryption_key_wrapping_algorithm` in the rendered `kms.toml`.
 - The `unsupported` output repeats the container module's list of settings the Apple backend dropped.

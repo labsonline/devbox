@@ -43,12 +43,14 @@ def spec_hash(spec: dict[str, Any]) -> str:
 def derived_image_tag(name: str, spec: dict[str, Any]) -> str:
     """Tag of the image that carries the uploads of a container.
 
-    The base image and platform are part of the hash: a new base must rebuild the
-    derived image even when the uploads are unchanged.
+    The base image, its revision and the platform are part of the hash: a rebuilt
+    base keeps its reference, so the revision is what forces the derived image to be
+    built again when the uploads are unchanged.
     """
     key = {
         "image": spec["image"],
         "platform": spec.get("platform"),
+        "revision": spec.get("image_revision"),
         "uploads": spec["uploads"],
     }
     return f"tf-{name}:{spec_hash(key)}"
@@ -197,14 +199,25 @@ def parse_duration(value: str | None, default: float) -> float:
 
 
 def cli(
-    *args: str, check: bool = True, quiet: bool = False
+    *args: str,
+    check: bool = True,
+    quiet: bool = False,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the container CLI with an argument list."""
+    """Run the container CLI with an argument list.
+
+    A command that outlives `timeout` seconds is killed and reported as failed (124).
+    """
     # Secrets travel in an env file, never in arguments, so the arguments are safe to log.
     LOG.debug("%s %s", CLI, " ".join(args))
-    result = subprocess.run(
-        [CLI, *args], capture_output=True, text=True, check=False
-    )  # nosec B603 - argument list, no shell
+    try:
+        result = subprocess.run(
+            [CLI, *args], capture_output=True, text=True, check=False, timeout=timeout
+        )  # nosec B603 - argument list, no shell
+    except subprocess.TimeoutExpired:
+        result = subprocess.CompletedProcess(
+            [CLI, *args], 124, "", f"timed out after {timeout}s"
+        )
     if check and result.returncode != 0:
         LOG.error(
             "%s %s failed: %s",
@@ -388,6 +401,7 @@ def wait_healthy(spec: dict[str, Any]) -> None:
         interval = parse_duration(health.get("interval"), 30.0)
         timeout = parse_duration(spec.get("wait_timeout"), 300.0)
         start_period = parse_duration(health.get("start_period"), 0.0)
+        probe_timeout = parse_duration(health.get("timeout"), 30.0)
     except ValueError as error:
         LOG.error("%s: %s", spec["name"], error)
         raise SystemExit(2) from None
@@ -395,7 +409,15 @@ def wait_healthy(spec: dict[str, Any]) -> None:
     time.sleep(start_period)
     deadline, failures = time.monotonic() + timeout, 0
     while time.monotonic() < deadline:
-        if cli("exec", spec["name"], *command, check=False, quiet=True).returncode == 0:
+        probe = cli(
+            "exec",
+            spec["name"],
+            *command,
+            check=False,
+            quiet=True,
+            timeout=probe_timeout,
+        )
+        if probe.returncode == 0:
             return
         if not is_running(spec["name"]):
             LOG.error("%s exited while waiting for it to become healthy", spec["name"])

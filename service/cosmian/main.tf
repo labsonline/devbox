@@ -266,7 +266,8 @@ module "nethsm_provisioner" {
   image_revision = module.nethsm_provisioner_image[0].image_revision
   restart        = "unless-stopped"
   security_opts  = ["no-new-privileges:true"]
-  command        = ["/bin/sh", "/provision.sh"]
+  entrypoint     = ["/bin/sh"]
+  command        = ["/provision.sh"]
   capabilities   = { drop = ["ALL"] }
   networks       = [{ name = local.network }]
 

@@ -4,7 +4,7 @@
 locals {
   spec = {
     name         = var.name
-    platform     = var.platform
+    platform     = try(var.build.platform, null) != null ? var.build.platform : var.platform
     keep_locally = coalesce(var.keep_locally, false)
     context      = try(var.build.context, null)
     target       = try(var.build.target, null)

@@ -126,7 +126,7 @@ variable "nethsm" {
   }
 
   validation {
-    condition     = var.nethsm == null || try(can(regex("^[a-z0-9-]+$", nonsensitive(var.nethsm.kek_wrap_alg))), true)
+    condition     = var.nethsm == null || can(regex("^[a-z0-9-]+$", nonsensitive(coalesce(try(var.nethsm.kek_wrap_alg, null), "unset"))))
     error_message = "nethsm.kek_wrap_alg must be a kebab-case algorithm name such as rsa-oaep-sha256."
   }
 }

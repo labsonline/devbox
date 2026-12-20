@@ -15,7 +15,7 @@ create=true
 backend=${3:-docker}
 # A separate assignment, so an unreachable daemon fails instead of "missing".
 if [[ ${backend} == apple ]]; then
-  list=$(container network ls --format json | LABEL="$2" yq -p json '.[] | .id + " " + (.configuration.labels[strenv(LABEL)] // "")')
+  list=$(container network ls --format json | LABEL="$2" yq -p json '.[] | (.configuration.name // .id) + " " + (.configuration.labels[strenv(LABEL)] // "")')
 else
   list=$(docker network ls --format "{{.Name}} {{.Label \"$2\"}}")
 fi

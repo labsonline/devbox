@@ -19,13 +19,13 @@ output "server_url" {
 }
 
 output "api_url" {
-  description = "KMS REST and KMIP-over-HTTPS endpoint on the Docker host."
+  description = "KMS REST and KMIP-over-HTTPS endpoint, on the host through Traefik's kms-mtls entrypoint (TLS passthrough; nothing is published by the KMS container itself)."
   value       = local.kms ? "https://localhost:9998" : null
   depends_on  = [module.kms]
 }
 
 output "auth_url" {
-  description = "Authentication server admin API, on the Docker host only."
+  description = "Authentication server admin API, on the host through Traefik's kms-auth entrypoint (TLS passthrough; nothing is published by the container itself)."
   value       = local.kms ? "https://localhost:8443" : null
   depends_on  = [module.auth]
 }
