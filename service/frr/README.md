@@ -18,11 +18,6 @@ module "frr" {
 
   router_id     = "172.19.0.1"
   listen_ranges = ["172.19.0.0/16", "fc00:f853:ccd:e793::/64"]
-
-  # The cluster module's bgp object defaults to local_asn 64512 and peer_asn 64513,
-  # so FRR takes them the other way round.
-  local_asn = 64513
-  peer_asn  = 64512
 }
 ```
 
@@ -33,8 +28,8 @@ module "frr" {
 | `image_tag`          | `string`       | `"10.2.1"` | No       | FRR image tag.                                                                                                                                             |
 | `hostname`           | `string`       | `"frr"`    | No       | Hostname that FRR reports.                                                                                                                                 |
 | `router_id`          | `string`       | -          | Yes      | Host IPv4 address on the bridge the peers live on.                                                                                                         |
-| `local_asn`          | `number`       | `64512`    | No       | ASN of this FRR instance.                                                                                                                                  |
-| `peer_asn`           | `number`       | `64513`    | No       | ASN that the peers (the cluster nodes) use.                                                                                                                |
+| `local_asn`          | `number`       | `64512`    | No       | ASN of this FRR instance. The cluster module's bgp.peer_asn defaults to the same number.                                                                   |
+| `peer_asn`           | `number`       | `64513`    | No       | ASN of the peers, the cluster nodes. The cluster module's bgp.local_asn defaults to the same number.                                                       |
 | `listen_ranges`      | `list(string)` | -          | Yes      | IPv4 and IPv6 CIDRs that may open a BGP session.                                                                                                           |
 | `advertise_networks` | `list(string)` | `[]`       | No       | IPv4 and IPv6 prefixes to advertise to peers.                                                                                                              |
 | `bgp_password`       | `string`       | `null`     | No       | MD5 password (TCP-MD5) for BGP sessions with peers. Null disables authentication. Sensitive.                                                               |
@@ -54,7 +49,7 @@ module "frr" {
 
 ## Notes
 
-- The ASNs are from each side's point of view. FRR's `local_asn` must equal the cluster's `bgp.peer_asn`, and FRR's `peer_asn` must equal the cluster's `bgp.local_asn`. The defaults of the two modules are not mirrored, so set them explicitly when you use both.
+- The ASNs are from each side's point of view. FRR's `local_asn` and `peer_asn` default to 64512 and 64513, and the cluster module's `bgp.peer_asn` and `bgp.local_asn` default to the same two numbers, so the defaults of the two modules mirror each other. Change them on both sides together.
 - `router_id` must be the host's address on the bridge the peers live on. For a `kind` cluster, that is the gateway of the `kind` network.
 - Set `bgp_password` on both sides to enable TCP-MD5 authentication. With `null` the sessions are unauthenticated.
 - The module uses `no bgp ebgp-requires-policy`, so FRR accepts and advertises routes without route maps. It is a lab router, not a production edge.

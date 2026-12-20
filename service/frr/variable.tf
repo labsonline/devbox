@@ -22,13 +22,15 @@ variable "router_id" {
 }
 
 variable "local_asn" {
-  type    = number
-  default = 64512
+  description = "ASN of this FRR instance. The cluster module's bgp.peer_asn defaults to the same number."
+  type        = number
+  default     = 64512
 }
 
 variable "peer_asn" {
-  type    = number
-  default = 64513
+  description = "ASN of the peers, the cluster nodes. The cluster module's bgp.local_asn defaults to the same number."
+  type        = number
+  default     = 64513
 }
 
 variable "listen_ranges" {
