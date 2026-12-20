@@ -1,0 +1,138 @@
+# Redfish
+
+The [`machine/redfish`](../machine/redfish/README.md) module installs an operating system through a host's BMC. It mounts an installer ISO as virtual media, restarts the host and waits for it to report that the install is over. It uses standard Redfish calls only, so one module drives physical servers and emulated ones.
+
+| Target     | BMC                                                                         | `system_id`                      |
+| ---------- | --------------------------------------------------------------------------- | -------------------------------- |
+| Bare metal | HPE iLO, OpenBMC and other Redfish BMCs                                     | The system Id, or `null` for one |
+| Virtual    | [sushy-tools](https://docs.openstack.org/sushy-tools/latest/), over libvirt | The libvirt domain name or UUID  |
+
+Render the host's seed first, with the [machine seed guide](usage-machine.md).
+
+## Prerequisites
+
+- `uv` on the machine that runs Terraform.
+- An HTTP server the BMC can reach, serving the installer ISO and, optionally, a seed image. The BMC fetches them itself.
+- A route from the installed host back to `phone_home_url`, if you use phone-home.
+- A host whose firmware boots from virtual media, because the module never changes the boot order.
+
+## Credentials
+
+The BMC endpoint and login come in through variables. `.example.env` has the same three names for every kind of BMC, so keep one block uncommented:
+
+```bash
+export TF_VAR_endpoint=    # base URL of the BMC, such as https://192.0.2.5
+export TF_VAR_username=
+export TF_VAR_password=
+export TF_VAR_media_url=   # where the ISO is served, such as http://192.0.2.10:8080
+export TF_VAR_home_url=    # where the installed host calls back
+```
+
+## Install a host
+
+```hcl
+variable "endpoint" {
+  type = string
+}
+
+variable "username" {
+  type = string
+}
+
+variable "password" {
+  type      = string
+  sensitive = true
+}
+
+variable "media_url" {
+  type = string
+}
+
+variable "home_url" {
+  type = string
+}
+
+module "instance" {
+  depends_on = [module.machine] # the seed first
+  source     = "git::https://github.com/labsonline/devbox.git//machine/redfish?ref=main"
+
+  endpoint     = var.endpoint
+  username     = var.username
+  password     = var.password
+  insecure_tls = true # BMCs usually have self-signed certificates
+
+  system_id       = "0c2c8df9-44b0-45de-b87c-e2702972ccb3"
+  reset_type      = "PowerCycle"
+  request_timeout = 90
+
+  media_url           = "${var.media_url}/ubuntu.iso"
+  phone_home_url      = "${var.home_url}/node-01"
+  phone_home_hostname = "node-01"
+
+  reinstall_token = "2026-12-19" # bump to reinstall
+}
+```
+
+`phone_home_url` and `phone_home_hostname` must match the seed's `phone_home_url` and `hostname`: the module listens on that URL while it waits, and counts only a call from that host.
+
+### A seed image next to the ISO
+
+`seed_url` mounts a cloud-init NoCloud image (volume label `cidata`) as a floppy or USB stick beside the ISO. `seed_slot` picks the virtual media slot, and `media_slot` the ISO's:
+
+```hcl
+seed_url = "${var.media_url}/seed.img"
+```
+
+How the installer finds its seed depends on your ISO: bake the seed into the ISO, mount it with `seed_url`, or serve the files in the seed's `output_dir` over HTTP and point the installer at them.
+
+### Waiting by SSH
+
+For a host without cloud-init, or with a static address, wait for TCP port 22 instead of a phone-home. Set one signal, never both:
+
+```hcl
+wait_for_host = "10.0.10.2"
+```
+
+## Bare metal
+
+Use the BMC's own address and account. Servers that report several systems need `system_id`, which `discover` lists:
+
+```bash
+export REDFISH_URL=https://192.0.2.5
+export REDFISH_USERNAME=admin
+export REDFISH_PASSWORD='<password>'
+export REDFISH_INSECURE=true
+uv run --script machine/redfish/files/redfish.py discover
+```
+
+`discover` prints the systems and the CD and DVD virtual media slots as JSON. Copy the Id into `system_id`, and the slot into `media_slot` when the first one that supports CD or DVD is not the right one.
+
+> [!WARNING]
+> `ForceRestart`, the default `reset_type`, restarts the host immediately. Install only on hosts you mean to reinstall, and check `system_id` against the host you intend.
+
+## Virtual machines with sushy-tools
+
+sushy-tools exposes libvirt domains as Redfish systems. Point `endpoint` at it, and use the domain name or UUID as `system_id`. It lists many domains slowly, so raise `request_timeout`:
+
+```hcl
+endpoint        = "http://192.0.2.10:8000"
+system_id       = "node-01"
+request_timeout = 90
+```
+
+> [!NOTE]
+> sushy-tools was the test target for this module, not a production setup. Install and configure it from its [documentation](https://docs.openstack.org/sushy-tools/latest/); this repository does not manage it.
+
+## Reinstall a host
+
+A normal apply never reinstalls. Change `reinstall_token` to a new value, and apply:
+
+```hcl
+reinstall_token = "2026-12-20"
+```
+
+The module mounts the media again, restarts the host and waits. `install_id` changes whenever an install ran, so use it in `depends_on` or `triggers_replace` of anything that needs the installed host, such as the [k0s cluster](usage-cluster.md#k0s).
+
+## After the install
+
+With `eject_after_install` on (the default), the module ejects the ISO and the seed image once the install-finished signal arrives, so a later reboot cannot start the installer again. If the wait times out it only warns, because an already installed host never signals, and the media stays mounted.
