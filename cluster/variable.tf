@@ -91,8 +91,13 @@ variable "service_node_port_range" {
   default     = null
 
   validation {
-    condition     = var.service_node_port_range == null ? true : can(regex("^[0-9]{1,5}-[0-9]{1,5}$", var.service_node_port_range))
-    error_message = "service_node_port_range must look like 30000-32767."
+    condition = var.service_node_port_range == null ? true : (
+      can(regex("^[0-9]{1,5}-[0-9]{1,5}$", var.service_node_port_range)) &&
+      tonumber(split("-", var.service_node_port_range)[0]) >= 1 &&
+      tonumber(split("-", var.service_node_port_range)[1]) <= 65535 &&
+      tonumber(split("-", var.service_node_port_range)[0]) <= tonumber(split("-", var.service_node_port_range)[1])
+    )
+    error_message = "service_node_port_range must look like 30000-32767: both ports from 1 to 65535, the first not above the second."
   }
 }
 

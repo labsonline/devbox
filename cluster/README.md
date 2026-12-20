@@ -2,7 +2,7 @@
 
 **Module:** `cluster`
 **Source:** `git::https://github.com/labsonline/devbox.git//cluster?ref=main`
-**Requires:** Terraform >= 1.4; `docker` ~> 4.7; `kind` ~> 0.13; `external` ~> 2.3
+**Requires:** Terraform >= 1.5; `docker` ~> 4.7; `kind` ~> 0.13; `external` ~> 2.3
 
 ## Description
 

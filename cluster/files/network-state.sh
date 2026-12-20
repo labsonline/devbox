@@ -27,7 +27,9 @@ main() {
   # Anything but "No such network" (daemon down, wrong context) must fail the plan, not read as absent.
   if ! label=$(docker network inspect --format "{{ index .Labels \"${key}\" }}" "${network}" 2>"${err_file}"); then
     err=$(<"${err_file}")
-    if [[ ${err} == *"No such network"* || ${err} == *"not found"* ]]; then
+    # Older Docker says "No such network: x", newer "network x not found"; a bare "not found"
+    # would also match a missing context or docker binary, which must fail the plan.
+    if [[ ${err} == *"No such network"* || ${err} == *"network ${network} not found"* ]]; then
       echo '{"foreign":"false"}'
       return 0
     fi
