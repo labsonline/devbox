@@ -153,7 +153,7 @@ Declare the variables the optional module takes (`auth_secret`, `encryption_key`
 
 ### What each optional service needs
 
-- **BIND** needs `rndc_secret` and the three TSIG secrets (`terraform`, `externaldns`, `certmanager`). Delegate a subdomain to another DNS server with `static_ns`. With Docker Desktop, `network_mode = "bridge"` publishes port 53 on `publish_address`.
+- **BIND** needs `rndc_secret` and the three TSIG secrets (`terraform`, `externaldns`, `certmanager`). Delegate a subdomain to another DNS server with `static_ns`. With Docker Desktop, `network_mode = "bridge"` publishes port 53 on `publish_address`. On macOS, mDNSResponder already listens on port 53 on every address, so a container cannot publish it there: set `publish_port` to a free port such as `5300`, and give anything that queries BIND (the ACME pre-check, cert-manager, ExternalDNS) that port.
 - **NetBird** needs `auth_secret`, an `encryption_key` and the Traefik wiring above. Without `encryption_key`, set `nethsm` to keep the store key on a NetHSM, or set `generate_store_key = true` to let the module generate one (the key then lands in the Terraform state).
 - **FRR** needs the host address on the bridge that the cluster nodes use (`router_id`), the ranges that may peer (`listen_ranges`) and the prefixes it accepts from them (`accept_networks`: leave it empty and FRR installs every prefix a peer announces). See the [cluster guide](usage-cluster.md#bgp-with-frr) for the cluster's side.
 
