@@ -50,7 +50,7 @@ The module writes PEM files to `output_dir`: `ca-bundle.pem` (the intermediate f
 | `certificates` | Leaf `cert` and `key` strings, by leaf name. Sensitive                  |
 | `files`        | Paths of the written files. Use them for `ckms` and Terraform providers |
 
-Trust the CA on your workstation to open the services without warnings. The [runbook](runbook.md#trust-the-ca) has the macOS and Linux commands.
+Trust the CA on your workstation to open the services without warnings. The [runbook](runbook.md#trust-the-ca) has the macOS and Linux commands, a warning about what the trust covers, and the removal steps.
 
 ### Post-quantum chain
 
@@ -61,7 +61,7 @@ Set `mldsa_enabled = true` to also issue an ML-DSA chain with OpenSSL 3.5 or lat
 Leaf certificates are valid for 361 days and renew 30 days before they expire, on the next apply. Changing one leaf reissues only that leaf. Changing `name` reissues the CAs, and every leaf with them, so redistribute the new `ca_bundle` afterwards.
 
 > [!IMPORTANT]
-> The CA and leaf private keys are in the Terraform state. For a CA key that must stay out of state, create an issuing CA in the KMS under this chain, as the [runbook](runbook.md#a-ca-held-in-the-kms) describes.
+> The CA and leaf private keys are in the Terraform state. For a CA key that must stay out of state, create an issuing CA in the KMS, as the [runbook](runbook.md#a-ca-held-in-the-kms) describes. That CA is standalone: whether the KMS can sign it under this chain is unverified, so clients that trust only this chain do not trust it yet.
 
 ## Public wildcard certificate
 
@@ -83,7 +83,7 @@ provider "acme" {
 module "acme" {
   source = "git::https://github.com/labsonline/devbox.git//pki/acme?ref=main"
 
-  output_dir            = "${path.root}/pki"
+  output_dir            = "${path.root}/../pki"
   dns_provider          = "cloudflare"
   domain_name           = "sandbox.example.com"
   email                 = "admin@example.com"
@@ -111,7 +111,7 @@ module "acme" {
 }
 ```
 
-The TSIG key must be allowed to write TXT records: the default `terraform` grant allows any type. Let's Encrypt validates from the internet, so the zone has to be delegated to this server and port 53 reachable. For the staging directory, use `https://acme-staging-v02.api.letsencrypt.org/directory` as `server_url` while you test.
+`tsig_algorithm` defaults to `hmac-sha256` and must match the algorithm of the key in BIND. `pre_check_delay` waits before the CA checks the record, for a server that propagates slowly, and `recursive_nameservers` sets the resolvers that check it first. The TSIG key must be allowed to write TXT records: the default `terraform` grant allows any type. Let's Encrypt validates from the internet, so the zone has to be delegated to this server and port 53 reachable. For the staging directory, use `https://acme-staging-v02.api.letsencrypt.org/directory` as `server_url` while you test.
 
 ### Using the certificate
 
@@ -124,4 +124,4 @@ module "traefik" {
 }
 ```
 
-The certificate renews on the apply that runs within 30 days of its expiry; `not_after` shows the expiry.
+The certificate renews on the apply that runs within `min_days_remaining` days (default 30) of its expiry; `not_after` shows the expiry. The `files` output lists what the module wrote under `output_dir`, which is created with mode 0700.

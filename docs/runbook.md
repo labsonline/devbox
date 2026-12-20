@@ -42,6 +42,7 @@ The addresses below are the module defaults and the values the guides use. Chang
 | ------------------------------------- | ------------------------------------ | -------------------- |
 | Sandbox host (persistent environment) | `192.0.2.10`                         | none                 |
 | kind network and gateway (FRR)        | `10.20.0.0/16`, `10.20.0.1`          | set with `subnet_v6` |
+| FRR router id on the persistent host  | `192.0.2.10`                         | none                 |
 | LoadBalancer pool (Cilium)            | `172.30.255.0/24`                    | `fd00:ff::/64`       |
 | Pod subnet (k0s dual stack)           | `10.244.0.0/16`                      | `fd00:10:244::/112`  |
 | Service subnet (k0s dual stack)       | `10.96.0.0/12`                       | `fd00:10:96::/108`   |
@@ -56,6 +57,7 @@ On the machine that runs Terraform:
 
 - Terraform 1.6 or later, `uv`, `kubectl`, and a container engine: Docker, [Podman](podman.md) or [Apple container](apple-container.md).
 - `k0sctl` for the persistent environment.
+- `jq`, to read Terraform outputs in the commands below.
 - A checkout of this repository next to your roots, as the [usage guide](usage.md#layout-of-a-root) lays out.
 - A filled-in `.env`, loaded with `source .env`. Start from [`.example.env`](../.example.env), which marks which variables each stack needs.
 
@@ -98,7 +100,7 @@ The local sandbox runs on one workstation. It is the fastest way to try a change
 
 4. **DNS.** Create the records the services need. See [DNS records](#dns-records).
 
-With the optional FRR and a cluster that has `enable_bgp`, sessions come up once the cluster has Cilium. Expect one session per node in `show bgp summary` on FRR, and one host route per LoadBalancer address.
+With the optional FRR and a k0s cluster that has `enable_bgp` (a k0s-only switch), sessions come up once the cluster has Cilium. On kind the peering is configured by the workload repository ([`kubebox`](https://github.com/labsonline/kubebox)) against the kind gateway of the [address plan](#address-plan). Expect one session per node in `show bgp summary` on FRR, and one host route per LoadBalancer address.
 
 ## Persistent environment
 
@@ -170,9 +172,9 @@ locals {
   zone = "sandbox.example.com"
 
   records = {
-    kms     = { a = "10.10.0.10", aaaa = "fd00::10" } # Cosmian
-    vpn     = { a = "10.10.0.11", aaaa = "fd00::11" } # NetBird
-    sandbox = { a = "10.10.0.20", aaaa = "fd00::20" } # cluster
+    kms     = { a = "192.0.2.10" }                          # Cosmian, behind Traefik on the host
+    vpn     = { a = "192.0.2.10" }                          # NetBird, behind Traefik on the host
+    sandbox = { a = "172.30.255.10", aaaa = "fd00:ff::10" } # a LoadBalancer address of the pool
   }
 }
 
@@ -199,7 +201,7 @@ The seeded zone holds only the name server record, so create `kms` and `vpn` her
 
 ### A CA held in the KMS
 
-`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA is meant to chain up to it.
+`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA created below is a standalone CA: chaining it up to that trust anchor is the part that is not verified.
 
 > [!NOTE]
 > The `ckms` steps below follow Cosmian's [PKI documentation](https://docs.cosmian.com/key_management_system/use_cases/pki.html) and were not run in this repository's test environment. Cosmian's page shows a CA created in the KMS and certificates issued from it. It does not show a certificate request that an external CA signs, so signing the KMS CA under the `pki/certs` intermediate depends on `ckms` options that you should look up in `ckms certificates certify --help`.
@@ -269,7 +271,7 @@ ckms ssh sign developers "$(cat "${HOME}/.ssh/id_ecdsa.pub")" \
 ssh-keygen -L -f "${HOME}/.ssh/id_ecdsa-cert.pub"
 ```
 
-Hosts trust the CA through `sshd_config`. Install the public key file on each host, or let the [machine seed](usage-machine.md) install it with `ssh_ca_public_key`, which sets `/etc/ssh/ca.pem`:
+Hosts trust the CA through `sshd_config`. A host built from the [machine seed](usage-machine.md) gets it from `ssh_ca_public_key`, which writes `/etc/ssh/ca.pem` and the drop-in `TrustedUserCAKeys /etc/ssh/ca.pem`. For a host the seed did not build, install the public key file and add the line yourself:
 
 ```text
 TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys
@@ -320,7 +322,10 @@ The KMS must be reachable for every signature, so plan a break-glass key for out
 
 ## Trust the CA
 
-Import the sandbox root CA so browsers and tools trust the certificates that `pki/certs` issues. The file is the `ca-bundle.pem` in the `pki/` directory that `output_dir` names. No host does this automatically, except those whose seed lists the CA in `ca_certificates`.
+Import the sandbox CA so browsers and tools trust the certificates that `pki/certs` issues. The file is the `ca-bundle.pem` in the `pki/` directory that `output_dir` names: the intermediate CA followed by the root, not the root alone. No host does this automatically, except those whose seed lists the CA in `ca_certificates`.
+
+> [!WARNING]
+> A trusted sandbox CA can vouch for any host name, and its private keys sit in the Terraform state. Trust it only on machines you use for this sandbox, protect the state, and remove the CA when you are done (below). To trust a root alone, import the root certificate from the bundle on its own.
 
 **macOS**, which adds it to the System keychain as a trusted root:
 
@@ -335,6 +340,8 @@ sudo security add-trusted-cert -d -r trustRoot \
 sudo cp pki/ca-bundle.pem /usr/local/share/ca-certificates/sandbox-ca.crt
 sudo update-ca-certificates
 ```
+
+To remove the trust again, on macOS run `sudo security delete-certificate -c "<common name>" /Library/Keychains/System.keychain` for each certificate of the bundle, and on Linux delete `/usr/local/share/ca-certificates/sandbox-ca.crt` and run `sudo update-ca-certificates --fresh`.
 
 The public wildcard certificate from Let's Encrypt needs no import.
 
@@ -361,7 +368,7 @@ Destroy the roots in reverse order of creation:
 
 ```bash
 cd ondemand/dns && terraform destroy
-cd ../kms && terraform destroy       # keys have prevent_destroy: see below
+cd ../kms && terraform destroy       # keys have prevent_destroy in the guide's example: drop that block to delete a key on purpose
 cd ../../cluster && terraform destroy
 cd ../machine && terraform destroy
 cd ../infra && terraform destroy
@@ -369,7 +376,7 @@ cd ../infra && terraform destroy
 
 For a k0s cluster, `terraform destroy` removes the rendered files, and `k0sctl reset --config <output_dir>/cluster.yaml` resets the hosts. Remove the parent-zone delegation if the zone will not return.
 
-The named volumes that hold the KMS data, the authentication data, the NetBird store and the DNS zone have `prevent_destroy`, so `terraform destroy` stops at the first one with an error. That is deliberate: they contain keys and tokens that cannot be recovered. To remove one on purpose, drop it from state, and then delete it with your engine:
+The named volumes that hold the KMS data, the authentication data, the NetBird store, the DNS zone and the NetHSM test instance have `prevent_destroy`, so `terraform destroy` stops at the first one with an error. That is deliberate: they contain keys and tokens that cannot be recovered. To remove one on purpose, drop it from state, and then delete it with your engine:
 
 ```bash
 terraform state list | grep volume          # find the volume resource
@@ -384,10 +391,10 @@ On the Apple backend, volumes are `container volume` objects: `terraform state r
 
 ## Troubleshooting
 
-- **A container action failed on the Apple backend.** Read the driver log at `${TMPDIR}/container-driver.log`. Set `CONTAINER_DRIVER_KEEP=1` to keep the specification files and replay the action by hand. The `unsupported` output of the `run` module lists what the Apple backend dropped.
+- **A container action failed on the Apple backend.** Read the driver log at `${TMPDIR}/container-driver.log`. Set `CONTAINER_DRIVER_KEEP=1` to keep a failed container, or the partial cluster of a failed create, for inspection. The `unsupported` output of the `run` module lists what the Apple backend dropped.
 - **Traefik takes a site down after a change.** Router and service names are global to the daemon; a duplicate across stacks conflicts. Check `docker logs traefik`.
 - **Docker Desktop cannot bind port 53 or a host port.** Use `network_mode = "bridge"` on BIND, and publish on `publish_address`. Ports below 1024 need root on macOS: raise `http_port` and `https_port` on Traefik.
-- **BGP sessions stay Idle.** Check that the router ID is an address the nodes reach, that `listen_ranges` covers the nodes, that the ASNs mirror each other, and that Cilium's BGP control plane is enabled (`enable_bgp`).
+- **BGP sessions stay Idle.** Check that the router ID is an address the nodes reach, that `listen_ranges` covers the nodes, that the ASNs mirror each other, and that Cilium's BGP control plane is enabled (`enable_bgp` on k0s, the workload repository on kind).
 - **A LoadBalancer address is not routed.** Check the advertisement selector in the Cilium values and the node label `advertise = "bgp"` on the nodes that should advertise.
 - **Let's Encrypt validation fails but internal lookups work.** The delegation is wrong or port 53 is not reachable from the internet. Re-run `dig +trace sandbox.example.com SOA` from outside, and check the router forwards. On macOS with Podman, re-create the gvproxy forwards after every machine restart, as the [Podman guide](podman.md) shows.
 - **Terraform asks for a variable you did not expect.** A stack reads its own variables: load `.env` with `source .env` in the shell that runs Terraform.

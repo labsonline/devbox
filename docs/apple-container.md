@@ -74,7 +74,7 @@ Set `container_backend = "apple"` on Cosmian, BIND, NetBird, FRR and Traefik. Ap
 | Fixed container addresses                              | Dropped                                                    |
 | Host ports below 1024                                  | Need root                                                  |
 
-The [container README](../container/README.md) lists the full set. The driver writes its log to `${TMPDIR}/container-driver.log`; set `CONTAINER_DRIVER_KEEP=1` to keep its specification files when you debug a failed action.
+The [container README](../container/README.md) lists the full set. The driver writes its log to `${TMPDIR}/container-driver.log`; set `CONTAINER_DRIVER_KEEP=1` to keep a failed container, or the partial cluster of a failed create, when you debug a failed action. Everything the driver drops is listed in the `unsupported` output of the [`container/run`](../container/README.md) module.
 
 > [!NOTE]
 > The Apple backend and cluster were exercised against `container` 1.7.1. Other versions are untested.

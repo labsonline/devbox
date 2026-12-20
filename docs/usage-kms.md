@@ -11,7 +11,7 @@ The KMS keeps its master keys in a PKCS#11 HSM. Pick one with `hsm_backend`.
 | `softhsm2` | A SoftHSM2 token inside the container (the default) | `token_pin`                                   |
 | `nethsm`   | A Nitrokey NetHSM over the network                  | The `nethsm` object, and an `amd64` container |
 
-The SoftHSM2 token PIN is fixed once the token exists, and the token lives in a named volume that survives `terraform destroy`. Use SoftHSM2 for local work and a NetHSM when you want keys that never touch the disk of the host.
+The SoftHSM2 token PIN is fixed once the token exists, and the token lives in a named volume that survives `terraform destroy`. Use SoftHSM2 for local work and a NetHSM when you want keys that never touch the disk of the host. The NetHSM test instance below is only a container on the same host, so it does not give that isolation: it is for trying the `nethsm` backend, and its passphrases land in the Terraform state.
 
 ### A NetHSM test instance
 
@@ -60,7 +60,7 @@ module "nethsm" {
 }
 ```
 
-The `nethsm` output then gives the `address` that containers on the Cosmian network use, and the `host_address` for the Docker host. BIND (`dnssec_hsm`) and NetBird (`nethsm`) take those.
+The `nethsm` output then gives the `address` that containers on the Cosmian network use, and the `host_address` for the Docker host. BIND (`dnssec_hsm`) and NetBird (`nethsm`) are not on the Cosmian network, so `address` (`nethsm:8443`) does not resolve from them: give them the host-reachable form, such as `host.docker.internal:<port>` or the `host_address`.
 
 > [!WARNING]
 > The NetHSM test image is for testing only. Its certificate is self-signed, and it is not a substitute for a real NetHSM or a hardware-backed one.
@@ -85,7 +85,7 @@ The `cosmian/kms` provider talks to the KMS API. Authenticate it with the `admin
 ```hcl
 data "terraform_remote_state" "infra" {
   backend = "local"
-  config  = { path = "${path.module}/../infra/terraform.tfstate" }
+  config  = { path = "${path.module}/../../infra/terraform.tfstate" }
 }
 
 locals {

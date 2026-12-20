@@ -51,6 +51,9 @@ module "traefik" {
 }
 ```
 
+> [!WARNING]
+> Traefik mounts the Docker socket to discover routers, and access to that socket is root on the host. Use the real group id of the socket on Linux instead of `0`, and do not publish the Traefik dashboard or API. On the Apple backend there is no socket and the routes are explicit. The KMS passthrough ports (9998 and 5696) listen on `bind_address`, which defaults to `127.0.0.1`: set it to a LAN address only when other machines must reach the KMS.
+
 Export what other roots need, such as the KMS URL and the admin client credentials that the [key management guide](usage-kms.md) uses:
 
 ```hcl
@@ -121,8 +124,9 @@ module "netbird" {
 module "frr" {
   source = "git::https://github.com/labsonline/devbox.git//service/frr?ref=main"
 
-  router_id     = "172.19.0.1"
-  listen_ranges = ["172.19.0.0/16", "fc00:f853:ccd:e793::/64"]
+  router_id       = "10.20.0.1"         # the kind gateway of the address plan
+  listen_ranges   = ["10.20.0.0/16"]    # the nodes that may peer
+  accept_networks = ["172.30.255.0/24"] # the LoadBalancer pool: nothing else is installed
 }
 ```
 
@@ -150,8 +154,8 @@ Declare the variables the optional module takes (`auth_secret`, `encryption_key`
 ### What each optional service needs
 
 - **BIND** needs `rndc_secret` and the three TSIG secrets (`terraform`, `externaldns`, `certmanager`). Delegate a subdomain to another DNS server with `static_ns`. With Docker Desktop, `network_mode = "bridge"` publishes port 53 on `publish_address`.
-- **NetBird** needs `auth_secret` and `encryption_key`, and the Traefik wiring above. Without `encryption_key`, set `nethsm` to keep the store key on a NetHSM.
-- **FRR** needs the host address on the bridge that the cluster nodes use (`router_id`), and the ranges that may peer. See the [cluster guide](usage-cluster.md#bgp-with-frr) for the cluster's side.
+- **NetBird** needs `auth_secret`, an `encryption_key` and the Traefik wiring above. Without `encryption_key`, set `nethsm` to keep the store key on a NetHSM, or set `generate_store_key = true` to let the module generate one (the key then lands in the Terraform state).
+- **FRR** needs the host address on the bridge that the cluster nodes use (`router_id`), the ranges that may peer (`listen_ranges`) and the prefixes it accepts from them (`accept_networks`: leave it empty and FRR installs every prefix a peer announces). See the [cluster guide](usage-cluster.md#bgp-with-frr) for the cluster's side.
 
 ## Apple backend
 

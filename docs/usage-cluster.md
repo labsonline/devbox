@@ -17,16 +17,16 @@ kubectl get nodes
 
 ## Common settings
 
-These work on all three engines unless the [module README](../cluster/README.md) says otherwise.
+Which engine a setting applies to is in the second column. The [module README](../cluster/README.md) lists every input.
 
-| Input                     | Effect                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| `disable_default_cni`     | Leave the nodes `NotReady` until you install a CNI, such as Cilium              |
-| `kube_proxy_mode`         | Set to `none` when Cilium replaces kube-proxy (kind)                            |
-| `service_node_port_range` | The API server's NodePort range, opt-in, such as `1-32767`                      |
-| `enable_audit`            | API server audit logging                                                        |
-| `enable_dnsmasq`          | dnsmasq answers for `dnsmasq_domain` and its subdomains with the node's address |
-| `node_labels`             | Labels on the node                                                              |
+| Input                     | Engines     | Effect                                                                          |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------- |
+| `disable_default_cni`     | kind, apple | Leave the nodes `NotReady` until you install a CNI, such as Cilium              |
+| `kube_proxy_mode`         | kind        | Set to `none` when Cilium replaces kube-proxy                                   |
+| `service_node_port_range` | all         | The API server's NodePort range, opt-in, such as `1-32767`                      |
+| `enable_audit`            | all         | API server audit logging                                                        |
+| `enable_dnsmasq`          | all         | dnsmasq answers for `dnsmasq_domain` and its subdomains with the node's address |
+| `node_labels`             | kind, apple | Labels on the node. On k0s the `advertise=bgp` label comes from `enable_bgp`    |
 
 ## kind
 
@@ -68,7 +68,7 @@ module "cluster" {
 }
 ```
 
-Leave `port_mappings` empty when Traefik already holds ports 80 and 443 on the host. `containerd_config_patches` adds a registry mirror:
+The API server is published on `127.0.0.1:6443`. Two clusters on one host need different `api_server_port` values. Leave `port_mappings` empty when Traefik already holds ports 80 and 443 on the host. `containerd_config_patches` adds a registry mirror:
 
 ```hcl
 containerd_config_patches = [
@@ -112,7 +112,7 @@ module "cluster" {
 
 The settings that map to the CLI apply: `node_image`, `disable_default_cni`, `node_labels`, `enable_audit`, `enable_dnsmasq` and `service_node_port_range`. Mounts, kubeadm and containerd patches, port mappings, subnets, the Docker socket and admission are kind or k0s features and are ignored. Changing the node count or size replaces the cluster.
 
-The context is named after the cluster, and `network_gateway` is the gateway of its vmnet network. `service_node_port_range` has no default on purpose: opt in when something needs low NodePorts. [Apple container](apple-container.md) explains how to resolve the node's DNS on macOS.
+The context is read from the kubeconfig the CLI writes, and `network_gateway` is the gateway of its vmnet network. A `container cluster list` that fails is an error, never an empty list, and a stopped cluster is deleted and created again with a warning (the CLI has no `cluster start`). `service_node_port_range` has no default on purpose: opt in when something needs low NodePorts. [Apple container](apple-container.md) explains how to resolve the node's DNS on macOS.
 
 ## k0s
 
@@ -145,14 +145,12 @@ module "cluster" {
   enable_dnsmasq    = true
   dnsmasq_domain    = "sandbox.example.com"
   dnsmasq_interface = "oam"
-
-  node_labels = {
-    advertise = "bgp"
-  }
 }
 ```
 
-The module renders a `cluster.yaml` into `output_dir`, runs `k0sctl apply`, and fetches the kubeconfig with mode 0600. The rendered file holds SSH key paths, so keep `output_dir` out of git.
+The module renders a `cluster.yaml` into `output_dir`, runs `k0sctl apply`, and fetches the kubeconfig with mode 0600. The rendered file holds SSH key paths, and with `vrrp_auth_pass` or `bgp_password_b64` set it holds those secrets too, so keep `output_dir` out of git. A host's SSH port is `ssh_port` (default 22). `terraform destroy` runs `k0sctl reset --force`, which removes k0s from every host.
+
+One host answers dnsmasq: `enable_dnsmasq` runs a single dnsmasq per host, so a second cluster on the same host conflicts on port 53. With `enable_admission`, `admission_gitops_user = null` removes the GitOps exemption, so only `admission_breakglass_group` can then change protected namespaces: keep that group reachable.
 
 Host roles are `controller`, `controller+worker` and `worker`. `external_address` is the name clients use for the API and goes into the certificate; it defaults to the first virtual IP, or the controller's address.
 
@@ -195,20 +193,20 @@ Set `k0s.dual_stack = {}` and give every controller an `address_v6`. The default
 
 ### BGP with FRR
 
-Cilium's BGP control plane can advertise the cluster's LoadBalancer addresses to an FRR router, so the host can reach them. Set `enable_bgp`, `bgp.peer_ipv4` and, with dual stack, `bgp.peer_ipv6`:
+`enable_bgp` is a k0s feature. On kind the BGP peering is configured by the workload repository ([`kubebox`](https://github.com/labsonline/kubebox)) against the kind gateway of the [address plan](runbook.md#address-plan). Cilium's BGP control plane can advertise the cluster's LoadBalancer addresses to an FRR router, so the host can reach them. Set `enable_bgp`, `bgp.peer_ipv4` and, with dual stack, `bgp.peer_ipv6`:
 
 ```hcl
 enable_bgp = true
 
 bgp = {
-  local_asn   = 64513 # the cluster, the default
-  peer_asn    = 64512 # FRR, the default
-  peer_ipv4   = "172.19.0.1"
+  local_asn   = 64513        # the cluster, the default
+  peer_asn    = 64512        # FRR, the default
+  peer_ipv4   = "192.0.2.10" # FRR's router_id: an address of the FRR host that the nodes reach
   pool_blocks = ["172.30.255.0/24"]
 }
 ```
 
-On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` defaults to 64512 and its `peer_asn` to 64513, because each module names the ASNs from its own side. Change them on both sides together. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack.
+On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` defaults to 64512 and its `peer_asn` to 64513, because each module names the ASNs from its own side. Change them on both sides together. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions: `bgp_password_b64` is the base64 of FRR's `bgp_password`, for example `echo -n "$password" | base64`. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack. When both modules live in one root, `bgp = module.frr.bgp` passes FRR's side (its `peer_asn` as `local_asn`, its `local_asn` as `peer_asn` and its router id as `peer_ipv4`), and you only add `pool_blocks`.
 
 ## Outputs
 

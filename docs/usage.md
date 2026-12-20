@@ -15,7 +15,7 @@ This repository is a set of Terraform modules. You do not run it directly: you w
 
 The per-module reference, with every input and output, is in each module's README: [`pki/certs`](../pki/certs/README.md), [`pki/acme`](../pki/acme/README.md), [`service/cosmian`](../service/cosmian/README.md), [`service/traefik`](../service/traefik/README.md), [`service/bind`](../service/bind/README.md), [`service/netbird`](../service/netbird/README.md), [`service/frr`](../service/frr/README.md), [`machine`](../machine/README.md), [`machine/redfish`](../machine/redfish/README.md), [`cluster`](../cluster/README.md) and [`container`](../container/README.md).
 
-Two more guides cover host setup: [Apple container](apple-container.md), [Podman](podman.md) and [MAAS](maas.md).
+Three more guides cover host setup: [Apple container](apple-container.md), [Podman](podman.md) and [MAAS](maas.md).
 
 ## Conventions
 

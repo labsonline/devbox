@@ -23,9 +23,15 @@ variable "home_url" {
   type = string
 }
 
+# The phone-home listener is not authenticated, so the last segment of the URL is a secret token.
+resource "random_id" "phone_home" {
+  byte_length = 12
+}
+
 locals {
   output_dir = "${path.root}/.."
   name       = "node-01"
+  phone_home = "${var.home_url}/${random_id.phone_home.hex}"
 }
 
 module "machine" {
@@ -38,7 +44,7 @@ module "machine" {
   rescue_password_hash = var.rescue_password_hash
   ssh_authorized_keys  = [file("~/.ssh/id_ed25519.pub")]
   install_disk         = "/dev/vda"
-  phone_home_url       = "${var.home_url}/${local.name}"
+  phone_home_url       = local.phone_home
   build_iso            = true
 }
 ```
@@ -98,13 +104,13 @@ For anything the map cannot express, such as tunnels or dummy devices, pass raw 
 | DNS and NTP                           | `dns_servers`, `dns_domains`, `ntp_servers`                              |
 | More packages                         | `extra_packages`                                                         |
 
-`ca_certificates` takes PEM text keyed by name, and each entry becomes `/usr/local/share/ca-certificates/<name>.crt`. The module installs it with `update-ca-certificates`.
+`ca_certificates` takes PEM text keyed by name, and each entry becomes `/usr/local/share/ca-certificates/<name>.crt`. The module installs it with `update-ca-certificates`. An SSH CA given in `ssh_ca_public_key` lands in `/etc/ssh/ca.pem` and is trusted through `TrustedUserCAKeys`.
 
 For a VM on a Mac, `media_host` mounts the hypervisor's host share on `/media/host`, and `media_rosetta` mounts Rosetta on `/media/rosetta`.
 
 ## What the seed does
 
-Beyond the install, the seed creates the admin user with your SSH keys, locks `ubuntu` and `rescue` out of SSH, writes sysctls (the default lets BIND bind port 53 without root), and sets the timezone, locale and keyboard.
+Beyond the install, the seed creates the admin user with your SSH keys, turns SSH password logins off, locks `ubuntu` and `rescue` out of SSH (the `rescue` account works on the console only), restarts sshd on the first boot, and sets the timezone, locale and keyboard. `sysctls` is empty by default: a host that runs BIND in host network mode needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up. `data_disk` is wiped during the install, so check the device path.
 
 ## Outputs
 

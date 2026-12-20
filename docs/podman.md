@@ -33,7 +33,7 @@ podman machine start
 podman machine ssh -- "printf 'net.ipv4.ip_forward=1\nnet.ipv6.conf.all.forwarding=1\nnet.ipv6.conf.default.forwarding=1\n' | sudo tee /etc/sysctl.d/99-sandbox.conf && sudo sysctl --system"
 ```
 
-Traffic from outside the Mac reaches the VM through gvproxy forwards. Forward DNS (`53/udp` and `53/tcp`) when Let's Encrypt validates against BIND. The socket path varies by Podman version, and `192.168.127.2` is the VM:
+Traffic from outside the Mac reaches the VM through gvproxy forwards. Forward DNS (`53/udp` and `53/tcp`) when Let's Encrypt validates against BIND. Bind the forward to one address of the Mac, such as `192.0.2.10:53`, because `:53` listens on every interface and exposes the name server to the whole network. The socket path varies by Podman version, and `192.168.127.2` is the VM:
 
 ```bash
 GVSOCK="$HOME/.local/share/containers/podman/machine/podman-machine-default-gvproxy.sock"

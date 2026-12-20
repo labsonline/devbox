@@ -25,7 +25,7 @@ export TF_VAR_endpoint=    # base URL of the BMC, such as https://192.0.2.5
 export TF_VAR_username=
 export TF_VAR_password=
 export TF_VAR_media_url=   # where the ISO is served, such as http://192.0.2.10:8080
-export TF_VAR_home_url=    # where the installed host calls back
+export TF_VAR_home_url=    # where the installed host calls back: http, explicit port, such as http://192.0.2.1:8123
 ```
 
 ## Install a host
@@ -59,21 +59,21 @@ module "instance" {
   endpoint     = var.endpoint
   username     = var.username
   password     = var.password
-  insecure_tls = true # BMCs usually have self-signed certificates
+  insecure_tls = true # self-signed BMC certificate: the login is not protected against a man in the middle
 
   system_id       = "0c2c8df9-44b0-45de-b87c-e2702972ccb3"
   reset_type      = "PowerCycle"
   request_timeout = 90
 
   media_url           = "${var.media_url}/ubuntu.iso"
-  phone_home_url      = "${var.home_url}/node-01"
-  phone_home_hostname = "node-01"
+  phone_home_url      = local.phone_home # the seed's token URL, see the machine guide
+  phone_home_hostname = local.name
 
   reinstall_token = "2026-12-19" # bump to reinstall
 }
 ```
 
-`phone_home_url` and `phone_home_hostname` must match the seed's `phone_home_url` and `hostname`: the module listens on that URL while it waits, and counts only a call from that host.
+`phone_home_url` and `phone_home_hostname` must match the seed's `phone_home_url` and `hostname`: the module listens on that URL while it waits, and counts only a call from that host (first label, case-insensitive). `phone_home_hostname` is required with `phone_home_url`, and the last segment of the URL should be an unguessable token (the [machine guide](usage-machine.md) creates one with `random_id`): the listener is not authenticated, so anything that knows the URL and the host name can end the wait and eject the media early. This example shares a root with the seed, so `local.phone_home` and `local.name` are the ones the machine guide defines.
 
 ### A seed image next to the ISO
 
@@ -83,7 +83,16 @@ module "instance" {
 seed_url = "${var.media_url}/seed.img"
 ```
 
-How the installer finds its seed depends on your ISO: bake the seed into the ISO, mount it with `seed_url`, or serve the files in the seed's `output_dir` over HTTP and point the installer at them.
+`seed_url` must be a FAT image whose name ends in `.img`, because BMCs choose the device type from the extension. The seed module builds an ISO9660 `seed.iso`, which does not fit. Make the image from the files in the seed's `output_dir` with [mtools](https://www.gnu.org/software/mtools/); this repository did not run these steps:
+
+```bash
+truncate -s 8M seed.img
+mkfs.vfat -n cidata seed.img
+mcopy -i seed.img ../cidata/user-data ../cidata/meta-data ::
+mcopy -i seed.img ../cidata/network-config ::   # only when the seed wrote one
+```
+
+Serve `seed.img` next to the ISO. How the installer finds its seed depends on your ISO: bake the seed into the ISO, mount it with `seed_url`, or serve the files in the seed's `output_dir` over HTTP and point the installer at them.
 
 ### Waiting by SSH
 
@@ -100,8 +109,8 @@ Use the BMC's own address and account. Servers that report several systems need 
 ```bash
 export REDFISH_URL=https://192.0.2.5
 export REDFISH_USERNAME=admin
-export REDFISH_PASSWORD='<password>'
-export REDFISH_INSECURE=true
+read -rs REDFISH_PASSWORD && export REDFISH_PASSWORD   # not typed into the shell history
+export REDFISH_INSECURE=true                           # only for a BMC with a self-signed certificate, on a trusted network
 uv run --script machine/redfish/files/redfish.py discover
 ```
 
@@ -125,7 +134,7 @@ request_timeout = 90
 
 ## Reinstall a host
 
-A normal apply never reinstalls. Change `reinstall_token` to a new value, and apply:
+A normal apply never reinstalls. Power the host off, change `reinstall_token` to a new value, and apply. A host that is still on is left alone with a warning, because nothing here changes the boot order and a restart would only boot the installed disk. To force a running host off first, set `power_off_before_install = true`; it loses unsaved state.
 
 ```hcl
 reinstall_token = "2026-12-20"
@@ -135,4 +144,4 @@ The module mounts the media again, restarts the host and waits. `install_id` cha
 
 ## After the install
 
-With `eject_after_install` on (the default), the module ejects the ISO and the seed image once the install-finished signal arrives, so a later reboot cannot start the installer again. If the wait times out it only warns, because an already installed host never signals, and the media stays mounted.
+With `eject_after_install` on (the default), the module ejects the ISO and the seed image once the install-finished signal arrives, so a later reboot cannot start the installer again. If this run mounted media and the signal does not arrive within `wait_timeout`, the apply fails and the media stay mounted for inspection (Terraform taints the resource, so the next apply installs again). A host that was left alone, because it was already on, only gets a warning.
