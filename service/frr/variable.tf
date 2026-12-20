@@ -80,6 +80,11 @@ variable "accept_networks" {
     condition     = alltrue([for n in var.accept_networks : can(cidrhost(n, 0))])
     error_message = "accept_networks must be CIDR prefixes."
   }
+
+  validation {
+    condition     = length(var.accept_networks) <= 1500
+    error_message = "accept_networks takes at most 1500 prefixes, so that every entry sorts before the final deny."
+  }
 }
 
 variable "bgp_password" {
