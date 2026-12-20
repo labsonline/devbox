@@ -41,7 +41,7 @@ variable "recursive_nameservers" {
     condition = alltrue([
       for n in var.recursive_nameservers :
       (can(regex("^[^:\\s]+:[0-9]{1,5}$", n)) || can(regex("^\\[[0-9a-fA-F:]+\\]:[0-9]{1,5}$", n))) &&
-      tonumber(regex("[0-9]+$", n)) >= 1 && tonumber(regex("[0-9]+$", n)) <= 65535
+      try(tonumber(regex("[0-9]+$", n)) >= 1 && tonumber(regex("[0-9]+$", n)) <= 65535, false)
     ])
     error_message = "recursive_nameservers entries must be host:port with a port from 1 to 65535."
   }
@@ -99,7 +99,7 @@ variable "dns_server" {
   validation {
     condition = var.dns_server == null ? true : (
       can(regex("^([^:\\s]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$", var.dns_server)) &&
-      tonumber(regex("[0-9]+$", var.dns_server)) >= 1 && tonumber(regex("[0-9]+$", var.dns_server)) <= 65535
+      try(tonumber(regex("[0-9]+$", var.dns_server)) >= 1 && tonumber(regex("[0-9]+$", var.dns_server)) <= 65535, false)
     )
     error_message = "dns_server must be host:port with a port from 1 to 65535."
   }
