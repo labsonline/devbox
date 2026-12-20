@@ -344,10 +344,10 @@ variable "enable_bgp" {
 }
 
 variable "bgp" {
-  description = "Cilium BGP settings, used when enable_bgp is true. peer_ipv4 is required. pool_blocks entries that are IPv6 are used only when dual stack."
+  description = "Cilium BGP settings, used when enable_bgp is true. peer_ipv4 is required. pool_blocks entries that are IPv6 are used only when dual stack. local_asn is the cluster's ASN and peer_asn is FRR's: they default to the numbers that service/frr takes the other way round."
   type = object({
-    local_asn   = optional(number, 64512)
-    peer_asn    = optional(number, 64513)
+    local_asn   = optional(number, 64513)
+    peer_asn    = optional(number, 64512)
     peer_ipv4   = optional(string)
     peer_ipv6   = optional(string)
     pool_blocks = optional(list(string), ["172.30.255.0/24", "fd00:ff::0/64"])
