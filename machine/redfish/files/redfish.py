@@ -44,6 +44,8 @@ ROOT = "/redfish/v1"
 INSERT = "#VirtualMedia.InsertMedia"
 EJECT = "#VirtualMedia.EjectMedia"
 RESET = "#ComputerSystem.Reset"
+# Ways to power a host off, in order of preference, when the BMC lists its allowed resets.
+POWER_OFF_RESETS = ("ForceOff", "GracefulShutdown", "PushPowerButton")
 RESET_TIMEOUT = 120  # powering a VM off can outlast the default 30s read timeout
 CD_TYPES = ("CD", "DVD")
 FLOPPY_TYPES = ("Floppy", "USBStick")
@@ -222,17 +224,27 @@ def pick_slot(
     types: tuple[str, ...],
     exclude: frozenset[str] = frozenset(),
 ) -> tuple[str, dict[str, Any]]:
-    """Slot with Id `wanted`, else the first free slot for the earliest of `types`. Skips `exclude`."""
+    """Slot with Id `wanted`, else the first free slot for the earliest of `types`. Skips `exclude`.
+
+    A named slot must advertise one of `types` (when it lists any). Without a name, a slot that
+    holds no medium is preferred, so media a user mounted is not ejected; a slot that does is
+    used only when no empty one is left, which is what a failed earlier run leaves behind.
+    """
     free = [(path, slot) for path, slot in slots if path not in exclude]
     if wanted:
         for path, slot in free:
-            if slot.get("Id") == wanted:
+            offered = slot.get("MediaTypes") or []
+            if slot.get("Id") == wanted and (not offered or set(types) & set(offered)):
                 return path, slot
     else:
-        for media_type in types:
-            for path, slot in free:
-                if media_type in slot.get("MediaTypes", []):
-                    return path, slot
+        for inserted in (False, True):
+            for media_type in types:
+                for path, slot in free:
+                    if (
+                        media_type in slot.get("MediaTypes", [])
+                        and bool(slot.get("Inserted")) == inserted
+                    ):
+                        return path, slot
     raise RedfishError(f"no free virtual media slot for {wanted or '/'.join(types)!r}")
 
 
@@ -385,6 +397,19 @@ def cmd_install() -> int:
     env = os.environ
     client = connect()
     system_path, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
+    timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    mounted_marker().unlink(missing_ok=True)
+    signal_marker().unlink(missing_ok=True)
+    powered_on = system.get("PowerState") == "On"
+    if powered_on and env.get("REDFISH_POWER_OFF") != "true":
+        # An installed disk must win and nothing here sets the boot order, so a running
+        # host would just be rebooted into whatever it already runs. This comes before the
+        # slot lookup so a BMC without virtual media does not fail a run that mounts nothing.
+        LOG.warning(
+            "host is already on: nothing mounted and not restarted. Power it off "
+            "first, or set power_off_before_install, to reinstall it"
+        )
+        return 0
     slots = media_slots(client, system)
     # Pick both slots before any write, so a missing floppy slot fails before media is ejected.
     iso_path, iso_slot = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
@@ -394,28 +419,22 @@ def cmd_install() -> int:
         seed = pick_slot(
             slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
         )
-    timeout = float(env.get("REDFISH_TIMEOUT", "900"))
-    mounted_marker().unlink(missing_ok=True)
-    signal_marker().unlink(missing_ok=True)
-    if system.get("PowerState") == "On":
-        if env.get("REDFISH_POWER_OFF") != "true":
-            # An installed disk must win and nothing here sets the boot order, so a running
-            # host would just be rebooted into whatever it already runs.
-            LOG.warning(
-                "host is already on: nothing mounted and not restarted. Power it off "
-                "first, or set power_off_before_install, to reinstall it"
+    if powered_on:
+        LOG.warning("host is on and power_off_before_install is set: powering it off")
+        action = system.get("Actions", {}).get(RESET, {})
+        allowed = action.get("ResetType@Redfish.AllowableValues", [])
+        off = next((r for r in POWER_OFF_RESETS if not allowed or r in allowed), None)
+        if off is None:
+            raise RedfishError(
+                f"the BMC offers none of {'/'.join(POWER_OFF_RESETS)} to power the host off"
             )
-            return 0
-        LOG.warning("host is on and power_off_before_install is set: forcing it off")
-        reset_target = (
-            system.get("Actions", {})
-            .get(RESET, {})
-            .get("target", f"{system_path}/Actions/ComputerSystem.Reset")
+        reset_target = action.get(
+            "target", f"{system_path}/Actions/ComputerSystem.Reset"
         )
         client.call(
             "POST",
             reset_target,
-            {"ResetType": "ForceOff"},
+            {"ResetType": off},
             timeout=max(RESET_TIMEOUT, client.timeout),
         )
         wait_until(
@@ -427,7 +446,10 @@ def cmd_install() -> int:
     mount(client, iso_path, iso_slot, env["MEDIA_URL"])
     if seed:
         mount(client, *seed, seed_url)
-    mounted_marker().touch()
+    # The slots are recorded so that eject empties exactly these, not whatever is free by then.
+    mounted_marker().write_text(
+        json.dumps([iso_path, *([seed[0]] if seed else [])]), encoding="utf-8"
+    )
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -589,17 +611,29 @@ def cmd_eject() -> int:
         LOG.info("not ejecting: no install-finished signal was received")
         return 0
     marker.unlink(missing_ok=True)
+    # A signal from a host this apply never installed (it was already running, or its SSH
+    # port was already open) says nothing about media that someone else may have mounted.
+    if not mounted_marker().exists():
+        LOG.info("not ejecting: this apply mounted nothing")
+        return 0
+    try:
+        wanted = [p for p in json.loads(mounted_marker().read_text("utf-8")) if p]
+    except ValueError:
+        wanted = []
+    mounted_marker().unlink(missing_ok=True)
     client = connect()
-    _, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
-    slots = media_slots(client, system)
-    iso_path, _ = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
-    wanted = [iso_path]
-    if env.get("SEED_URL"):
-        wanted.append(
-            pick_slot(
-                slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
-            )[0]
-        )
+    if not wanted:
+        # A marker without slots comes from an older run: find the slots again.
+        _, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
+        slots = media_slots(client, system)
+        iso_path, _ = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
+        wanted = [iso_path]
+        if env.get("SEED_URL"):
+            wanted.append(
+                pick_slot(
+                    slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
+                )[0]
+            )
     for path in wanted:
         # Re-read: the slot may already be empty, and eject needs its current actions.
         slot = client.call("GET", path)

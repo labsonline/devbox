@@ -134,6 +134,21 @@ class PickTests(unittest.TestCase):
         with self.assertRaises(redfish.RedfishError):
             redfish.pick_slot(self.slots(), "", redfish.FLOPPY_TYPES, frozenset({"/f"}))
 
+    def test_pick_slot_prefers_an_empty_slot_over_a_populated_one(self) -> None:
+        slots = [
+            ("/f1", {"Id": "F1", "MediaTypes": ["Floppy"], "Inserted": True}),
+            ("/f2", {"Id": "F2", "MediaTypes": ["USBStick"], "Inserted": False}),
+        ]
+        self.assertEqual(redfish.pick_slot(slots, "", redfish.FLOPPY_TYPES)[0], "/f2")
+
+    def test_pick_slot_reuses_a_populated_slot_when_none_is_empty(self) -> None:
+        slots = [("/f1", {"Id": "F1", "MediaTypes": ["Floppy"], "Inserted": True})]
+        self.assertEqual(redfish.pick_slot(slots, "", redfish.FLOPPY_TYPES)[0], "/f1")
+
+    def test_pick_slot_rejects_a_named_slot_of_the_wrong_type(self) -> None:
+        with self.assertRaises(redfish.RedfishError):
+            redfish.pick_slot(self.slots(), "B", redfish.FLOPPY_TYPES)
+
     def test_pick_system_single_and_by_name(self) -> None:
         client = FakeClient()
         self.assertEqual(redfish.pick_system(client, "")[0], SYSTEM)  # type: ignore[arg-type]
@@ -412,6 +427,35 @@ class MarkerTests(MarkerBase):
         self.assertTrue(redfish.signal_marker().exists())
 
 
+class EjectTests(MarkerBase):
+    def run_eject(self, client: FakeClient) -> int:
+        env = {"REDFISH_EJECT": "true", "SEED_URL": "http://x/seed.img"}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(redfish, "connect", return_value=client),
+        ):
+            return redfish.cmd_eject()
+
+    def test_nothing_is_ejected_when_this_apply_mounted_nothing(self) -> None:
+        client = FakeClient("On")
+        client.resources[ISO_SLOT]["Inserted"] = True
+        redfish.signal_marker().touch()
+        self.assertEqual(self.run_eject(client), 0)
+        self.assertEqual(client.writes, [])
+        self.assertFalse(redfish.signal_marker().exists())
+
+    def test_the_recorded_slots_are_ejected(self) -> None:
+        client = FakeClient("On")
+        client.resources[ISO_SLOT]["Inserted"] = True
+        client.resources[SEED_SLOT]["Inserted"] = True
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text(json.dumps([ISO_SLOT, SEED_SLOT]))
+        self.assertEqual(self.run_eject(client), 0)
+        ejected = [w[1] for w in client.writes]
+        self.assertEqual(ejected, [ISO_SLOT + "/Eject", SEED_SLOT + "/Eject"])
+        self.assertFalse(redfish.mounted_marker().exists())
+
+
 class InstallTests(MarkerBase):
     def run_install(self, client: FakeClient, power_off: str = "false") -> int:
         env = {"REDFISH_POWER_OFF": power_off, "SEED_URL": "http://x/seed.img"}
@@ -440,6 +484,37 @@ class InstallTests(MarkerBase):
         self.assertEqual(self.run_install(client), 0)
         self.assertTrue(redfish.mounted_marker().exists())
         self.assertEqual(client.power, "On")
+
+    def test_a_running_host_needs_no_virtual_media(self) -> None:
+        client = FakeClient("On")
+        client.resources["/redfish/v1/Managers/1"] = {}
+        client.system = lambda: {  # type: ignore[method-assign]
+            k: v for k, v in FakeClient.system(client).items() if k != "VirtualMedia"
+        }
+        self.assertEqual(self.run_install(client), 0)
+        self.assertEqual(client.writes, [])
+
+    def test_power_off_uses_a_reset_the_bmc_offers(self) -> None:
+        client = FakeClient("On")
+        action = FakeClient.system(client)["Actions"][redfish.RESET]
+        action["ResetType@Redfish.AllowableValues"] = [
+            "On",
+            "GracefulShutdown",
+            "ForceRestart",
+        ]
+        client.system = lambda: {  # type: ignore[method-assign]
+            **FakeClient.system(client),
+            "Actions": {redfish.RESET: action},
+        }
+        with mock.patch.object(redfish, "wait_until"):
+            self.assertEqual(self.run_install(client, "true"), 0)
+        first = [w[2]["ResetType"] for w in client.writes if w[1].endswith("/Reset")][0]  # type: ignore[index]
+        self.assertEqual(first, "GracefulShutdown")
+
+    def test_install_records_the_slots_it_mounted(self) -> None:
+        self.assertEqual(self.run_install(FakeClient("Off")), 0)
+        slots = json.loads(redfish.mounted_marker().read_text("utf-8"))
+        self.assertEqual(slots, [ISO_SLOT, SEED_SLOT])
 
     def test_a_stale_marker_does_not_survive_a_skipped_install(self) -> None:
         redfish.mounted_marker().touch()

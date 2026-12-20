@@ -50,7 +50,7 @@ variable "seed_url" {
 }
 
 variable "seed_slot" {
-  description = "VirtualMedia member Id for the seed image. null picks the first free Floppy slot, then the first free USBStick slot. Never the ISO's slot."
+  description = "VirtualMedia member Id for the seed image. null picks the first empty Floppy slot, then the first empty USBStick slot (an occupied one only when none is empty). Never the ISO's slot."
   type        = string
   default     = null
 
