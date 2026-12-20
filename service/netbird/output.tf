@@ -18,3 +18,11 @@ output "trusted_proxy" {
   description = "Address Traefik must use on the NetBird network."
   value       = local.trusted_proxy
 }
+
+output "traefik_routes" {
+  description = "Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend."
+  value = {
+    netbird   = { address = "netbird", labels = local.server_labels }
+    dashboard = { address = "dashboard", labels = local.dashboard_labels }
+  }
+}
