@@ -295,8 +295,10 @@ variable "network_config" {
   default     = null
 
   validation {
-    condition     = var.network_config == null || can(yamldecode(var.network_config))
-    error_message = "network_config must be valid YAML."
+    condition = var.network_config == null || (
+      can(keys(yamldecode(var.network_config))) && try(yamldecode(var.network_config)["network"] != null, true)
+    )
+    error_message = "network_config must be a YAML mapping (netplan v2), not an empty or scalar document."
   }
 }
 
@@ -345,7 +347,7 @@ variable "keyboard_layout" {
 
 variable "seed_format" {
   description = <<-EOT
-    Also build the seed as one file (volume label cidata) in seed_dir. null builds nothing.
+    Also build the seed as one file (volume label cidata) in seed_dir: iso (seed.iso, ISO 9660) or img (seed.img, a 1.44 MB FAT12 floppy). null builds nothing.
       - iso: seed.iso, an ISO 9660 image for a VM or virtual CD. Needs xorriso, mkisofs, genisoimage or hdiutil.
       - img: seed.img, a 1.44 MB FAT12 floppy image for a BMC's virtual floppy (for example iLO). Needs mformat and
         mcopy from mtools, or hdiutil on macOS. The build fails when user-data, meta-data and network-config
