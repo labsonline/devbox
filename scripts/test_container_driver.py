@@ -3,9 +3,12 @@
 """Unit tests for container-driver.py: argument building only, no container CLI."""
 
 import importlib.util
+import io
 import json
+import os
 import stat
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -494,13 +497,35 @@ class ApiServerManifest(unittest.TestCase):
             "  volumes:\n  - hostPath:\n      path: /etc/kubernetes/policies", out
         )
 
-    def test_existing_flag_is_not_duplicated(self):
+    def test_existing_flag_value_is_replaced(self):
         text = MANIFEST.replace(
             "    - --allow-privileged=true",
             "    - --service-node-port-range=30000-32000\n    - --allow-privileged=true",
         )
         out = driver.patch_apiserver_manifest(text, self.FLAGS, audit=False)
         self.assertEqual(out.count("service-node-port-range"), 1)
+        self.assertIn("--service-node-port-range=1-32767", out)
+        self.assertNotIn("30000-32000", out)
+
+    def test_flag_the_spec_dropped_is_removed(self):
+        with_flag = driver.patch_apiserver_manifest(MANIFEST, self.FLAGS, audit=False)
+        out = driver.patch_apiserver_manifest(with_flag, [], audit=False)
+        self.assertEqual(out, MANIFEST)
+
+    def test_audit_off_removes_flags_mounts_and_volumes(self):
+        flags = driver.apiserver_flags({"audit_policy": "/p"})
+        on = driver.patch_apiserver_manifest(MANIFEST, flags, audit=True)
+        off = driver.patch_apiserver_manifest(on, [], audit=False)
+        self.assertEqual(off, MANIFEST)
+
+    def test_missing_command_anchor_is_an_error(self):
+        with self.assertRaises(driver.DriverError):
+            driver.patch_apiserver_manifest("kind: Pod\n", self.FLAGS, audit=False)
+
+    def test_missing_mount_anchors_are_an_error(self):
+        broken = MANIFEST.replace("    volumeMounts:\n", "    volumeMountz:\n")
+        with self.assertRaises(driver.DriverError):
+            driver.patch_apiserver_manifest(broken, [], audit=True)
 
     def test_nothing_requested_changes_nothing(self):
         self.assertEqual(
@@ -533,6 +558,314 @@ class NodeResolver(unittest.TestCase):
         self.assertEqual(once.splitlines()[0], "nameserver 127.0.0.1")
         self.assertEqual(driver.prefer_local_resolver(once), once)
         self.assertIn("domain cn.example.io", once)
+
+
+def out(stdout="", stderr="", code=0):
+    return done(code, stdout, stderr)
+
+
+class ClusterCli:
+    """Stands in for `cli` in the cluster code: answers by command prefix, records every call."""
+
+    def __init__(self, answers=None):
+        self.calls = []
+        self.answers = answers or {}
+
+    def __call__(self, *args, check=True, quiet=False, env=None, stdin=None):
+        self.calls.append(args)
+        for prefix, result in self.answers.items():
+            if args[: len(prefix)] == prefix:
+                if check and result.returncode != 0:
+                    raise SystemExit(result.returncode)
+                return result
+        return out()
+
+    def ran(self, *prefix):
+        return any(call[: len(prefix)] == prefix for call in self.calls)
+
+
+def listing(*entries, code=0, raw=None):
+    body = json.dumps(list(entries)) if raw is None else raw
+    return out(body, "boom" if code else "", code)
+
+
+RUNNING = {"id": "dev", "status": {"state": "running"}}
+STOPPED = {"id": "dev", "status": {"state": "stopped"}}
+
+
+class ClusterLookup(unittest.TestCase):
+    def find(self, result):
+        fake = ClusterCli({("cluster", "list"): result})
+        with mock.patch.object(driver, "cli", fake):
+            return driver.find_cluster("dev")
+
+    def test_found_and_not_found(self):
+        self.assertEqual(self.find(listing(RUNNING))["id"], "dev")
+        self.assertIsNone(self.find(listing({"id": "other"})))
+        self.assertIsNone(self.find(listing()))
+
+    def test_a_failed_list_is_an_error_not_an_empty_list(self):
+        with self.assertRaises(driver.DriverError):
+            self.find(listing(code=1))
+
+    def test_unreadable_output_is_an_error(self):
+        with self.assertRaises(driver.DriverError):
+            self.find(listing(raw="not json"))
+        with self.assertRaises(driver.DriverError):
+            self.find(listing(raw="{}"))
+
+
+class EnsureCluster(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.spec = {"name": "dev", "kubeconfig": str(Path(self.tmp.name) / "kc.yaml")}
+
+    def run_ensure(self, answers):
+        fake = ClusterCli(answers)
+
+        def call(*args, **kwargs):
+            result = fake(*args, **kwargs)
+            if args[:2] == ("cluster", "create") and result.returncode == 0:
+                Path(self.spec["kubeconfig"]).write_text("current-context: dev\n")
+            return result
+
+        with mock.patch.object(driver, "cli", call):
+            try:
+                driver.ensure_cluster(self.spec)
+            except (SystemExit, driver.DriverError) as err:
+                return fake, err
+        return fake, None
+
+    def test_a_failed_list_never_creates_or_deletes(self):
+        fake, err = self.run_ensure({("cluster", "list"): listing(code=1)})
+        self.assertIsInstance(err, driver.DriverError)
+        self.assertFalse(fake.ran("cluster", "create"))
+        self.assertFalse(fake.ran("cluster", "delete"))
+
+    def test_running_cluster_is_kept_and_its_config_written_privately(self):
+        fake = ClusterCli({("cluster", "list"): listing(RUNNING)})
+
+        def call(*args, **kwargs):
+            if args[:2] == ("cluster", "write-config"):
+                Path(self.spec["kubeconfig"]).write_text("current-context: dev\n")
+            return fake(*args, **kwargs)
+
+        with mock.patch.object(driver, "cli", call):
+            driver.ensure_cluster(self.spec)
+        self.assertTrue(fake.ran("cluster", "write-config"))
+        self.assertEqual(
+            stat.S_IMODE(Path(self.spec["kubeconfig"]).stat().st_mode), 0o600
+        )
+        self.assertFalse(fake.ran("cluster", "create"))
+
+    def test_missing_cluster_is_created(self):
+        fake, err = self.run_ensure({("cluster", "list"): listing()})
+        self.assertIsNone(err)
+        self.assertTrue(fake.ran("cluster", "create"))
+
+    def test_stopped_cluster_is_replaced_after_a_warning(self):
+        with self.assertLogs(driver.LOG, "WARNING"):
+            fake, _ = self.run_ensure({("cluster", "list"): listing(STOPPED)})
+        self.assertTrue(fake.ran("cluster", "delete"))
+        self.assertTrue(fake.ran("cluster", "create"))
+
+    def test_failed_delete_of_a_stopped_cluster_stops_before_create(self):
+        fake, err = self.run_ensure(
+            {
+                ("cluster", "list"): listing(STOPPED),
+                ("cluster", "delete"): out("", "busy", 1),
+            }
+        )
+        self.assertIsInstance(err, SystemExit)
+        self.assertFalse(fake.ran("cluster", "create"))
+
+    def test_failed_create_cleans_up_only_what_this_run_made(self):
+        fake, err = self.run_ensure(
+            {
+                ("cluster", "list"): listing(),
+                ("cluster", "create"): out("", "no space", 3),
+            }
+        )
+        self.assertIsInstance(err, SystemExit)
+        # The cleanup looks the cluster up again; the fake still reports none, so nothing is deleted.
+        self.assertFalse(fake.ran("cluster", "delete"))
+
+    def test_failed_create_deletes_the_partial_cluster(self):
+        lists = iter([listing(), listing(RUNNING)])
+
+        fake = ClusterCli({("cluster", "create"): out("", "late failure", 3)})
+        original = fake.__call__
+
+        def call(*args, **kwargs):
+            if args[:2] == ("cluster", "list"):
+                fake.calls.append(args)
+                return next(lists)
+            return original(*args, **kwargs)
+
+        with mock.patch.object(driver, "cli", call):
+            with self.assertRaises(SystemExit):
+                driver.ensure_cluster(self.spec)
+        self.assertTrue(fake.ran("cluster", "delete"))
+
+    def test_keep_env_skips_the_cleanup(self):
+        with mock.patch.dict(os.environ, {"CONTAINER_DRIVER_KEEP": "1"}):
+            fake, _ = self.run_ensure(
+                {
+                    ("cluster", "list"): listing(),
+                    ("cluster", "create"): out("", "x", 3),
+                }
+            )
+        self.assertFalse(fake.ran("cluster", "delete"))
+
+
+class DestroyCluster(unittest.TestCase):
+    def test_deletes_the_cluster_and_its_kubeconfig(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "kc.yaml"
+            config.write_text("x")
+            fake = ClusterCli({("cluster", "list"): listing(RUNNING)})
+            with mock.patch.object(driver, "cli", fake):
+                driver.destroy_cluster({"name": "dev", "kubeconfig": str(config)})
+            self.assertTrue(fake.ran("cluster", "delete"))
+            self.assertFalse(config.exists())
+
+    def test_a_cluster_that_is_gone_is_fine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = ClusterCli({("cluster", "list"): listing()})
+            with mock.patch.object(driver, "cli", fake):
+                driver.destroy_cluster(
+                    {"name": "dev", "kubeconfig": str(Path(tmp) / "kc.yaml")}
+                )
+            self.assertFalse(fake.ran("cluster", "delete"))
+
+    def test_an_unreadable_list_deletes_nothing(self):
+        fake = ClusterCli({("cluster", "list"): listing(code=1)})
+        with mock.patch.object(driver, "cli", fake):
+            with self.assertRaises(driver.DriverError):
+                driver.destroy_cluster({"name": "dev", "kubeconfig": "/nonexistent/kc"})
+        self.assertFalse(fake.ran("cluster", "delete"))
+
+
+class ClusterInfo(unittest.TestCase):
+    ENTRY = {
+        "id": "dev",
+        "configuration": {"fqdn": "dev.example.test"},
+        "status": {"state": "running", "nodes": [{"addresses": ["192.168.64.5/24"]}]},
+    }
+    NETWORKS = [
+        {"status": {"ipv4Subnet": "10.0.0.0/24", "ipv4Gateway": "10.0.0.1"}},
+        {"status": {"ipv4Subnet": "192.168.64.0/24", "ipv4Gateway": "192.168.64.1"}},
+    ]
+
+    def info(self, entry=None, networks=None, kubeconfig=""):
+        fake = ClusterCli(
+            {
+                ("cluster", "list"): listing(*([entry] if entry else [])),
+                ("network", "ls"): out(json.dumps(networks or self.NETWORKS)),
+            }
+        )
+        with mock.patch.object(driver, "cli", fake):
+            return driver.cluster_info("dev", kubeconfig)
+
+    def test_endpoint_and_gateway_with_a_cidr_address(self):
+        result = self.info(self.ENTRY)
+        self.assertEqual(result["endpoint"], "https://dev.example.test:6443")
+        self.assertEqual(result["gateway"], "192.168.64.1")
+
+    def test_missing_cluster_is_an_error(self):
+        with self.assertRaises(driver.DriverError):
+            self.info(None)
+
+    def test_context_comes_from_the_kubeconfig(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "kc.yaml"
+            config.write_text("apiVersion: v1\ncurrent-context: apple-dev\n")
+            self.assertEqual(
+                self.info(self.ENTRY, kubeconfig=str(config))["context"], "apple-dev"
+            )
+
+    def test_a_kubeconfig_without_a_context_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "kc.yaml"
+            config.write_text("apiVersion: v1\n")
+            with self.assertRaises(driver.DriverError):
+                self.info(self.ENTRY, kubeconfig=str(config))
+
+    def test_a_failed_network_listing_is_an_error(self):
+        fake = ClusterCli(
+            {
+                ("cluster", "list"): listing(self.ENTRY),
+                ("network", "ls"): out("", "down", 1),
+            }
+        )
+        with mock.patch.object(driver, "cli", fake):
+            with self.assertRaises(driver.DriverError):
+                driver.cluster_info("dev")
+
+
+class NodeSettings(unittest.TestCase):
+    def test_a_setting_that_cannot_be_applied_is_an_error(self):
+        spec = {"name": "dev", "service_node_port_range": "1-32767"}
+        with mock.patch.object(
+            driver, "node_exec", return_value=out("", "no", 1)
+        ), self.assertRaises(driver.DriverError):
+            driver.ensure_node(spec)
+
+    def test_labels_without_kubectl_are_an_error(self):
+        spec = {"name": "dev", "labels": {"a": "b"}}
+        with mock.patch.object(
+            driver, "node_exec", return_value=out("", "no", 1)
+        ), mock.patch.object(driver.shutil, "which", return_value=None):
+            with self.assertRaises(driver.DriverError):
+                driver.ensure_node(spec)
+
+    def test_nothing_wanted_and_no_exec_is_fine(self):
+        with mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)):
+            driver.ensure_node({"name": "dev"})
+
+    def test_flags_are_live_only_when_they_match_exactly(self):
+        flags = [("service-node-port-range", "1-32767")]
+        command = ["kube-apiserver", "--service-node-port-range=1-32767", "--x=y"]
+        self.assertTrue(driver.flags_are_live(command, flags))
+        self.assertFalse(driver.flags_are_live(["kube-apiserver"], flags))
+        self.assertFalse(
+            driver.flags_are_live(["--service-node-port-range=30000-32000"], flags)
+        )
+        self.assertFalse(driver.flags_are_live(command, []))
+
+    def test_wait_only_returns_once_the_flags_are_live(self):
+        flags = [("service-node-port-range", "1-32767")]
+        commands = iter([["kube-apiserver"], ["--service-node-port-range=1-32767"]])
+        with (
+            mock.patch.object(driver, "api_ready", return_value=True),
+            mock.patch.object(
+                driver,
+                "live_apiserver_command",
+                side_effect=lambda spec: next(commands),
+            ),
+            mock.patch.object(driver.time, "sleep"),
+        ):
+            driver.wait_api_restart({"name": "dev"}, flags, timeout=60)
+
+    def test_wait_gives_up_with_an_error(self):
+        with (
+            mock.patch.object(driver, "api_ready", return_value=False),
+            mock.patch.object(driver.time, "sleep"),
+            mock.patch.object(driver.time, "monotonic", side_effect=[0, 0, 500]),
+        ):
+            with self.assertRaises(driver.DriverError):
+                driver.wait_api_restart({"name": "dev"}, [], timeout=10)
+
+    def test_main_turns_a_driver_error_into_a_failure_status(self):
+        with (
+            mock.patch.object(
+                driver, "cli", ClusterCli({("cluster", "list"): listing(code=1)})
+            ),
+            mock.patch.object(driver.sys, "stdin", io.StringIO('{"name": "dev"}')),
+            mock.patch.dict(os.environ, {"CONTAINER_DRIVER_LOG": os.devnull}),
+        ):
+            self.assertEqual(driver.main(["info", "cluster"]), 1)
 
 
 if __name__ == "__main__":

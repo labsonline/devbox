@@ -275,3 +275,10 @@ resource "terraform_data" "apple_node" {
     environment = { SPEC = jsonencode(local.apple_node_spec) }
   }
 }
+
+check "apple_ignored_settings" {
+  assert {
+    condition     = !local.is_apple || length(local.apple_ignored) == 0
+    error_message = "These kind settings have no effect on the apple engine: ${join(", ", local.apple_ignored)}."
+  }
+}

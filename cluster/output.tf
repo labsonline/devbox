@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 output "context_name" {
-  description = "kubectl context. null for k0s: k0sctl chooses the name, so read it from the kubeconfig. The apple provider names it after the cluster."
-  value       = local.is_kind ? "kind-${kind_cluster.this[0].name}" : local.is_apple ? var.name : null
+  description = "kubectl context. null for k0s: k0sctl chooses the name, so read it from the kubeconfig. The apple engine reads it from the kubeconfig."
+  value       = local.is_kind ? "kind-${kind_cluster.this[0].name}" : local.is_apple ? data.external.apple_info[0].result.context : null
 }
 
 output "kubeconfig_path" {

@@ -46,5 +46,5 @@ data "external" "apple_info" {
 
   count   = local.is_apple ? 1 : 0
   program = [local.apple_driver, "info", "cluster"]
-  query   = { name = var.name }
+  query   = { name = var.name, kubeconfig = abspath(var.kubeconfig_path) }
 }

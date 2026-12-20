@@ -158,7 +158,7 @@ module "cluster" {
 
 | Name              | Description                                                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `context_name`    | kubectl context. null for k0s: k0sctl chooses the name, so read it from the kubeconfig. The apple provider names it after the cluster. |
+| `context_name`    | kubectl context. null for k0s: k0sctl chooses the name, so read it from the kubeconfig. The apple engine reads it from the kubeconfig. |
 | `kubeconfig_path` | Path of the written kubeconfig.                                                                                                        |
 | `endpoint`        | URL of the Kubernetes API server.                                                                                                      |
 | `network_gateway` | FRR's router id and the Cilium BGP peer address. The apple provider reports its vmnet network's gateway; null for k0s.                 |

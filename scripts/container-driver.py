@@ -32,6 +32,12 @@ from pathlib import Path
 from typing import Any
 
 LOG = logging.getLogger("container-driver")
+
+
+class DriverError(Exception):
+    """Something the driver cannot tell or cannot do. Never read as "nothing there"."""
+
+
 HASH_LABEL = "tf.spec"
 CLI = "container"
 
@@ -589,63 +595,124 @@ def kubeconfig_env(spec: dict[str, Any]) -> dict[str, str]:
 
 
 def find_cluster(name: str) -> dict[str, Any] | None:
-    """The cluster entry from `container cluster list`, or None."""
+    """The cluster entry from `container cluster list`, or None when it is not listed.
+
+    A CLI that fails or prints something unreadable is an error, not an empty list: callers
+    delete and recreate clusters on a None.
+    """
     result = cli("cluster", "list", "--format", "json", check=False, quiet=True)
+    if result.returncode != 0:
+        raise DriverError(
+            "container cluster list failed: "
+            f"{(result.stderr.strip() or result.stdout.strip())[-300:]}"
+        )
     try:
         entries = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
-    return next((entry for entry in entries if entry.get("id") == name), None)
+    except json.JSONDecodeError as err:
+        raise DriverError(
+            f"container cluster list printed invalid JSON: {err}"
+        ) from err
+    if not isinstance(entries, list):
+        raise DriverError("container cluster list did not print a list")
+    return next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("id") == name
+        ),
+        None,
+    )
 
 
-def cluster_info(name: str) -> dict[str, str]:
-    """API endpoint and the gateway of the network the control-plane node is on."""
+def current_context(kubeconfig: str) -> str:
+    """`current-context` of a kubeconfig, read as text (the driver has no YAML parser)."""
+    try:
+        text = Path(kubeconfig).read_text()
+    except OSError as err:
+        raise DriverError(f"cannot read {kubeconfig}: {err}") from err
+    for line in text.splitlines():
+        if line.startswith("current-context:"):
+            return line.split(":", 1)[1].strip().strip("\"'")
+    raise DriverError(f"{kubeconfig} has no current-context")
+
+
+def cluster_info(name: str, kubeconfig: str = "") -> dict[str, str]:
+    """API endpoint, the gateway of the control-plane node's network and the kubectl context."""
     entry = find_cluster(name)
     if entry is None:
-        return {"endpoint": "", "gateway": ""}
+        raise DriverError(f"cluster {name} not found")
     addresses = [
-        address
-        for node in entry.get("status", {}).get("nodes", [])
+        address.split("/")[0]
+        for node in (entry.get("status") or {}).get("nodes", [])
         for address in node.get("addresses", [])
     ]
     gateway = ""
     result = cli("network", "ls", "--format", "json", check=False, quiet=True)
-    for network in json.loads(result.stdout or "[]"):
+    if result.returncode != 0:
+        raise DriverError(
+            f"container network ls failed: {result.stderr.strip()[-300:]}"
+        )
+    try:
+        networks = json.loads(result.stdout or "[]")
+    except json.JSONDecodeError as err:
+        raise DriverError(f"container network ls printed invalid JSON: {err}") from err
+    for network in networks:
         status = network.get("status", {})
         subnet = status.get("ipv4Subnet")
         if subnet and addresses:
-            if ipaddress.ip_address(addresses[0]) in ipaddress.ip_network(subnet):
+            try:
+                inside = ipaddress.ip_address(addresses[0]) in ipaddress.ip_network(
+                    subnet
+                )
+            except ValueError as err:
+                raise DriverError(f"unreadable address or subnet: {err}") from err
+            if inside:
                 gateway = status.get("ipv4Gateway", "")
-    fqdn = entry["configuration"].get("fqdn") or f"{name}"
-    return {"endpoint": f"https://{fqdn}:6443", "gateway": gateway}
+    fqdn = (entry.get("configuration") or {}).get("fqdn") or name
+    return {
+        "endpoint": f"https://{fqdn}:6443",
+        "gateway": gateway,
+        "context": current_context(kubeconfig) if kubeconfig else name,
+    }
+
+
+def write_config(spec: dict[str, Any]) -> None:
+    """Write the kubeconfig of a running cluster, readable by this user only."""
+    config = Path(spec["kubeconfig"])
+    previous = os.umask(0o077)  # the kubeconfig holds client credentials
+    try:
+        cli(
+            "cluster",
+            "write-config",
+            "--name",
+            spec["name"],
+            "--kubeconfig",
+            str(config),
+        )
+    finally:
+        os.umask(previous)
+    config.chmod(0o600)
 
 
 def ensure_cluster(spec: dict[str, Any]) -> None:
     """Create the cluster when missing or stopped; keep a running one as it is."""
     config = Path(spec["kubeconfig"])
     config.parent.mkdir(parents=True, exist_ok=True)
-    existing = find_cluster(spec["name"])
-    if existing is not None and existing.get("status", {}).get("state") == "running":
+    existing = find_cluster(spec["name"])  # raises when it cannot tell
+    if (
+        existing is not None
+        and (existing.get("status") or {}).get("state") == "running"
+    ):
         if not config.exists():
-            cli(
-                "cluster",
-                "write-config",
-                "--name",
-                spec["name"],
-                "--kubeconfig",
-                str(config),
-            )
-            config.chmod(0o600)
+            write_config(spec)
         return
     if existing is not None:
-        cli(
-            "cluster",
-            "delete",
-            "--name",
-            spec["name"],
-            env=kubeconfig_env(spec),
-            check=False,
+        # The CLI has no `cluster start`, so a stopped cluster is replaced and its state is lost.
+        LOG.warning(
+            "cluster %s is stopped: deleting it and creating a new one", spec["name"]
         )
+        cli("cluster", "delete", "--name", spec["name"], env=kubeconfig_env(spec))
+    # From here on the cluster is ours: either it did not exist or it was just deleted.
     previous = os.umask(0o077)  # the kubeconfig holds client credentials
     try:
         result = cli(*cluster_args(spec), env=kubeconfig_env(spec), check=False)
@@ -655,64 +722,103 @@ def ensure_cluster(spec: dict[str, Any]) -> None:
         LOG.error("cluster create failed: %s", result.stderr.strip()[-600:])
         # Terraform skips destroy provisioners when creation failed.
         if not os.environ.get("CONTAINER_DRIVER_KEEP"):
-            destroy_cluster(spec)
+            try:
+                destroy_cluster(spec)
+            except DriverError as err:
+                LOG.error("cleanup skipped: %s", err)
         raise SystemExit(result.returncode)
     config.chmod(0o600)
 
 
 def destroy_cluster(spec: dict[str, Any]) -> None:
-    """Delete the cluster and its kubeconfig context; a missing cluster is fine."""
-    cli(
-        "cluster",
-        "delete",
-        "--name",
-        spec["name"],
-        env=kubeconfig_env(spec),
-        check=False,
-        quiet=True,
-    )
+    """Delete the cluster and its kubeconfig; a cluster that is not listed is fine."""
+    if find_cluster(spec["name"]) is not None:
+        cli("cluster", "delete", "--name", spec["name"], env=kubeconfig_env(spec))
+    Path(spec["kubeconfig"]).unlink(missing_ok=True)
+
+
+AUDIT_MOUNTS = [
+    f"    - mountPath: {AUDIT_POLICY_DIR}",
+    "      name: audit-policies",
+    "      readOnly: true",
+    f"    - mountPath: {AUDIT_LOG_DIR}",
+    "      name: audit-logs",
+]
+AUDIT_VOLUMES = [
+    "  - hostPath:",
+    f"      path: {AUDIT_POLICY_DIR}",
+    "      type: DirectoryOrCreate",
+    "    name: audit-policies",
+    "  - hostPath:",
+    f"      path: {AUDIT_LOG_DIR}",
+    "      type: DirectoryOrCreate",
+    "    name: audit-logs",
+]
+# Flags the module manages: one the spec no longer asks for is removed again.
+MANAGED_FLAGS = ("audit-log-path", "audit-policy-file", "service-node-port-range")
+
+
+def drop_block(lines: list[str], block: list[str]) -> list[str]:
+    """`lines` without the first run that equals `block`."""
+    size = len(block)
+    for index in range(len(lines) - size + 1):
+        if lines[index : index + size] == block:
+            return lines[:index] + lines[index + size :]
+    return lines
 
 
 def patch_apiserver_manifest(
     text: str, flags: list[tuple[str, str]], audit: bool
 ) -> str:
-    """Add API server flags and the audit mounts to a kubeadm static pod manifest.
+    """Make a kubeadm static pod manifest carry exactly the module's flags and audit mounts.
 
-    The edit is line based, anchored on the `- kube-apiserver` command entry, so it
-    never depends on the node's addresses or interface names, and it adds nothing
-    that is already present.
+    The edit is line based, anchored on the `- kube-apiserver` command entry, so it never
+    depends on the node's addresses or interface names. A managed flag with another value
+    is replaced, one the spec no longer asks for is removed, and the audit mounts follow
+    `audit`. A manifest without an anchor the edit needs is an error: silently inserting
+    nothing would leave the API server half configured.
     """
+    wanted = dict(flags)
     lines = text.splitlines()
+    if (wanted or audit) and "    - kube-apiserver" not in lines:
+        raise DriverError(
+            "the API server manifest has no '- kube-apiserver' command entry"
+        )
+    managed = tuple(f"- --{key}=" for key in MANAGED_FLAGS)
+    lines = [line for line in lines if not line.strip().startswith(managed)]
+    has_mounts = "name: audit-policies" in text
+    if has_mounts and not audit:
+        lines = drop_block(drop_block(lines, AUDIT_MOUNTS), AUDIT_VOLUMES)
     out: list[str] = []
     for line in lines:
         out.append(line)
         if line == "    - kube-apiserver":
-            out += [
-                f"    - --{key}={value}"
-                for key, value in flags
-                if not any(entry.strip().startswith(f"- --{key}=") for entry in lines)
-            ]
-        if audit and "name: audit-policies" not in text:
+            out += [f"    - --{key}={value}" for key, value in flags]
+        if audit and not has_mounts:
             if line == "    volumeMounts:":
-                out += [
-                    f"    - mountPath: {AUDIT_POLICY_DIR}",
-                    "      name: audit-policies",
-                    "      readOnly: true",
-                    f"    - mountPath: {AUDIT_LOG_DIR}",
-                    "      name: audit-logs",
-                ]
+                out += AUDIT_MOUNTS
             if line == "  volumes:":
-                out += [
-                    "  - hostPath:",
-                    f"      path: {AUDIT_POLICY_DIR}",
-                    "      type: DirectoryOrCreate",
-                    "    name: audit-policies",
-                    "  - hostPath:",
-                    f"      path: {AUDIT_LOG_DIR}",
-                    "      type: DirectoryOrCreate",
-                    "    name: audit-logs",
-                ]
-    return "\n".join(out) + "\n"
+                out += AUDIT_VOLUMES
+    patched = "\n".join(out) + "\n"
+    if audit:
+        for anchor in ("    volumeMounts:", "  volumes:"):
+            if anchor not in lines:
+                raise DriverError(
+                    f"the API server manifest has no '{anchor.strip()}' section"
+                )
+        if (
+            patched.count("name: audit-policies") != 2
+            or patched.count("name: audit-logs") != 2
+        ):
+            raise DriverError(
+                "the audit mounts did not land in the API server manifest"
+            )
+    for key, value in flags:
+        if patched.count(f"    - --{key}={value}\n") != 1:
+            raise DriverError(
+                f"the flag --{key} did not land in the API server manifest"
+            )
+    return patched
 
 
 def apiserver_flags(spec: dict[str, Any]) -> list[tuple[str, str]]:
@@ -750,20 +856,52 @@ def api_ready(spec: dict[str, Any]) -> bool:
     return kubectl(spec, "get", "--raw", "/readyz").returncode == 0
 
 
-def wait_api_restart(spec: dict[str, Any], timeout: float = 240.0) -> None:
-    """Wait for the API server to go down and come back after a manifest change."""
-    start = time.monotonic()
-    deadline = start + timeout
-    went_down = False
+def live_apiserver_command(spec: dict[str, Any]) -> list[str] | None:
+    """Command line of the running API server, from its mirror pod; None until it answers."""
+    result = kubectl(
+        spec,
+        "-n",
+        "kube-system",
+        "get",
+        "pod",
+        f"kube-apiserver-{spec['name']}",
+        "-o",
+        "jsonpath={.spec.containers[0].command}",
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        command = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    return command if isinstance(command, list) else None
+
+
+def flags_are_live(command: list[str], flags: list[tuple[str, str]]) -> bool:
+    """The managed flags in `command` are exactly `flags`."""
+    present = {
+        entry[2:].split("=", 1)[0]: entry.split("=", 1)[1]
+        for entry in command
+        if entry.startswith("--") and "=" in entry
+    }
+    managed = {key: present[key] for key in MANAGED_FLAGS if key in present}
+    return managed == dict(flags)
+
+
+def wait_api_restart(
+    spec: dict[str, Any], flags: list[tuple[str, str]], timeout: float = 240.0
+) -> None:
+    """Wait until the API server answers and runs with the patched flags."""
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        ready = api_ready(spec)
-        went_down = went_down or not ready
-        # No restart seen after a while: the kubelet kept the running pod.
-        if ready and (went_down or time.monotonic() - start > 45):
-            return
+        if api_ready(spec):
+            command = live_apiserver_command(spec)
+            if command is not None and flags_are_live(command, flags):
+                return
         time.sleep(3)
-    LOG.error("API server did not come back within %ss", timeout)
-    raise SystemExit(1)
+    raise DriverError(
+        f"the API server did not come back with the new flags within {timeout:.0f}s"
+    )
 
 
 def patch_node_apiserver(spec: dict[str, Any]) -> None:
@@ -777,6 +915,8 @@ def patch_node_apiserver(spec: dict[str, Any]) -> None:
             stdin=Path(spec["audit_policy"]).read_text(),
         )
     current = node_exec(spec, "cat", APISERVER_MANIFEST).stdout
+    if not current.strip():
+        raise DriverError(f"{APISERVER_MANIFEST} is empty or unreadable")
     patched = patch_apiserver_manifest(
         current, apiserver_flags(spec), bool(spec.get("audit_policy"))
     )
@@ -790,7 +930,7 @@ def patch_node_apiserver(spec: dict[str, Any]) -> None:
         f"cat > /etc/kubernetes/kube-apiserver.yaml.new && mv /etc/kubernetes/kube-apiserver.yaml.new {APISERVER_MANIFEST}",
         stdin=patched,
     )
-    wait_api_restart(spec)
+    wait_api_restart(spec, apiserver_flags(spec))
 
 
 def first_upstream(resolv_conf: str) -> str:
@@ -857,6 +997,10 @@ def label_node(spec: dict[str, Any]) -> None:
         if api_ready(spec):
             break
         time.sleep(3)
+    else:
+        raise DriverError(
+            "the API server did not answer, so the node cannot be labelled"
+        )
     pairs = [f"{key}={value}" for key, value in sorted(spec["labels"].items())]
     result = kubectl(spec, "label", "node", spec["name"], *pairs, "--overwrite")
     if result.returncode != 0:
@@ -865,7 +1009,11 @@ def label_node(spec: dict[str, Any]) -> None:
 
 
 def ensure_node(spec: dict[str, Any]) -> None:
-    """Apply the node settings the cluster command has no flag for."""
+    """Apply the node settings the cluster command has no flag for.
+
+    A setting that was asked for and cannot be applied is an error: skipping it would let the
+    next plan look converged.
+    """
     wants_node = (
         spec.get("audit_policy")
         or spec.get("service_node_port_range")
@@ -873,17 +1021,16 @@ def ensure_node(spec: dict[str, Any]) -> None:
     )
     can_exec = node_exec(spec, "true", check=False).returncode == 0
     if wants_node and not can_exec:
-        LOG.warning("skipped: cannot exec into node %s", spec["name"])
-    elif wants_node:
-        if apiserver_flags(spec):
-            patch_node_apiserver(spec)
+        raise DriverError(f"cannot exec into node {spec['name']}")
+    if can_exec:
+        # Also takes flags and audit mounts out again when the spec no longer asks for them.
+        patch_node_apiserver(spec)
         if spec.get("dnsmasq"):
             patch_node_dnsmasq(spec)
     if spec.get("labels"):
-        if shutil.which("kubectl"):
-            label_node(spec)
-        else:
-            LOG.warning("skipped: node labels need kubectl on PATH")
+        if not shutil.which("kubectl"):
+            raise DriverError("node labels need kubectl on PATH")
+        label_node(spec)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -922,10 +1069,19 @@ def main(argv: list[str] | None = None) -> int:
     handler = logging.FileHandler(log_file)
     handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     LOG.addHandler(handler)
+    try:
+        return run(args)
+    except DriverError as err:
+        LOG.error("%s", err)
+        return 1
+
+
+def run(args: argparse.Namespace) -> int:
+    """Run the parsed action."""
     if args.action == "info":
         # Terraform's external protocol: a JSON query on stdin, a flat JSON object of strings out.
         query = json.load(sys.stdin)
-        json.dump(cluster_info(query["name"]), sys.stdout)
+        json.dump(cluster_info(query["name"], query.get("kubeconfig", "")), sys.stdout)
         return 0
     spec = json.loads(os.environ[args.spec_env])
     if args.action == "down":

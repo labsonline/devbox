@@ -90,6 +90,18 @@ locals {
     max_concurrent_downloads = try(var.apple.max_concurrent_downloads, null)
   }
 
+  # Kind settings the apple engine has no use for; the check in main.tf lists the ones that are set.
+  apple_ignored = compact([
+    length(var.port_mappings) > 0 ? "port_mappings" : "",
+    length(var.containerd_config_patches) > 0 ? "containerd_config_patches" : "",
+    length(var.extra_mounts) > 0 ? "extra_mounts" : "",
+    length(var.kubeadm_config_patches) > 0 ? "kubeadm_config_patches" : "",
+    var.mount_docker_socket ? "mount_docker_socket" : "",
+    var.enable_admission ? "enable_admission" : "",
+    var.subnet_v6 != null ? "subnet_v6" : "",
+    var.create_network != null ? "create_network" : "",
+  ])
+
   # What the cluster command has no flag for, applied to the running node. A change re-applies it without a new cluster.
   # The file hashes make an edited policy or script count as a change.
   apple_node_spec = {
