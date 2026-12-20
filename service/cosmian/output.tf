@@ -34,3 +34,13 @@ output "nethsm" {
   } : null
   depends_on = [module.nethsm_provisioner]
 }
+
+output "traefik_routes" {
+  description = "Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend."
+  value = {
+    for k, v in {
+      cosmian      = { address = "cosmian", labels = local.traefik_labels, enabled = local.kms }
+      cosmian-auth = { address = "cosmian-auth", labels = local.auth_labels, enabled = local.kms }
+    } : k => { address = v.address, labels = v.labels } if v.enabled
+  }
+}
