@@ -60,6 +60,12 @@ variable "network_mode" {
   }
 }
 
+variable "publish_port" {
+  description = "Host port that publishes DNS in bridge mode. Below 1024 needs root on macOS."
+  type        = number
+  default     = 53
+}
+
 variable "publish_address" {
   description = "Host address that publishes port 53 in bridge mode."
   type        = string
@@ -100,4 +106,15 @@ variable "hsm_ubuntu_tag" {
   description = "Ubuntu release the pkcs11 provider is taken from; it must match the one image_tag is built on."
   type        = string
   default     = "26.04"
+}
+
+variable "container_backend" {
+  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no host networking, so network_mode is ignored there and port 53 is published."
+  type        = string
+  default     = "docker"
+
+  validation {
+    condition     = contains(["docker", "apple"], var.container_backend)
+    error_message = "container_backend must be docker or apple."
+  }
 }

@@ -1,19 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
-resource "docker_image" "bind" {
-  name = "ubuntu/bind9:${var.image_tag}"
+module "bind_image" {
+  source = "../../container/image"
+
+  backend = var.container_backend
+  name    = "ubuntu/bind9:${var.image_tag}"
 }
 
 # The pulled image above stays as is; this one adds the HSM libraries and replaces it only
 # when dnssec_hsm is set.
-resource "docker_image" "bind_hsm" {
-  count = local.hsm ? 1 : 0
+module "bind_hsm_image" {
+  count  = local.hsm ? 1 : 0
+  source = "../../container/image"
 
+  backend  = var.container_backend
   name     = "bind9-nethsm:${var.image_tag}"
   platform = "linux/amd64"
 
-  build {
+  build = {
     context  = "${path.module}/files/hsm"
     platform = "linux/amd64"
     build_args = {
@@ -27,21 +32,30 @@ resource "docker_image" "bind_hsm" {
   }
 }
 
-resource "docker_image" "setup" {
+module "setup_image" {
+  source = "../../container/image"
+
+  backend      = var.container_backend
   name         = "busybox:1.38.0"
   keep_locally = true
 }
 
-resource "docker_volume" "zones" {
-  name = "bind-zones"
-  lifecycle { prevent_destroy = true }
+module "zones_volume" {
+  source = "../../container/volume"
+
+  backend = var.container_backend
+  name    = "bind-zones"
+  owner   = "584792:584792" # the BIND user
 }
 
 # Seeds the zone only when it is missing, so a re-apply never wipes records
-resource "docker_container" "setup" {
+module "setup" {
+  source = "../../container/run"
+
+  backend      = var.container_backend
   name         = "bind-setup"
-  image        = docker_image.setup.image_id
-  network_mode = "none"
+  image        = module.setup_image.image_id
+  network_mode = var.container_backend == "docker" ? "none" : null
   must_run     = false
   attach       = true
 
@@ -51,72 +65,57 @@ resource "docker_container" "setup" {
   EOT
   ]
 
-  volumes {
-    volume_name    = docker_volume.zones.name
-    container_path = "/zones"
-  }
-
-  upload {
-    file    = "/seed/db.zone"
-    content = local.zone_seed
-  }
-
-  lifecycle {
-    postcondition {
-      condition     = self.exit_code == 0
-      error_message = "zone seeding failed"
-    }
-  }
+  volumes = [{ volume_name = module.zones_volume.name, container_path = "/zones" }]
+  uploads = [{ file = "/seed/db.zone", content = local.zone_seed }]
 }
 
-resource "docker_container" "bind" {
-  depends_on = [docker_container.setup]
+module "bind" {
+  source     = "../../container/run"
+  depends_on = [module.setup]
 
-  name          = "bind"
-  image         = local.hsm ? docker_image.bind_hsm[0].image_id : docker_image.bind.image_id
-  platform      = local.hsm ? "linux/amd64" : null
-  env           = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
-  network_mode  = var.network_mode
-  sysctls       = local.bridge ? { "net.ipv4.ip_unprivileged_port_start" = "53" } : null
+  backend  = var.container_backend
+  name     = "bind"
+  image    = local.hsm ? module.bind_hsm_image[0].image_id : module.bind_image.image_id
+  platform = local.hsm ? "linux/amd64" : null
+  env      = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
+
+  # Apple's container has no host networking: it always publishes port 53.
+  network_mode  = var.container_backend == "docker" ? var.network_mode : null
+  sysctls       = local.bridge && var.container_backend == "docker" ? { "net.ipv4.ip_unprivileged_port_start" = "53" } : null
   restart       = "unless-stopped"
-  user          = "584792:584792"
+  user          = local.apple ? "0:0" : "584792:584792"
+  entrypoint    = local.apple ? ["/usr/sbin/named"] : null
+  command       = local.apple ? ["-g", "-u", "584792"] : null
   security_opts = ["no-new-privileges:true"]
 
-  capabilities { drop = ["ALL"] }
-
-
-  dynamic "ports" {
-    for_each = local.bridge ? ["udp", "tcp"] : []
-    content {
-      internal = 53
-      external = 53
-      protocol = ports.value
-      ip       = var.publish_address
-    }
+  # Apple has no sysctls, and a non-root process gets no effective capabilities there. So
+  # named starts as root with just enough to bind port 53, then drops to the BIND user itself.
+  capabilities = {
+    drop = ["ALL"]
+    add  = local.apple ? ["CAP_NET_BIND_SERVICE", "CAP_SETUID", "CAP_SETGID"] : null
   }
 
-  volumes {
-    volume_name    = docker_volume.zones.name
-    container_path = "/var/cache/bind"
-  }
+  ports = [for protocol in(local.bridge ? ["udp", "tcp"] : []) : {
+    internal = 53
+    external = var.publish_port
+    protocol = protocol
+    ip       = var.publish_address
+  }]
 
-  dynamic "upload" {
-    for_each = toset(["named.conf", "named.conf.options", "named.conf.keys", "named.conf.dnssec", "named.conf.local", "rndc.key"])
-    content {
-      file    = "/etc/bind/${upload.key}"
-      content = local.config[upload.key]
-    }
-  }
+  volumes = [{ volume_name = module.zones_volume.name, container_path = "/var/cache/bind" }]
 
-  dynamic "upload" {
-    for_each = nonsensitive(toset(keys(local.hsm_config)))
-    content {
-      file    = upload.key == "p11nethsm.conf" ? "/etc/nitrokey/p11nethsm.conf" : "/etc/bind/${upload.key}"
-      content = local.hsm_config[upload.key]
-    }
-  }
+  uploads = concat(
+    [for f in ["named.conf", "named.conf.options", "named.conf.keys", "named.conf.dnssec", "named.conf.local", "rndc.key"] : {
+      file    = "/etc/bind/${f}"
+      content = local.config[f]
+    }],
+    [for f in nonsensitive(keys(local.hsm_config)) : {
+      file    = f == "p11nethsm.conf" ? "/etc/nitrokey/p11nethsm.conf" : "/etc/bind/${f}"
+      content = local.hsm_config[f]
+    }],
+  )
 
-  healthcheck {
+  healthcheck = {
     test         = ["CMD", "rndc", "status"]
     start_period = "10s"
     interval     = "30s"

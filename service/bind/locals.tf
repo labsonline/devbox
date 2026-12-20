@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 locals {
-  bridge = var.network_mode == "bridge"
+  apple  = var.container_backend == "apple"
+  bridge = var.network_mode == "bridge" || local.apple
   hsm    = nonsensitive(var.dnssec_hsm != null)
 
   # The object is sensitive as a whole; these fields are not secrets.
