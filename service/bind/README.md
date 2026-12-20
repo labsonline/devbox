@@ -59,7 +59,7 @@ module "bind" {
 
 ## Notes
 
-- The module has no outputs. Point clients at the address you chose for `ns_ipv4`, and publish port 53 with `network_mode = "bridge"` where the Docker host has no host networking (Docker Desktop, Podman machine). The Apple backend always publishes port 53. On macOS, mDNSResponder already listens on port 53 on every address, so set `publish_port` to a free port such as `5300` there and point clients at it.
+- The module has no outputs. Point clients at the address you chose for `ns_ipv4`, and publish port 53 with `network_mode = "bridge"` where the Docker host has no host networking (Docker Desktop, Podman machine). The Apple backend always publishes port 53. On a Mac, something may already listen on port 53 on every address (mDNSResponder does on some, see `sudo lsof -nP -i :53`), which makes publishing 53 fail on any address: set `publish_port` to a free port such as `5300` and point clients at it.
 - The zone volume keeps its data with `prevent_destroy`. Changing the zone inputs does not rewrite an existing zone file, because dynamic updates have changed it; edit it through RFC 2136 or `rndc`.
 - With `dnssec_hsm` set, read the DS record to publish at the parent from the zone with `dnssec-dsfromkey`; the module does not output it.
 - Terraform, ExternalDNS and cert-manager use the TSIG secrets from `tsig_secrets`. Keep them in `TF_VAR_tsig_secrets`, as `.example.env` shows, and never in a tfvars file.
