@@ -93,7 +93,9 @@ locals {
         service = lookup(local.route_attrs[id], "service", split("/", id)[2])
       },
       proto == "http" && lookup(local.route_attrs[id], "tls", "") == "true" ? { tls = {} } : {},
+      # A TCP router that has tls without passthrough terminates TLS; passthrough wins when both are set.
       proto == "tcp" && lookup(local.route_attrs[id], "tls.passthrough", "") == "true" ? { tls = { passthrough = true } } : {},
+      proto == "tcp" && lookup(local.route_attrs[id], "tls.passthrough", "") != "true" && lookup(local.route_attrs[id], "tls", "") == "true" ? { tls = {} } : {},
       contains(keys(local.route_attrs[id]), "priority") ? { priority = tonumber(local.route_attrs[id].priority) } : {},
     ) if startswith(id, "${proto}/routers/")
   } }

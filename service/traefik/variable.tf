@@ -2,11 +2,12 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "docker_gid" {
-  description = "Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock). The container joins it to read the socket, and a read-only mount still allows the full Docker API, so Traefik can start any container: use docker-socket-proxy limited to containers and events where that matters. Unused on the apple backend."
+  description = "Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock). The container joins it to read the socket, and a read-only mount still allows the full Docker API, so Traefik can start any container: use docker-socket-proxy limited to containers and events where that matters. Required on the docker backend, unused on the apple backend."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("^[0-9]+$", var.docker_gid))
+    condition     = var.docker_gid == null ? true : can(regex("^[0-9]+$", var.docker_gid))
     error_message = "docker_gid must be a numeric group id."
   }
 }

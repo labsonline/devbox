@@ -36,7 +36,7 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 
 | Name                | Type          | Default       | Required | Description                                                                                                                                                          |
 | ------------------- | ------------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker_gid`        | `string`      | -             | Yes      | Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock).                                                                   |
+| `docker_gid`        | `string`      | `null`        | No       | Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock).                                                                   |
 | `image_tag`         | `string`      | see code      | No       | Tag of the traefik image, pinned to the index digest (tag@sha256:...). The default is v3.6.25.                                                                       |
 | `domain_name`       | `string`      | -             | Yes      | Base domain. Routes are `kms.<domain_name>` and `vpn.<domain_name>`.                                                                                                 |
 | `certificate`       | `object`      | -             | Yes      | Wildcard certificate and key, the `certificate` output of `pki/acme`. It must cover `kms.<domain_name>` and `vpn.<domain_name>`. Sensitive.                          |
@@ -67,7 +67,7 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 
 - `kms_ca` must be the CA that signed Cosmian's server certificate, which is the `ca_bundle` of [`pki/certs`](../../pki/certs/README.md). `kms_server_name` must be one of that certificate's SANs.
 - Ports below 1024 need root on macOS. Set `http_port` and `https_port` to higher values for an unprivileged run. The module redirects HTTP to the `https_port` host port (`to=:<https_port>`, not the entrypoint name, which would resolve to the container's internal 443). `http_port` and `https_port` must differ.
-- `docker_gid` is a numeric group id and is ignored by the Apple backend, which mounts no socket. `netbird_address` is not applied there either, and setting it draws a warning.
+- `docker_gid` is a numeric group id, required on the Docker backend and ignored by the Apple backend, which mounts no socket. `netbird_address` is not applied there either, and setting it draws a warning.
 - On Docker, Traefik reads the Docker socket. A read-only mount still allows the whole Docker API, so a compromised Traefik controls the host's containers; put a docker-socket-proxy limited to containers and events in front of it where that matters.
 - `bind_address` (default loopback) publishes the Cosmian ports 9998 and 5696. The HTTP and HTTPS ports publish on every interface, and 8443 on loopback only. TLS is limited to 1.2 and later for the terminated routes; passthrough routes keep the backend's own TLS.
 - On the Apple backend the certificate and its key are in the Terraform state (`terraform_data.apple`) and in a derived image `tf-traefik:<hash>`. The driver removes that image on destroy and when the files change, but the state still holds the key: protect it.

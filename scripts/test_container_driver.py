@@ -68,6 +68,11 @@ class RunArgs(unittest.TestCase):
         self.assertIn("127.0.0.1:5353:53/udp", args)
         self.assertIn("svc,alias=a,alias=b", args)
 
+    def test_ipv6_publish_address_is_bracketed(self):
+        spec = self.spec(ports=[{"internal": 9998, "external": 9998, "ip": "::1"}])
+        args = driver.run_args(spec, "img:1", detach=True)
+        self.assertIn("[::1]:9998:9998/tcp", args)
+
     def test_alias_equal_to_container_name_is_dropped(self):
         spec = self.spec(
             name="nethsm", networks=[{"name": "svc", "aliases": ["nethsm", "hsm"]}]

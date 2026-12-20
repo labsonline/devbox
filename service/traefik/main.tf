@@ -12,8 +12,12 @@ module "image" {
 resource "terraform_data" "checks" {
   lifecycle {
     precondition {
-      condition     = length(local.unsupported_labels) == 0
+      condition     = !local.apple || length(local.unsupported_labels) == 0
       error_message = "routes use Traefik labels the apple backend does not carry over: ${join(", ", local.unsupported_labels)}. Supported: router rule, entrypoints, service, tls, tls.passthrough and priority; service loadbalancer.server.port, .scheme and .serverstransport."
+    }
+    precondition {
+      condition     = local.apple || var.docker_gid != null
+      error_message = "docker_gid is required on the docker backend, so that Traefik can read the Docker socket."
     }
     precondition {
       condition     = length(local.duplicate_ids) == 0
