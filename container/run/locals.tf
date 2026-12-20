@@ -27,7 +27,7 @@ locals {
     cap_add    = try(coalesce(var.capabilities.add, []), [])
     cap_drop   = try(coalesce(var.capabilities.drop, []), [])
     read_only  = coalesce(var.read_only, false)
-    tmpfs      = keys(coalesce(var.tmpfs, {}))
+    tmpfs      = [for path, options in coalesce(var.tmpfs, {}) : options == "" ? path : "${path}:${options}"]
     volumes = [for v in var.volumes : {
       source    = coalesce(v.volume_name, v.host_path)
       target    = v.container_path
