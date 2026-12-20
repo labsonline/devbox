@@ -131,7 +131,7 @@ Set `ns_ipv4` on the BIND module to that public address, because it feeds the zo
 
 ## On-demand
 
-These tasks need the infra stack running. They are separate roots, so adding a key or a record never touches the infra state: `ondemand/dns` for records, `ondemand/kms` for keys, `ondemand/ca` for an issuing CA and the certificates issued from it, and `ondemand/gpg` for a release signing key. SSH certificates are the exception, because the `cosmian/kms` provider has no resource for an SSH CA, a role or a signature: they use `ckms`.
+These tasks need the infra stack running. They are separate roots, so adding a key or a record never touches the infra state: `ondemand/dns` for records, `ondemand/kms` for keys, `ondemand/ca` for an issuing CA and the certificates issued from it, and `ondemand/gpg` for a release signing key. SSH certificates are the exception, because the `cosmian/kms` provider has no resource for an SSH CA, a role or a signature: they use `ckms`. `ckms` reads its configuration from the file named by `CKMS_CONF`, or `~/.cosmian/ckms.toml`, and authenticates with the `admin` client certificate from `pki/certs`.
 
 ### KMS keys
 
@@ -277,7 +277,7 @@ A role is a policy in the KMS, and `sshd` never reads it. Limit which principals
 The KMS can hold the key that signs releases, commits and tags. GnuPG reaches it through Cosmian's PKCS#11 library, so the private key never leaves the KMS.
 
 > [!NOTE]
-> These steps follow Cosmian's [release signing guide](https://docs.cosmian.com/key_management_system/integrations/gnupg/release_signing.html) and were not run in this repository's test environment. The guide was tested with GnuPG 2.2.40 and `gnupg-pkcs11-scd` 0.10.0 on Debian 12, and with `libcosmian_pkcs11.so` for Linux. `ondemand/gpg` passes `terraform validate` and `terraform plan` only, and its tag step is the least tested part. Cosmian also describes [Terraform integration](https://docs.cosmian.com/key_management_system/integrations/terraform.html).
+> These steps follow Cosmian's [release signing guide](https://docs.cosmian.com/key_management_system/integrations/gnupg/release_signing.html) and were not run in this repository's test environment. The guide was tested with GnuPG 2.2.40 and `gnupg-pkcs11-scd` 0.10.0 on Debian 12, and with `libcosmian_pkcs11.so` for Linux. `ondemand/gpg` passes `terraform validate` and `terraform plan` only, and its tag step, which runs `ckms`, is the least tested part. Cosmian also describes [Terraform integration](https://docs.cosmian.com/key_management_system/integrations/terraform.html).
 
 Install `gnupg`, `gnupg-pkcs11-scd` and Cosmian's `libcosmian_pkcs11.so`. Create the signing key in the KMS with Terraform: an RSA key pair, a self-signed certificate for it, the access rights of the user that signs, and the `gnupg-card` tag that the Cosmian library uses to find the key. Create the root from the [key management guide](usage-kms.md#a-gpg-signing-key) and apply it, with the common name of the client certificate that GnuPG presents to the KMS:
 

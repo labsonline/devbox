@@ -162,7 +162,7 @@ terraform apply
 The same provider creates a CA whose private key stays in the KMS, and the signing key that GnuPG uses for releases. Each gets its own root next to `ondemand/kms`: `ondemand/ca` and `ondemand/gpg`. Both use the `main.tf` and `provider.tf` shown above (the infra state read and the `kms` provider), and each keeps its own state. SSH certificates stay with `ckms`, because the provider has no resource for an SSH CA, a role or a signature.
 
 > [!NOTE]
-> The resource arguments below match the schema of provider 0.1.1, the current release, which is narrower than the provider's development documentation: `kms_key_pair` and `kms_certificate` take no `tags` yet, and `kms_certificate` takes the two key IDs and the subject parts. `terraform validate` and `terraform plan` pass for both roots, but they were not applied against a live KMS in this repository's test environment. The steps that are not covered by the provider (activation, the GnuPG tag) are the least tested.
+> The resource arguments below match the schema of provider 0.1.1, the current release, which is narrower than the provider's development documentation: `kms_key_pair` and `kms_certificate` take no `tags` yet, and `kms_certificate` takes the two key IDs and the subject parts. `terraform validate` and `terraform plan` pass for both roots, but they were not applied against a live KMS in this repository's test environment. The steps that the provider does not cover (the activation and the GnuPG tag) are the least tested.
 
 ### An issuing CA
 
@@ -301,9 +301,10 @@ The CA key pair and certificate have `prevent_destroy`, so `terraform destroy` s
 
 ### A GPG signing key
 
-`ondemand/gpg` creates an RSA key pair, a self-signed certificate for it, and the access rights of the user that signs. Cosmian's [GnuPG integration](https://docs.cosmian.com/key_management_system/integrations/gnupg/smartcard.html) finds the key through a tag: both the private key and the certificate must carry `gnupg-card`. The provider cannot set tags, so `tag.sh` adds the tag over KMIP after the resources exist. It reads the tags the object already has and adds `gnupg-card` to them, because the KMS keeps its own system tags (such as `_sk` for a private key) in the same attribute.
+`ondemand/gpg` creates an RSA key pair, a self-signed certificate for it, and the access rights of the user that signs. Cosmian's [GnuPG integration](https://docs.cosmian.com/key_management_system/integrations/gnupg/smartcard.html) finds the key through a tag: both the private key and the certificate must carry `gnupg-card`. The provider cannot set tags, so the root runs `ckms attributes set` on each of them once they exist. A tag is the vendor attribute `tag`, a JSON array in hex, and the KMS keeps its own system tags in it (`_sk` for a private key, `_cert` for a certificate), so the command writes those back next to `gnupg-card`. `ckms` reads its configuration from `CKMS_CONF`, or `~/.cosmian/ckms.toml`: point it at the server with the `admin` client certificate before you apply.
 
-Only the tag is set this way. The activation and the tag script were exercised against a fake KMS that answers the KMIP calls, which checks the script's logic and the shape of the requests, not the KMS's reaction. The `SetAttribute` request follows the KMIP JSON examples in Cosmian's documentation; if your KMS version rejects it, the apply stops with the KMS's error. Set the tag another way, for example with `ckms attributes set` and the vendor attribute `tag` (`--vendor-identification cosmian --attribute-name tag`, whose value is the hex of a JSON array of tags), and run the apply again.
+> [!NOTE]
+> The tag step is the least tested part. `ckms` was not run against a live KMS in this repository's test environment, so whether `attributes set` replaces the whole tag attribute, as this command assumes, is not confirmed. If the KMS rejects the call, `terraform apply` stops with its error: tag the two objects another way and apply again.
 
 ```hcl
 variable "key_length_bits" {
@@ -384,23 +385,26 @@ resource "kms_certificate" "gpg" {
   }
 }
 
-# The provider cannot set tags, and GnuPG finds the private key and the certificate by tag.
+# The provider cannot set tags, and GnuPG finds the private key and the certificate by tag. Tags are the
+# cosmian vendor attribute "tag", a JSON array in hex. The KMS keeps its own system tags (_sk, _cert) in
+# it, so they are written back with the new one. ckms reads its configuration from CKMS_CONF.
 resource "terraform_data" "tag_gpg" {
   for_each = {
-    private_key = kms_key_pair.gpg.private_key_uid
-    certificate = kms_certificate.gpg.id
+    private_key = { id = kms_key_pair.gpg.private_key_uid, system_tag = "_sk" }
+    certificate = { id = kms_certificate.gpg.id, system_tag = "_cert" }
   }
 
-  triggers_replace = [each.value, var.tag]
+  triggers_replace = [each.value.id, var.tag]
 
   provisioner "local-exec" {
-    command = "${path.module}/tag.sh ${each.value} ${var.tag}"
     environment = {
-      SERVER = local.kms.url
-      CA     = local.kms.ca
-      CERT   = local.kms.cert # CN=admin
-      KEY    = local.kms.key
+      ID   = each.value.id
+      TAGS = jsonencode([var.tag, each.value.system_tag])
     }
+    command = <<-EOT
+      ckms attributes set --id "$ID" --vendor-identification cosmian --attribute-name tag \
+        --attribute-value "$(printf '%s' "$TAGS" | xxd -p -c0)"
+    EOT
   }
 }
 
@@ -436,57 +440,11 @@ output "certificate_id" {
 }
 ```
 
-`tag.sh` needs `curl`, `jq` and `xxd`:
-
-```bash
-#!/usr/bin/env bash
-# Add a tag to a KMS object over KMIP, keeping the tags it already has (the KMS adds its own, such
-# as _sk for a private key and _cert for a certificate, in the same attribute).
-# usage: SERVER=... CA=... CERT=... KEY=... tag.sh <object-id> <tag>
-set -Eeuo pipefail
-
-kmip() {
-  curl -sS --fail-with-body --cacert "${CA}" --cert "${CERT}" --key "${KEY}" \
-    "${SERVER}/kmip/2_1" -H 'Content-Type: application/json' -d "$1"
-}
-
-main() {
-  local id="$1" tag="$2" current hex tags updated
-  current="$(kmip "$(jq -nc --arg id "${id}" '{tag: "GetAttributes", type: "Structure", value: [
-    {tag: "UniqueIdentifier", type: "TextString", value: $id},
-    {tag: "AttributeReference", type: "Structure", value: []}]}')")"
-
-  # The tags are the cosmian vendor attribute "tag": a JSON array of strings, hex encoded.
-  hex="$(jq -r '[.. | objects | select(.tag == "VendorAttributes" and (.value | type) == "array")
-    | .value | map({key: .tag, value: .value}) | from_entries
-    | select(.AttributeName == "tag") | .AttributeValue] | first // empty' <<<"${current}")"
-  tags="$(printf '%s' "${hex}" | xxd -r -p)"
-  tags="${tags:-[]}"
-
-  if jq -e --arg t "${tag}" 'index($t)' <<<"${tags}" >/dev/null; then
-    echo "${id} already has the tag ${tag}"
-    return 0
-  fi
-  updated="$(jq -c --arg t "${tag}" '. + [$t]' <<<"${tags}")"
-  hex="$(printf '%s' "${updated}" | xxd -p -c0 | tr 'a-f' 'A-F')"
-
-  kmip "$(jq -nc --arg id "${id}" --arg hex "${hex}" '{tag: "SetAttribute", type: "Structure", value: [
-    {tag: "UniqueIdentifier", type: "TextString", value: $id},
-    {tag: "NewAttribute", type: "Structure", value: [
-      {tag: "VendorAttribute", type: "Structure", value: [
-        {tag: "VendorIdentification", type: "TextString", value: "cosmian"},
-        {tag: "AttributeName", type: "TextString", value: "tag"},
-        {tag: "AttributeValue", type: "ByteString", value: $hex}]}]}]}')" >/dev/null
-  echo "${id} tagged ${tag}"
-}
-
-main "$@"
-```
-
-The signer's client certificate is the one GnuPG presents to the KMS. Its common name must match `signer_user_id`. Apply it:
+The signer's client certificate is the one GnuPG presents to the KMS. Its common name must match `signer_user_id`. Apply it, with `ckms` and `xxd` on the `PATH`:
 
 ```bash
 cd ondemand/gpg
+export CKMS_CONF=~/.cosmian/ckms.toml
 terraform init
 terraform apply -var signer_user_id=release-signer
 ```
