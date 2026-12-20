@@ -14,11 +14,12 @@ locals {
     tls = {
       certificates = [local.tls_files]
       stores       = { default = { defaultCertificate = local.tls_files } }
+      options      = { default = { minVersion = "VersionTLS12" } }
     }
     http = {
       serversTransports = {
         cosmian = {
-          serverName = var.kms_server_name # default "cosmin"; must be a SAN of the KMS cert
+          serverName = var.kms_server_name # default "cosmian"; must be a SAN of the KMS cert
           rootCAs    = ["${local.cert_dir}/kms-ca.crt"]
         }
       }
@@ -34,7 +35,9 @@ locals {
     [
       "--providers.file.directory=/etc/traefik/dynamic",
       "--entrypoints.web.address=:80",
-      "--entrypoints.web.http.redirections.entrypoint.to=websecure",
+      # A port, not the entrypoint name: the name resolves to the internal :443, while clients
+      # reach HTTPS on https_port.
+      "--entrypoints.web.http.redirections.entrypoint.to=:${var.https_port}",
       "--entrypoints.web.http.redirections.entrypoint.scheme=https",
       "--entrypoints.websecure.address=:443",
       # Long-lived gRPC streams
@@ -63,6 +66,19 @@ locals {
       } if can(regex("^traefik\\.(http|tcp)\\.(routers|services)\\.[^.]+\\.", key))
     ]
   ])
+
+  # Keys that only the Docker provider understands; the file provider config below drops them.
+  supported_label = "^traefik\\.(enable|docker\\.network|(http|tcp)\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|tls\\.passthrough|priority)|(http|tcp)\\.services\\.[^.]+\\.(loadbalancer\\.server\\.(port|scheme)|loadbalancer\\.serverstransport))$"
+  unsupported_labels = distinct(flatten([
+    for owner, route in var.routes : [
+      for key in keys(route.labels) : "${owner}: ${key}" if startswith(key, "traefik.") && !can(regex(local.supported_label, key))
+    ]
+  ]))
+  # The same router or service id from two services would silently use the first one.
+  duplicate_ids = [
+    for id in local.route_ids : id
+    if length(distinct([for r in local.route_labels : r.address if r.id == id])) > 1
+  ]
 
   route_ids   = distinct([for r in local.route_labels : r.id])
   route_attrs = { for id in local.route_ids : id => merge([for r in local.route_labels : { (r.rest) = r.value } if r.id == id]...) }

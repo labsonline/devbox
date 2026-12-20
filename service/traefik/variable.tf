@@ -2,17 +2,29 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "docker_gid" {
-  description = "docker group id on the target host: stat -c %g /var/run/docker.sock"
+  description = "Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock). The container joins it to read the socket, and a read-only mount still allows the full Docker API, so Traefik can start any container: use docker-socket-proxy limited to containers and events where that matters. Unused on the apple backend."
   type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.docker_gid))
+    error_message = "docker_gid must be a numeric group id."
+  }
 }
 
 variable "image_tag" {
-  type    = string
-  default = "v3.6"
+  description = "Tag of the traefik image, pinned to the index digest (tag@sha256:...). The default is v3.6.25."
+  type        = string
+  default     = "v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d"
 }
 
 variable "domain_name" {
-  type = string
+  description = "Base domain: Traefik serves vpn.<domain_name> (NetBird) and kms.<domain_name> (Cosmian)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name))
+    error_message = "domain_name must be a lower-case domain name such as example.com."
+  }
 }
 
 variable "certificate" {
@@ -22,7 +34,8 @@ variable "certificate" {
 }
 
 variable "kms_network" {
-  type = string
+  description = "Name of the network Cosmian is on (its network_name output)."
+  type        = string
 }
 
 variable "kms_ca" {
@@ -37,12 +50,13 @@ variable "kms_server_name" {
 }
 
 variable "netbird_network" {
-  type    = string
-  default = null
+  description = "Name of the network NetBird is on (its network_name output). Null leaves NetBird out."
+  type        = string
+  default     = null
 }
 
 variable "netbird_address" {
-  description = "Fixed address NetBird trusts as its reverse proxy."
+  description = "Fixed address NetBird trusts as its reverse proxy. Docker only: Apple's container cannot set an address, and a value there only draws a warning."
   type        = string
   default     = null
 }
@@ -68,13 +82,34 @@ variable "routes" {
 }
 
 variable "http_port" {
-  description = "Host port for HTTP. Below 1024 needs root on macOS. Redirects still point at the websecure entrypoint's own port."
+  description = "Host port for HTTP. Below 1024 needs root on macOS."
   type        = number
   default     = 80
+
+  validation {
+    condition     = var.http_port >= 1 && var.http_port <= 65535 && floor(var.http_port) == var.http_port
+    error_message = "http_port must be a port number."
+  }
 }
 
 variable "https_port" {
-  description = "Host port for HTTPS. Below 1024 needs root on macOS."
+  description = "Host port for HTTPS. Below 1024 needs root on macOS. HTTP requests are redirected to this port."
   type        = number
   default     = 443
+
+  validation {
+    condition     = var.https_port >= 1 && var.https_port <= 65535 && floor(var.https_port) == var.https_port && var.https_port != var.http_port
+    error_message = "https_port must be a port number different from http_port."
+  }
+}
+
+variable "bind_address" {
+  description = "Host address that publishes the Cosmian KMS ports (9998 and 5696). Loopback by default, so only this machine reaches the KMS; set 0.0.0.0 to open it to the network. The HTTP and HTTPS ports always publish on every interface, and 8443 on loopback only."
+  type        = string
+  default     = "127.0.0.1"
+
+  validation {
+    condition     = can(cidrhost("${var.bind_address}/32", 0)) || can(cidrhost("${var.bind_address}/128", 0))
+    error_message = "bind_address must be an IPv4 or IPv6 address."
+  }
 }

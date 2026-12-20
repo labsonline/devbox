@@ -8,14 +8,44 @@ module "image" {
   name    = "traefik:${var.image_tag}"
 }
 
-module "traefik" {
-  source = "../../container/run"
+# Fails the plan on Apple routes the generated file provider config would silently drop.
+resource "terraform_data" "checks" {
+  lifecycle {
+    precondition {
+      condition     = length(local.unsupported_labels) == 0
+      error_message = "routes use Traefik labels the apple backend does not carry over: ${join(", ", local.unsupported_labels)}. Supported: router rule, entrypoints, service, tls, tls.passthrough and priority; service loadbalancer.server.port, .scheme and .serverstransport."
+    }
+    precondition {
+      condition     = length(local.duplicate_ids) == 0
+      error_message = "routes define the same router or service id from more than one service: ${join(", ", local.duplicate_ids)}."
+    }
+  }
+}
 
-  backend = var.container_backend
-  name    = "traefik"
-  image   = module.image.image_id
-  restart = "unless-stopped"
-  command = local.command
+check "routes_only_on_apple" {
+  assert {
+    condition     = local.apple || length(var.routes) == 0
+    error_message = "routes is only read on the apple backend; Docker discovers services from labels, so these are ignored."
+  }
+}
+
+check "netbird_address_not_on_apple" {
+  assert {
+    condition     = !local.apple || var.netbird_address == null
+    error_message = "netbird_address is ignored on the apple backend: Apple's container cannot set a fixed address, so NetBird's trusted proxy will not match."
+  }
+}
+
+module "traefik" {
+  source     = "../../container/run"
+  depends_on = [terraform_data.checks]
+
+  backend        = var.container_backend
+  name           = "traefik"
+  image          = module.image.image_id
+  image_revision = module.image.image_revision
+  restart        = "unless-stopped"
+  command        = local.command
 
   # Apple's container has no sysctl to let a non-root user bind ports 80 and 443, no Docker
   # socket and no supplementary groups: Traefik runs as root there with only the capability to
@@ -43,8 +73,8 @@ module "traefik" {
     { internal = 80, external = var.http_port },
     { internal = 443, external = var.https_port },
     # Cosmian: REST with client certificate, and KMIP.
-    { internal = 9998, external = 9998 },
-    { internal = 5696, external = 5696 },
+    { ip = var.bind_address, internal = 9998, external = 9998 },
+    { ip = var.bind_address, internal = 5696, external = 5696 },
     # Cosmian authentication server admin API: this host only.
     { ip = "127.0.0.1", internal = 8443, external = 8443 },
   ]
