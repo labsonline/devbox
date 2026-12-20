@@ -83,13 +83,14 @@ module "instance" {
 seed_url = "${var.media_url}/seed.img"
 ```
 
-`seed_url` must be a FAT image whose name ends in `.img`, because BMCs choose the device type from the extension. The seed module builds an ISO9660 `seed.iso`, which does not fit. Make the image from the files in the seed's `output_dir` with [mtools](https://www.gnu.org/software/mtools/); this repository did not run these steps:
+`seed_url` must be a FAT image whose name ends in `.img`, because BMCs choose the device type from the extension. An ISO such as `seed.iso` does not fit. The [seed module](usage-machine.md) builds the image itself: set `seed_format = "img"` and serve the file that its `seed_path` output names. It is a 1.44 MB FAT12 floppy, which is what an iLO virtual floppy takes, and the build fails if `user-data`, `meta-data` and `network-config` do not fit. It needs mtools or, on macOS, `hdiutil`; this repository tested the build with stub tools and `hdiutil`, not on a BMC.
 
-```bash
-truncate -s 8M seed.img
-mkfs.vfat -n cidata seed.img
-mcopy -i seed.img ../cidata/user-data ../cidata/meta-data ::
-mcopy -i seed.img ../cidata/network-config ::   # only when the seed wrote one
+```hcl
+module "machine" {
+  source      = "git::https://github.com/labsonline/devbox.git//machine?ref=main"
+  seed_format = "img"
+  # ...
+}
 ```
 
 Serve `seed.img` next to the ISO. How the installer finds its seed depends on your ISO: bake the seed into the ISO, mount it with `seed_url`, or serve the files in the seed's `output_dir` over HTTP and point the installer at them.

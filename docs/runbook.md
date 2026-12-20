@@ -131,7 +131,7 @@ Set `ns_ipv4` on the BIND module to that public address, because it feeds the zo
 
 ## On-demand
 
-These tasks need the infra stack running. They are separate roots, so adding a key or a record never touches the infra state.
+These tasks need the infra stack running. They are separate roots, so adding a key or a record never touches the infra state: `ondemand/dns` for records, `ondemand/kms` for keys, `ondemand/ca` for an issuing CA and the certificates issued from it, and `ondemand/gpg` for a release signing key. SSH certificates are the exception, because the `cosmian/kms` provider has no resource for an SSH CA, a role or a signature: they use `ckms`.
 
 ### KMS keys
 
@@ -201,38 +201,31 @@ The seeded zone holds only the name server record, so create `kms` and `vpn` her
 
 ### A CA held in the KMS
 
-`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA created below is a standalone CA: chaining it up to that trust anchor is the part that is not verified.
+`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian with Terraform, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA created below is a standalone CA: chaining it up to that trust anchor is the part that is not verified.
 
 > [!NOTE]
-> The `ckms` steps below follow Cosmian's [PKI documentation](https://docs.cosmian.com/key_management_system/use_cases/pki.html) and were not run in this repository's test environment. Cosmian's page shows a CA created in the KMS and certificates issued from it. It does not show a certificate request that an external CA signs, so signing the KMS CA under the `pki/certs` intermediate depends on `ckms` options that you should look up in `ckms certificates certify --help`.
+> `ondemand/ca` passes `terraform validate` and `terraform plan` but was not applied against a live KMS in this repository's test environment. It follows Cosmian's [PKI documentation](https://docs.cosmian.com/key_management_system/use_cases/pki.html) and the `cosmian/kms` provider 0.1.1. Cosmian's page shows a CA created in the KMS and certificates issued from it. It does not show a certificate request that an external CA signs, so the KMS cannot be an intermediate under the `pki/certs` CA this way.
 
-Point `ckms` at the server. It reads its configuration from the file named by `CKMS_CONF`, or `~/.cosmian/ckms.toml`, and authenticates with the `admin` client certificate from `pki/certs`.
-
-Create the issuing CA in the KMS, and note the certificate ID it prints:
+Create the root from the [key management guide](usage-kms.md#an-issuing-ca) and apply it. That makes an EC P-256 key pair in the KMS, activates it, and issues a self-signed CA certificate valid for five years. The CA key pair and certificate have `prevent_destroy`:
 
 ```bash
-ckms certificates certify \
-  --generate-key-pair \
-  --algorithm nist-p256 \
-  --subject-name "CN=Sandbox Issuing CA,O=Sandbox,C=CA" \
-  --days 1825
+cd ondemand/ca
+terraform init
+terraform apply
 ```
 
-Export the certificate and read the ID of its private key, which the KMS keeps. Then issue a certificate from it, by passing the issuer's key and certificate IDs:
+Issue a certificate by naming it in `leaves`. Each leaf gets its own key pair in the KMS and a certificate that the CA's private key signs, valid for 90 days unless you set `days`:
 
 ```bash
-ckms certificates certify \
-  --generate-key-pair \
-  --algorithm nist-p256 \
-  --subject-name "CN=service.sandbox.example.com,O=Sandbox,C=CA" \
-  --issuer-private-key-id "${CA_KEY_ID}" \
-  --issuer-certificate-id "${CA_CERT_ID}" \
-  --days 90
+terraform apply -var 'leaves={web={cn="web.sandbox.example.com"}}'
+terraform output leaf_certificate_ids
 ```
 
-Verify the result with OpenSSL, and give clients the chain that reaches your trust anchor:
+The provider returns IDs and no certificate text, so use Cosmian's `ckms` to read the certificates. Export the CA and the leaf as PEM, and verify the chain with OpenSSL. Give clients the chain that reaches your trust anchor:
 
 ```bash
+ckms certificates export --certificate-id "$(terraform output -raw ca_certificate_id)" --format pem issuing-ca.pem
+ckms certificates export --certificate-id "<leaf certificate id>" --format pem leaf.pem
 openssl verify -CAfile issuing-ca.pem leaf.pem
 ```
 
@@ -240,7 +233,7 @@ Cosmian's page covers other algorithms too, including post-quantum ones. ML-KEM 
 
 ### SSH certificates
 
-The KMS can act as an SSH CA, so hosts trust one key and users carry short-lived certificates instead of copying public keys around.
+The KMS can act as an SSH CA, so hosts trust one key and users carry short-lived certificates instead of copying public keys around. The provider cannot manage an SSH CA, so this one uses `ckms` instead of an `ondemand` root.
 
 > [!NOTE]
 > These commands follow Cosmian's [SSH certificates guide](https://docs.cosmian.com/key_management_system/integrations/ssh_certificates_and_secret_rotation.html) and were not run in this repository's test environment.
@@ -284,16 +277,17 @@ A role is a policy in the KMS, and `sshd` never reads it. Limit which principals
 The KMS can hold the key that signs releases, commits and tags. GnuPG reaches it through Cosmian's PKCS#11 library, so the private key never leaves the KMS.
 
 > [!NOTE]
-> These steps follow Cosmian's [release signing guide](https://docs.cosmian.com/key_management_system/integrations/gnupg/release_signing.html) and were not run in this repository's test environment. The guide was tested with GnuPG 2.2.40 and `gnupg-pkcs11-scd` 0.10.0 on Debian 12, and with `libcosmian_pkcs11.so` for Linux. Cosmian also describes [Terraform integration](https://docs.cosmian.com/key_management_system/integrations/terraform.html).
+> These steps follow Cosmian's [release signing guide](https://docs.cosmian.com/key_management_system/integrations/gnupg/release_signing.html) and were not run in this repository's test environment. The guide was tested with GnuPG 2.2.40 and `gnupg-pkcs11-scd` 0.10.0 on Debian 12, and with `libcosmian_pkcs11.so` for Linux. `ondemand/gpg` passes `terraform validate` and `terraform plan` only, and its tag step is the least tested part. Cosmian also describes [Terraform integration](https://docs.cosmian.com/key_management_system/integrations/terraform.html).
 
-Install `gnupg`, `gnupg-pkcs11-scd` and Cosmian's `libcosmian_pkcs11.so`. Create the signing key in the KMS and a certificate for it:
+Install `gnupg`, `gnupg-pkcs11-scd` and Cosmian's `libcosmian_pkcs11.so`. Create the signing key in the KMS with Terraform: an RSA key pair, a self-signed certificate for it, the access rights of the user that signs, and the `gnupg-card` tag that the Cosmian library uses to find the key. Create the root from the [key management guide](usage-kms.md#a-gpg-signing-key) and apply it, with the common name of the client certificate that GnuPG presents to the KMS:
 
 ```bash
-ckms rsa keys create --size_in_bits 2048 --tag gnupg-card
-ckms certificates certify \
-  --public-key-id-to-certify "${PUBLIC_KEY_ID}" \
-  --subject-name "CN=release,O=Sandbox" --days 365 --tag gnupg-card
+cd ondemand/gpg
+terraform init
+terraform apply -var signer_user_id=release-signer
 ```
+
+The key and certificate have `prevent_destroy`, because a destroyed signing key cannot sign again and its signatures stop verifying against a replacement.
 
 Tell GnuPG's smart-card daemon about the library, and restart the agent:
 
@@ -369,6 +363,8 @@ Destroy the roots in reverse order of creation:
 ```bash
 cd ondemand/dns && terraform destroy
 cd ../kms && terraform destroy       # keys have prevent_destroy in the guide's example: drop that block to delete a key on purpose
+cd ../ca && terraform destroy        # the CA and its key have prevent_destroy: drop the block to delete them on purpose
+cd ../gpg && terraform destroy       # same for the signing key; signatures made with it stop verifying against a new key
 cd ../../cluster && terraform destroy
 cd ../machine && terraform destroy
 cd ../infra && terraform destroy

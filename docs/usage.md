@@ -31,6 +31,8 @@ sandbox/
 ├── machine/              # usage-machine.md, usage-redfish.md
 ├── ondemand/
 │   ├── kms/              # keys created in the KMS
+│   ├── ca/               # an issuing CA in the KMS, and certificates issued from it
+│   ├── gpg/              # a GPG release signing key in the KMS
 │   └── dns/              # records created in BIND
 ├── pki/                  # generated certificates and keys (never committed)
 └── .env                  # copied from .example.env (never committed)
