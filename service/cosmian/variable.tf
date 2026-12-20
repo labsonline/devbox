@@ -118,7 +118,7 @@ variable "nethsm" {
   sensitive = true
 
   validation {
-    condition = var.nethsm == null || alltrue([
+    condition = var.nethsm == null ? true : alltrue([
       for s in compact([var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase, var.nethsm.unlock_passphrase]) :
       can(regex("^[!#-&(-\\[\\]-~]{10,255}$", nonsensitive(s)))
     ])
@@ -126,7 +126,7 @@ variable "nethsm" {
   }
 
   validation {
-    condition     = var.nethsm == null || can(regex("^[a-z0-9-]+$", nonsensitive(coalesce(try(var.nethsm.kek_wrap_alg, null), "unset"))))
+    condition     = var.nethsm == null ? true : can(regex("^[a-z0-9-]+$", nonsensitive(coalesce(try(var.nethsm.kek_wrap_alg, null), "unset"))))
     error_message = "nethsm.kek_wrap_alg must be a kebab-case algorithm name such as rsa-oaep-sha256."
   }
 }
