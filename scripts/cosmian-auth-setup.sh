@@ -7,6 +7,7 @@ usage() {
   echo "usage: cosmian-auth-setup.sh CA_FILE USERNAME"
   echo "Run once: sets the admin password, creates realm kms and one user."
   echo "Reads AUTH_ADMIN_PASSWORD and AUTH_USER_PASSWORD, or prompts for them."
+  echo "Needs curl and yq (mikefarah, v4)."
 }
 
 main() {
@@ -26,10 +27,10 @@ main() {
   send() { curl -sS --fail-with-body -o /dev/null --cacert "${ca}" -b "${jar}" -H 'Content-Type: application/json' "$@"; }
 
   send -c "${jar}" -u admin:change_me -d '{}' "${url}/login?realm=_"
-  jq -n '{realm:"_",username:"admin",password_input:{plaintext:env.AUTH_ADMIN_PASSWORD},change_password:false}' |
+  yq -n -o json '.realm = "_" | .username = "admin" | .password_input.plaintext = strenv(AUTH_ADMIN_PASSWORD) | .change_password = false' |
     send -X PUT --data-binary @- "${url}/realms/_/userpass/admin"
   send -d '{"id":"kms","auth_params":{"username_password_params":{"allow_expired_passwords":false}},"session_max_age_seconds":3600,"session_max_stale_age_seconds":1800}' "${url}/admins/realms"
-  jq -n --arg user "${user}" '{realm:"kms",username:$user,password_input:{plaintext:env.AUTH_USER_PASSWORD},change_password:false}' |
+  AUTH_USER_NAME=${user} yq -n -o json '.realm = "kms" | .username = strenv(AUTH_USER_NAME) | .password_input.plaintext = strenv(AUTH_USER_PASSWORD) | .change_password = false' |
     send --data-binary @- "${url}/realms/kms/userpass"
   echo "done: sign in to the KMS as ${user}"
 }

@@ -2,7 +2,7 @@
 
 **Module:** `container/image`, `container/network`, `container/volume`, `container/run`
 **Source:** `git::https://github.com/labsonline/devbox.git//container/<module>?ref=main`
-**Requires:** Terraform >= 1.5; `docker` ~> 4.7; for the `apple` backend, Apple's `container` CLI 1.7 or later and `uv`
+**Requires:** Terraform >= 1.5; `docker` ~> 4.7; for the `apple` backend, Apple's `container` CLI 1.7 or later, `uv` and `yq` (mikefarah, v4)
 
 ## Description
 
