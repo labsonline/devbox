@@ -56,20 +56,20 @@ module "acme" {
 
 ## Inputs
 
-| Name                    | Type           | Default         | Required | Description                                                                                                                                             |
-| ----------------------- | -------------- | --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dns_provider`          | `string`       | `"cloudflare"`  | No       | DNS-01 backend: cloudflare or rfc2136.                                                                                                                  |
-| `domain_name`           | `string`       | -               | Yes      | Public zone, lower case with no wildcard and no trailing dot. The certificate covers it and *.<domain_name>.                                            |
-| `email`                 | `string`       | -               | Yes      | ACME account contact.                                                                                                                                   |
-| `recursive_nameservers` | `list(string)` | `[]`            | No       | Resolvers for the propagation check, as host:port.                                                                                                      |
-| `pre_check_delay`       | `number`       | `0`             | No       | Seconds to wait after each DNS challenge record before the CA is asked to validate, for slow propagation.                                               |
-| `min_days_remaining`    | `number`       | `30`            | No       | Renew when fewer days than this remain before expiry.                                                                                                   |
-| `output_dir`            | `string`       | `null`          | No       | Where to write the certificate and key (mode 0600 for the key, directories 0700). Null writes nothing.                                                  |
-| `cloudflare_api_token`  | `string`       | `null`          | No       | Cloudflare API token with Zone:Read and DNS:Edit on the zone. Required for dns_provider cloudflare. Sensitive.                                          |
-| `dns_server`            | `string`       | `null`          | No       | DNS server that accepts the RFC2136 update, as host:port. Required for dns_provider rfc2136.                                                            |
-| `tsig_key_name`         | `string`       | `"acme"`        | No       | Name of the TSIG key BIND grants the update to. It must match a key of the bind module's tsig_grants (the TXT-only certmanager key is enough for ACME). |
-| `tsig_secret`           | `string`       | `null`          | No       | Base64 secret of that TSIG key. Required for dns_provider rfc2136. Sensitive.                                                                           |
-| `tsig_algorithm`        | `string`       | `"hmac-sha256"` | No       | TSIG algorithm of the key, as BIND names it. tsig-keygen makes hmac-sha256 keys unless asked otherwise.                                                 |
+| Name                    | Type           | Default         | Required | Description                                                                                                    |
+| ----------------------- | -------------- | --------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `dns_provider`          | `string`       | `"cloudflare"`  | No       | DNS-01 backend: cloudflare or rfc2136.                                                                         |
+| `domain_name`           | `string`       | -               | Yes      | Public zone, lower case with no wildcard and no trailing dot. The certificate covers it and *.<domain_name>.   |
+| `email`                 | `string`       | -               | Yes      | ACME account contact.                                                                                          |
+| `recursive_nameservers` | `list(string)` | `[]`            | No       | Resolvers for the propagation check, as host:port.                                                             |
+| `pre_check_delay`       | `number`       | `0`             | No       | Seconds to wait after each DNS challenge record before the CA is asked to validate, for slow propagation.      |
+| `min_days_remaining`    | `number`       | `30`            | No       | Renew when fewer days than this remain before expiry.                                                          |
+| `output_dir`            | `string`       | `null`          | No       | Where to write the certificate and key (mode 0600 for the key, directories 0700). Null writes nothing.         |
+| `cloudflare_api_token`  | `string`       | `null`          | No       | Cloudflare API token with Zone:Read and DNS:Edit on the zone. Required for dns_provider cloudflare. Sensitive. |
+| `dns_server`            | `string`       | `null`          | No       | DNS server that accepts the RFC2136 update, as host:port. Required for dns_provider rfc2136.                   |
+| `tsig_key_name`         | `string`       | `"certmanager"` | No       | Name of the TSIG key BIND grants the update to.                                                                |
+| `tsig_secret`           | `string`       | `null`          | No       | Base64 secret of that TSIG key. Required for dns_provider rfc2136. Sensitive.                                  |
+| `tsig_algorithm`        | `string`       | `"hmac-sha256"` | No       | TSIG algorithm of the key, as BIND names it. tsig-keygen makes hmac-sha256 keys unless asked otherwise.        |
 
 ## Outputs
 

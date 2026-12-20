@@ -38,8 +38,12 @@ variable "recursive_nameservers" {
   default     = []
 
   validation {
-    condition     = alltrue([for n in var.recursive_nameservers : can(regex("^[^:\\s]+:[0-9]{1,5}$", n)) || can(regex("^\\[[0-9a-fA-F:]+\\]:[0-9]{1,5}$", n))])
-    error_message = "recursive_nameservers entries must be host:port."
+    condition = alltrue([
+      for n in var.recursive_nameservers :
+      (can(regex("^[^:\\s]+:[0-9]{1,5}$", n)) || can(regex("^\\[[0-9a-fA-F:]+\\]:[0-9]{1,5}$", n))) &&
+      tonumber(regex("[0-9]+$", n)) >= 1 && tonumber(regex("[0-9]+$", n)) <= 65535
+    ])
+    error_message = "recursive_nameservers entries must be host:port with a port from 1 to 65535."
   }
 }
 
@@ -69,6 +73,11 @@ variable "output_dir" {
   description = "Where to write the certificate and key (mode 0600 for the key, directories 0700). Null writes nothing."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.output_dir == null ? true : length(trimspace(var.output_dir)) > 0
+    error_message = "output_dir must not be empty: use null to write nothing."
+  }
 }
 
 # MARK: - Cloudflare
@@ -88,15 +97,18 @@ variable "dns_server" {
   default     = null
 
   validation {
-    condition     = var.dns_server == null ? true : can(regex("^([^:\\s]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$", var.dns_server))
-    error_message = "dns_server must be host:port."
+    condition = var.dns_server == null ? true : (
+      can(regex("^([^:\\s]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$", var.dns_server)) &&
+      tonumber(regex("[0-9]+$", var.dns_server)) >= 1 && tonumber(regex("[0-9]+$", var.dns_server)) <= 65535
+    )
+    error_message = "dns_server must be host:port with a port from 1 to 65535."
   }
 }
 
 variable "tsig_key_name" {
-  description = "Name of the TSIG key BIND grants the update to. It must match a key of the bind module's tsig_grants (the TXT-only certmanager key is enough for ACME)."
+  description = "Name of the TSIG key BIND grants the update to. It must match a key of the bind module's tsig_grants; the default is the bind module's TXT-only certmanager key, which is enough for ACME."
   type        = string
-  default     = "acme"
+  default     = "certmanager"
 }
 
 variable "tsig_secret" {
