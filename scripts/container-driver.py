@@ -581,8 +581,14 @@ def cluster_args(spec: dict[str, Any]) -> list[str]:
     if spec.get("cni_none"):
         args += ["--cni", "NONE"]
     for group in spec.get("workers") or []:
-        parts = [f"count={group.get('count') or 1}"]
-        parts += [f"{key}={group[key]}" for key in ("cpus", "memory") if group.get(key)]
+        count = group.get("count")
+        parts = [f"count={1 if count is None else count}"]
+        # Explicit zeros and empty strings go to the CLI, which rejects them, instead of being dropped.
+        parts += [
+            f"{key}={group[key]}"
+            for key in ("cpus", "memory")
+            if group.get(key) is not None
+        ]
         args += ["--workers", ",".join(parts)]
     if spec.get("shared_image_store"):
         args.append("--shared-image-store")
@@ -708,9 +714,9 @@ def ensure_cluster(spec: dict[str, Any]) -> None:
         existing is not None
         and (existing.get("status") or {}).get("state") == "running"
     ):
-        if not config.exists():
-            write_config(spec)
-        config.chmod(0o600)  # a file an earlier run or another tool left may be looser
+        # Written every time: a file left by another cluster of the same path or name would
+        # otherwise point kubectl at the wrong API server.
+        write_config(spec)
         return
     if existing is not None:
         # The CLI has no `cluster start`, so a stopped cluster is replaced and its state is lost.
@@ -938,6 +944,12 @@ def patch_node_apiserver(spec: dict[str, Any]) -> None:
         current, apiserver_flags(spec), bool(spec.get("audit_policy"))
     )
     if patched == current:
+        if (
+            not policy_changed
+            and not apiserver_flags(spec)
+            and not spec.get("audit_policy")
+        ):
+            return  # nothing was ever configured here, so there is nothing to verify (and no kubectl needed)
         if policy_changed:
             # The API server reads the policy file only at start, and the manifest did not change,
             # so take the static pod away and bring it back to make the kubelet start it again.
@@ -1001,6 +1013,11 @@ def patch_node_dnsmasq(spec: dict[str, Any]) -> None:
     ).stdout.strip()
     resolv_conf = node_exec(spec, "cat", "/etc/resolv.conf").stdout
     upstream = dns.get("upstream") or first_upstream(resolv_conf)
+    if not upstream:
+        # Rewriting resolv.conf first would make dnsmasq forward to itself.
+        raise DriverError(
+            "dnsmasq has no upstream: the node lists no non-loopback nameserver; set dnsmasq_upstream"
+        )
     environment = [f"DOMAIN_NAME={dns['domain']}", f"IFACE={iface or 'eth0'}"]
     if upstream:
         environment.append(f"UPSTREAM_DNS={upstream}")

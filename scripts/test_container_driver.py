@@ -461,6 +461,12 @@ class ClusterArgs(unittest.TestCase):
         groups = [args[i + 1] for i, a in enumerate(args) if a == "--workers"]
         self.assertEqual(groups, ["count=2,cpus=2,memory=4g", "count=1"])
 
+    def test_explicit_zero_sizes_reach_the_cli(self):
+        args = driver.cluster_args(
+            {"name": "dev", "workers": [{"count": 0, "cpus": 0, "memory": ""}]}
+        )
+        self.assertIn("count=0,cpus=0,memory=", args[args.index("--workers") + 1] + ",")
+
     def test_unset_options_are_left_out(self):
         args = driver.cluster_args({"name": "dev", "cpus": None, "cni_none": False})
         self.assertNotIn("--cpus", args)
@@ -746,6 +752,19 @@ class ClusterHygiene(unittest.TestCase):
         self.assertTrue(fake.ran("cluster", "delete"))
         self.assertTrue(self.config.exists())
 
+    def test_a_running_cluster_replaces_a_stale_kubeconfig(self):
+        self.config.write_text("current-context: other\n")
+        fake = ClusterCli({("cluster", "list"): listing(RUNNING)})
+
+        def call(*args, **kwargs):
+            if args[:2] == ("cluster", "write-config"):
+                self.config.write_text("current-context: dev\n")
+            return fake(*args, **kwargs)
+
+        with mock.patch.object(driver, "cli", call):
+            driver.ensure_cluster(self.spec)
+        self.assertEqual(driver.current_context(str(self.config)), "dev")
+
     def test_a_running_cluster_tightens_a_loose_kubeconfig(self):
         self.config.write_text("current-context: dev\n")
         self.config.chmod(0o644)
@@ -973,6 +992,39 @@ class NodeSettings(unittest.TestCase):
                 driver.patch_node_apiserver(spec)
         self.assertFalse(any("sleep" in " ".join(c) for c in calls))
         wait.assert_called_once()
+
+    def test_a_node_nobody_configured_is_not_verified(self):
+        def node_exec(spec, *command, stdin=None, check=True):
+            return out("manifest")
+
+        with (
+            mock.patch.object(driver, "node_exec", node_exec),
+            mock.patch.object(driver, "apiserver_flags", return_value=[]),
+            mock.patch.object(
+                driver, "patch_apiserver_manifest", return_value="manifest"
+            ),
+            mock.patch.object(driver, "wait_api_restart") as wait,
+        ):
+            driver.patch_node_apiserver({"name": "dev"})
+        wait.assert_not_called()
+
+    def test_dnsmasq_without_an_upstream_is_an_error_before_resolv_conf_changes(self):
+        calls = []
+
+        def node_exec(spec, *command, stdin=None, check=True):
+            calls.append(command)
+            if command[:2] == ("cat", "/etc/resolv.conf"):
+                return out("nameserver 127.0.0.53\n")
+            return out()
+
+        with (
+            mock.patch.object(driver, "node_exec", node_exec),
+            self.assertRaises(driver.DriverError),
+        ):
+            driver.patch_node_dnsmasq(
+                {"name": "dev", "dnsmasq": {"domain": "x.test", "script": "s.sh"}}
+            )
+        self.assertFalse(any("cat > /etc/resolv.conf" in " ".join(c) for c in calls))
 
     def test_a_label_dropped_from_the_spec_is_removed_from_the_node(self):
         node = {"metadata": {"annotations": {driver.LABELS_ANNOTATION: "old,keep"}}}
