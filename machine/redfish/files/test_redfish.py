@@ -35,6 +35,8 @@ class FakeClient:
         self.power = power
         self.writes: list[tuple[str, str, dict[str, Any] | None]] = []
         self.fail_inserts = 0
+        self.insert_error: type[redfish.RedfishError] = redfish.RedfishError
+        self.fail_ejects = 0
         self.resources: dict[str, dict[str, Any]] = {
             "/redfish/v1/Systems": {"Members": [{"@odata.id": SYSTEM}]},
             "/redfish/v1/Managers": {
@@ -98,6 +100,9 @@ class FakeClient:
         self.writes.append((method, path, body))
         if path.endswith("/Insert") and self.fail_inserts > 0:
             self.fail_inserts -= 1
+            raise self.insert_error("rejected")
+        if path.endswith("/Eject") and self.fail_ejects > 0:
+            self.fail_ejects -= 1
             raise redfish.RedfishError("rejected")
         if path.endswith("/Reset") and body:
             self.power = "Off" if body["ResetType"] == "ForceOff" else "On"
@@ -171,6 +176,15 @@ class MountTests(unittest.TestCase):
         posts = [w for w in client.writes if w[1].endswith("/Insert")]
         self.assertEqual(len(posts), 2)
         self.assertEqual(posts[1][2], {"Image": "http://x/i.iso"})
+
+    def test_a_timed_out_insert_is_not_repeated(self) -> None:
+        client = FakeClient()
+        client.fail_inserts = 1
+        client.insert_error = redfish.RedfishTimeout
+        with self.assertRaises(redfish.RedfishTimeout):
+            redfish.mount(client, ISO_SLOT, client.resources[ISO_SLOT], "http://x/i.iso")  # type: ignore[arg-type]
+        posts = [w for w in client.writes if w[1].endswith("/Insert")]
+        self.assertEqual(len(posts), 1)
 
     def test_fails_when_both_payloads_fail(self) -> None:
         client = FakeClient()
@@ -454,6 +468,16 @@ class EjectTests(MarkerBase):
         ejected = [w[1] for w in client.writes]
         self.assertEqual(ejected, [ISO_SLOT + "/Eject", SEED_SLOT + "/Eject"])
         self.assertFalse(redfish.mounted_marker().exists())
+
+    def test_a_failed_eject_keeps_the_marker_for_the_next_run(self) -> None:
+        client = FakeClient("On")
+        client.resources[ISO_SLOT]["Inserted"] = True
+        client.fail_ejects = 1
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text(json.dumps([ISO_SLOT]))
+        with self.assertRaises(redfish.RedfishError):
+            self.run_eject(client)
+        self.assertTrue(redfish.mounted_marker().exists())
 
 
 class InstallTests(MarkerBase):

@@ -274,6 +274,9 @@ def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
         try:
             client.call("POST", target, payload)
             return
+        except RedfishTimeout:
+            # The BMC may still be inserting: a second request would race the first.
+            raise
         except RedfishError as err:
             LOG.warning("InsertMedia with %s failed: %s", sorted(payload), err)
             last = err
@@ -620,7 +623,6 @@ def cmd_eject() -> int:
         wanted = [p for p in json.loads(mounted_marker().read_text("utf-8")) if p]
     except ValueError:
         wanted = []
-    mounted_marker().unlink(missing_ok=True)
     client = connect()
     if not wanted:
         # A marker without slots comes from an older run: find the slots again.
@@ -640,6 +642,8 @@ def cmd_eject() -> int:
         if slot.get("Inserted"):
             LOG.info("ejecting %s", path)
             eject(client, path, slot)
+    # Only now: a failed eject leaves the marker so that the next run tries again.
+    mounted_marker().unlink(missing_ok=True)
     return 0
 
 
