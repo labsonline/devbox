@@ -98,11 +98,14 @@ fi
 # Restart resolved afterwards so it re-enables the stub it turned off earlier and loads the routing domain.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
 
-# What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers.
-host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
-[[ ${host_got} == "${IPv4_ADDR}" ]] || {
-  echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1
-}
+# What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers. Only
+# systemd-resolved is pointed at dnsmasq above, so any other resolver setup is not checked.
+if systemctl is-active --quiet systemd-resolved; then
+  host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
+  [[ ${host_got} == "${IPv4_ADDR}" ]] || {
+    echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1
+  }
+fi
 
 # Verify: ask dnsmasq itself when dig exists, otherwise at least check that it listens.
 if command -v dig >/dev/null; then

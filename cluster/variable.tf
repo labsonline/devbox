@@ -110,7 +110,10 @@ variable "dnsmasq_upstream" {
   default     = null
 
   validation {
-    condition     = var.dnsmasq_upstream == null || can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", coalesce(var.dnsmasq_upstream, "")))
+    condition = var.dnsmasq_upstream == null || (
+      can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", coalesce(var.dnsmasq_upstream, ""))) &&
+      alltrue([for o in split(".", coalesce(var.dnsmasq_upstream, "0.0.0.0")) : tonumber(o) <= 255])
+    )
     error_message = "dnsmasq_upstream must be an IPv4 address."
   }
 }

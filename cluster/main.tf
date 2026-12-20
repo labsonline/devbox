@@ -22,6 +22,12 @@ resource "docker_network" "this" {
   }
 }
 
+# The cluster gained a count, so an existing kind cluster keeps its state address.
+moved {
+  from = kind_cluster.this
+  to   = kind_cluster.this[0]
+}
+
 resource "kind_cluster" "this" {
   depends_on = [docker_network.this]
 
@@ -133,8 +139,8 @@ resource "local_file" "k0sctl" {
       error_message = "More than one controller needs k0s.vrrp, a virtual IP in front of them."
     }
     precondition {
-      condition     = local.k0s_vrrp == null || (local.k0s_ha && local.k0s_vrrp_has_key)
-      error_message = "k0s.vrrp needs at least two controllers and vrrp_auth_pass; k0s does not support control plane load balancing on a single node."
+      condition     = local.k0s_vrrp == null || (local.k0s_ha && local.k0s_vrrp_has_key && length(local.k0s_vrrp.virtual_ips) >= 1)
+      error_message = "k0s.vrrp needs at least two controllers, vrrp_auth_pass and one virtual IP; k0s does not support control plane load balancing on a single node."
     }
     precondition {
       condition     = !var.enable_dnsmasq || length(local.k0s_hosts) == 1
@@ -201,6 +207,6 @@ resource "terraform_data" "k0s_kubeconfig" {
       K0SCTL_CONFIG   = local_file.k0sctl[0].filename
       KUBECONFIG_PATH = var.kubeconfig_path
     }
-    command = "set -Eeuo pipefail; umask 077; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$KUBECONFIG_PATH\""
+    command = "set -Eeuo pipefail; umask 077; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$KUBECONFIG_PATH\"; chmod 0600 \"$KUBECONFIG_PATH\""
   }
 }
