@@ -303,7 +303,9 @@ def free_port() -> int:
 def post(url: str, fields: str) -> None:
     request = urllib.request.Request(url, data=fields.encode(), method="POST")
     try:
-        urllib.request.urlopen(request, timeout=5).close()
+        urllib.request.urlopen(
+            request, timeout=5
+        ).close()  # nosec B310 - loopback test listener
     except urllib.error.HTTPError:
         pass
 
@@ -365,7 +367,7 @@ class MarkerBase(unittest.TestCase):
                 "REDFISH_SYSTEM": "1",
                 "MEDIA_URL": "http://x/i.iso",
                 "REDFISH_USERNAME": "u",
-                "REDFISH_PASSWORD": "p",
+                "REDFISH_PASSWORD": "p",  # nosec B105 - test value
                 "REDFISH_TIMEOUT": "0.05",
                 "REDFISH_WAIT_HOST": "127.0.0.1",
             },
