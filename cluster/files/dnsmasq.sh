@@ -25,7 +25,8 @@ done
 }
 
 # Fail early, before touching any config, if another DNS server already owns the address: dnsmasq cannot share it.
-holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '$5 == addr && $7 !~ /dnsmasq/ { print $7; exit }')
+# ss prints: State Recv-Q Send-Q Local Peer Process. A wildcard listener also blocks a per-address bind.
+holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '($4 == addr || $4 == "*:53" || $4 == "0.0.0.0:53") && $6 !~ /dnsmasq/ { print $6; exit }')
 [[ -z ${holder} ]] || {
   echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
 }

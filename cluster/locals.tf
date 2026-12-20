@@ -72,7 +72,21 @@ locals {
 
   # MARK: - k0s
 
-  k0s_hosts       = var.k0s == null ? [] : var.k0s.hosts
+  k0s_hosts = var.k0s == null ? [] : var.k0s.hosts
+  # konnectivity connects controllers to workers that cannot be reached directly: it is only
+  # left out when every host is a controller (+worker), which is what this module supports.
+  k0s_has_worker_only = anytrue([for h in local.k0s_hosts : h.role == "worker"])
+
+  # Manifest-based admission control (staticManifestsDir) sits behind this gate until
+  # Kubernetes 1.37; it only concerns the API server, and kubelet rejects unknown gates.
+  k0s_feature_gates = [
+    for g in concat(
+      try(var.k0s.feature_gates, []),
+      var.enable_admission && !contains([for g in try(var.k0s.feature_gates, []) : g.name], "ManifestBasedAdmissionControlConfig")
+      ? [{ name = "ManifestBasedAdmissionControlConfig", enabled = true, components = ["kube-apiserver"] }] : [],
+    ) : { for k, v in g : k => v if v != null }
+  ]
+
   k0s_controllers = [for h in local.k0s_hosts : h if strcontains(h.role, "controller")]
   k0s_api_address = try(local.k0s_controllers[0].address, "")
   k0s_ha          = length(local.k0s_controllers) > 1
@@ -135,7 +149,7 @@ locals {
   # Label key prefix that marks objects protect.yaml locks. A Kubernetes label prefix must be a DNS subdomain.
   k0s_admission_label_prefix = coalesce(var.admission_label_prefix, var.network_label)
 
-  k0s_admission_namespaces     = distinct(concat(["kube-system", "falco"], var.admission_extra_namespaces))
+  k0s_admission_namespaces     = distinct(concat(["kube-system"], var.admission_extra_namespaces))
   k0s_admission_namespaces_cel = "[${join(",", [for n in local.k0s_admission_namespaces : "'${n}'"])}]"
 
   k0s_sans = distinct(compact(concat(
@@ -206,7 +220,7 @@ locals {
 
   # The script travels inside the hook: files are uploaded after the before-hooks run, so it cannot be uploaded first.
   k0s_dnsmasq_hooks = [
-    "sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq",
+    "command -v dnsmasq >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq; }",
     "echo '${filebase64("${path.module}/files/dnsmasq.sh")}' | base64 -d | sudo env DOMAIN_NAME='${var.dnsmasq_domain}' IFACE='${var.dnsmasq_interface}' UPSTREAM_DNS='${var.dnsmasq_upstream == null ? "" : var.dnsmasq_upstream}' bash -s",
   ]
 
@@ -220,12 +234,12 @@ locals {
           for k, v in {
             address = h.address
             user    = h.user
-            port    = 22
+            port    = h.ssh_port
             keyPath = h.key_path != null ? h.key_path : var.k0s.ssh_key_path
           } : k => v if v != null
         }
         installFlags = concat(
-          strcontains(h.role, "controller") ? ["--disable-components=metrics-server,konnectivity-server"] : [],
+          strcontains(h.role, "controller") ? ["--disable-components=${local.k0s_has_worker_only ? "metrics-server" : "metrics-server,konnectivity-server"}"] : [],
           [format("--kubelet-extra-args=\"--cgroup-driver=systemd%s\"",
             local.k0s_is_dual && h.address_v6 != null ? " --node-ip=${h.address},${h.address_v6}" : ""
           )],
@@ -275,7 +289,7 @@ locals {
     network_provider     = local.k0s_network_provider
     kube_proxy_disabled  = local.k0s_kube_proxy_off
     dual_stack           = local.k0s_dual_stack
-    feature_gates        = try(var.k0s.feature_gates, [])
+    feature_gates        = local.k0s_feature_gates
     charts               = local.k0s_charts
   })
 

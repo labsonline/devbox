@@ -119,6 +119,11 @@ variable "dnsmasq_interface" {
   description = "k0s only: network interface whose IPv4 address dnsmasq answers with."
   type        = string
   default     = "eth0"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$", var.dnsmasq_interface))
+    error_message = "dnsmasq_interface must be an interface name (letters, digits, dots, underscores and hyphens, up to 15 characters)."
+  }
 }
 
 variable "mount_docker_socket" {
@@ -218,7 +223,7 @@ variable "node_labels" {
 }
 
 variable "admission_extra_namespaces" {
-  description = "k0s only, with enable_admission: namespaces added to kube-system and falco. They are exempt from PodSecurity (config.yaml), from the host-access rule (vap.yaml infraNS) and may be created with a weaker PSA level (protect.yaml). Anyone who can create pods there skips the host-access rule, so limit it with RBAC."
+  description = "k0s only, with enable_admission: namespaces added to kube-system. They are exempt from PodSecurity (config.yaml), from the host-access rule (vap.yaml infraNS) and may be created with a weaker PSA level (protect.yaml). Anyone who can create pods there skips the host-access rule, so limit it with RBAC."
   type        = list(string)
   default     = []
 
@@ -291,6 +296,7 @@ variable "k0s" {
       address_v6      = optional(string)
       role            = string # controller | controller+worker | worker
       user            = optional(string, "ubuntu")
+      ssh_port        = optional(number, 22)
       key_path        = optional(string)
       private_address = optional(string)
       install_flags   = optional(list(string), [])
@@ -300,8 +306,9 @@ variable "k0s" {
     network_provider     = optional(string, "custom")
     kube_proxy_disabled  = optional(bool, true)
     feature_gates = optional(list(object({
-      name    = string
-      enabled = optional(bool, true)
+      name       = string
+      enabled    = optional(bool, true)
+      components = optional(list(string))
     })), [])
     dual_stack = optional(object({
       pod_cidr        = optional(string, "10.244.0.0/16")

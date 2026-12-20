@@ -381,3 +381,6 @@ __marimo__/
 *kubeconfig*
 
 !*example.env
+
+# k0sctl output of the cluster module: cluster.yaml holds the VRRP password and BGP secrets
+.k0sctl/
