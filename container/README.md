@@ -73,8 +73,8 @@ module "run" {
 | ------------- | -------- | ------------------------------------ | -------- | ---------------------------------------------------------------------- |
 | `backend`     | `string` | `"docker"`                           | No       | Container backend: docker (Docker API) or apple (Apple container CLI). |
 | `name`        | `string` | -                                    | Yes      | Name of the resource.                                                  |
-| `owner`       | `string` | `null`                               | No       | uid:gid that owns a new volume (apple volumes are created root-owned). |
-| `chown_image` | `string` | `"docker.io/library/busybox:1.38.0"` | No       | Image used for the one-time ownership change on apple.                 |
+| `owner`       | `string` | `null`                               | No       | uid:gid that owns the volume root.                                     |
+| `chown_image` | `string` | `"docker.io/library/busybox:1.38.0"` | No       | Image used for the ownership change.                                   |
 
 ### container/run
 
@@ -157,6 +157,7 @@ module "run" {
 ### container/volume
 
 - `docker_volume.this`
+- `terraform_data.docker_owner`
 - `terraform_data.apple`
 
 ### container/run
@@ -169,7 +170,7 @@ module "run" {
 
 ### Apple backend limits
 
-Apple's `container` has no equivalent for some Docker settings. The `run` module drops these on the `apple` backend and lists them in its `unsupported` output: `restart`, `security_opts` (such as `no-new-privileges`), `sysctls`, `log_driver` and `log_opts`, `group_add`, `privileged`, `hosts` and fixed container IP addresses. It rejects `network_mode` (there is no host networking) and Docker socket mounts with an error. Apple volumes are created root-owned; the `volume` module's `owner` input runs a `chown` through `chown_image` on every apply, which also repairs a volume whose owner drifted.
+Apple's `container` has no equivalent for some Docker settings. The `run` module drops these on the `apple` backend and lists them in its `unsupported` output: `restart`, `security_opts` (such as `no-new-privileges`), `sysctls`, `log_driver` and `log_opts`, `group_add`, `privileged`, `hosts` and fixed container IP addresses. It rejects `network_mode` (there is no host networking) and Docker socket mounts with an error. New volumes are root-owned; the `volume` module's `owner` input runs a `chown` through `chown_image`. On `apple` the driver does it on every apply, which also repairs a volume whose owner drifted; on `docker` a `docker run` does it once per volume, so the Docker CLI must reach the same daemon as the provider.
 
 ### Driver switches
 

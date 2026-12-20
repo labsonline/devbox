@@ -10,6 +10,20 @@ resource "docker_volume" "this" {
   }
 }
 
+# A new Docker volume is root-owned; hand it to the owner once, as the apple driver does on every apply.
+# Needs the docker CLI on the host that runs Terraform, pointed at the same daemon as the provider.
+resource "terraform_data" "docker_owner" {
+  count      = var.backend == "docker" && var.owner != null ? 1 : 0
+  depends_on = [docker_volume.this]
+
+  triggers_replace = [docker_volume.this[0].name, var.owner, var.chown_image]
+
+  provisioner "local-exec" {
+    command     = "docker run --rm --user 0:0 --volume \"$VOLUME:/data\" \"$IMAGE\" chown \"$OWNER\" /data"
+    environment = { VOLUME = var.name, IMAGE = var.chown_image, OWNER = var.owner }
+  }
+}
+
 resource "terraform_data" "apple" {
   count = var.backend == "apple" ? 1 : 0
 

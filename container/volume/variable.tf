@@ -17,13 +17,13 @@ variable "name" {
 }
 
 variable "owner" {
-  description = "uid:gid that owns a new volume (apple volumes are created root-owned)."
+  description = "uid:gid that owns the volume root. New volumes are root-owned; the owner is applied with chown_image, by the docker CLI on Docker (once) and by the apple driver on every apply."
   type        = string
   default     = null
 }
 
 variable "chown_image" {
-  description = "Image used for the one-time ownership change on apple."
+  description = "Image used for the ownership change."
   type        = string
   default     = "docker.io/library/busybox:1.38.0"
 }
