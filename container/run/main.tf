@@ -68,6 +68,14 @@ resource "docker_container" "this" {
     }
   }
 
+  dynamic "host" {
+    for_each = var.hosts
+    content {
+      host = host.value.host
+      ip   = host.value.ip
+    }
+  }
+
   dynamic "ports" {
     for_each = var.ports
     content {

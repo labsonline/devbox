@@ -24,7 +24,8 @@ resource "docker_network" "this" {
   }
 
   lifecycle {
-    ignore_changes = [ipv6] # the Docker daemon picks the default
+    # The daemon picks the IPv6 default and may add an IPv6 pool, which reads as drift
+    ignore_changes = [ipv6, ipam_config]
   }
 }
 

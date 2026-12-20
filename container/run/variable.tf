@@ -181,6 +181,15 @@ variable "group_add" {
   default = null
 }
 
+variable "hosts" {
+  description = "Extra /etc/hosts entries."
+  type = list(object({
+    host = string
+    ip   = string
+  }))
+  default = []
+}
+
 variable "privileged" {
   type    = bool
   default = null
