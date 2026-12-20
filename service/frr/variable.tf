@@ -59,3 +59,14 @@ variable "bgp_password" {
     error_message = "bgp_password must be 1-80 characters, or null"
   }
 }
+
+variable "container_backend" {
+  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no host networking, so FRR peers from its own address there."
+  type        = string
+  default     = "docker"
+
+  validation {
+    condition     = contains(["docker", "apple"], var.container_backend)
+    error_message = "container_backend must be docker or apple."
+  }
+}

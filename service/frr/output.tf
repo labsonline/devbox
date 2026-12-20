@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 output "container_name" {
-  value = docker_container.frr.name
+  value = module.frr.name
 }
 
 # What the peer (e.g.: Cilium) needs to configure its side

@@ -1,42 +1,50 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
-resource "docker_image" "frr" {
-  name = "quay.io/frrouting/frr:${var.image_tag}"
+module "image" {
+  source = "../../container/image"
+
+  backend = var.container_backend
+  name    = "quay.io/frrouting/frr:${var.image_tag}"
 }
 
-resource "docker_container" "frr" {
+# Docker shares the host's network stack so FRR can peer on the host. Apple's container has
+# no host networking: FRR joins the default network and peers from its own address.
+module "frr" {
+  source = "../../container/run"
+
+  backend      = var.container_backend
   name         = "frr"
-  image        = docker_image.frr.image_id
-  network_mode = "host"
+  image        = module.image.image_id
+  network_mode = var.container_backend == "docker" ? "host" : null
   restart      = "unless-stopped"
 
   # No `user`: FRR starts as root and drops to frr (100:101) itself
   group_add     = ["101", "102"]
   security_opts = ["no-new-privileges:true"]
 
-  capabilities {
+  capabilities = {
     drop = ["ALL"]
-    add = [
-      "CAP_NET_ADMIN", "CAP_NET_RAW", "CAP_NET_BIND_SERVICE",
-      "CAP_SYS_ADMIN", "CAP_SETUID", "CAP_SETGID", "CAP_KILL",
-    ]
+    add = concat(
+      [
+        "CAP_NET_ADMIN", "CAP_NET_RAW", "CAP_NET_BIND_SERVICE",
+        "CAP_SYS_ADMIN", "CAP_SETUID", "CAP_SETGID", "CAP_KILL",
+      ],
+      # Apple's container has no supplementary groups (group_add), which is how FRR reaches
+      # its frr and frrvty owned files on docker; this stands in for them.
+      var.container_backend == "apple" ? ["CAP_DAC_OVERRIDE"] : [],
+    )
   }
 
-  upload {
-    file    = "/etc/frr/frr.conf"
-    content = local.config
-  }
-
-  upload {
-    file    = "/etc/frr/daemons"
-    content = local.daemons
-  }
+  uploads = [
+    { file = "/etc/frr/frr.conf", content = local.config },
+    { file = "/etc/frr/daemons", content = local.daemons },
+  ]
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 
-  healthcheck {
+  healthcheck = {
     test         = ["CMD", "vtysh", "-c", "show bgp summary json"]
     start_period = "10s"
     interval     = "30s"
