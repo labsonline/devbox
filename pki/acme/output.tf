@@ -9,6 +9,13 @@ output "certificate" {
   sensitive = true
 }
 
+output "files" {
+  description = "Paths of the certificate and key files written to output_dir, or an empty map."
+  value = {
+    for f in concat(local_file.fullchain, local_sensitive_file.key) : basename(f.filename) => f.filename
+  }
+}
+
 output "not_after" {
   value = acme_certificate.wildcard.certificate_not_after
 }

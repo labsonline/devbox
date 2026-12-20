@@ -10,7 +10,7 @@ locals {
       RFC2136_NAMESERVER     = var.dns_server
       RFC2136_TSIG_KEY       = var.tsig_key_name
       RFC2136_TSIG_SECRET    = var.tsig_secret
-      RFC2136_TSIG_ALGORITHM = "hmac-sha256."
+      RFC2136_TSIG_ALGORITHM = "${var.tsig_algorithm}."
     }
   }
 }

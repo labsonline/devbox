@@ -16,8 +16,9 @@ resource "acme_certificate" "wildcard" {
   common_name               = var.domain_name
   subject_alternative_names = ["*.${var.domain_name}"]
   key_type                  = "P256"
-  min_days_remaining        = 30
+  min_days_remaining        = var.min_days_remaining
   recursive_nameservers     = var.recursive_nameservers
+  pre_check_delay           = var.pre_check_delay
 
   dns_challenge {
     provider = var.dns_provider
@@ -26,8 +27,11 @@ resource "acme_certificate" "wildcard" {
 
   lifecycle {
     precondition {
-      condition     = (var.dns_provider == "cloudflare" ? var.cloudflare_api_token != null : var.dns_server != null && var.tsig_secret != null)
-      error_message = "cloudflare needs cloudflare_api_token; rfc2136 needs dns_server and tsig_secret"
+      # An empty string is not null, and would only fail in lego after the CA was contacted.
+      condition = (var.dns_provider == "cloudflare"
+        ? try(length(var.cloudflare_api_token) > 0, false)
+      : try(length(var.dns_server) > 0 && length(var.tsig_secret) > 0, false))
+      error_message = "cloudflare needs a cloudflare_api_token; rfc2136 needs a dns_server and a tsig_secret (not empty)."
     }
   }
 }
@@ -37,6 +41,8 @@ resource "local_file" "fullchain" {
   filename        = "${var.output_dir}/${var.domain_name}.crt"
   content         = "${acme_certificate.wildcard.certificate_pem}${acme_certificate.wildcard.issuer_pem}"
   file_permission = "0644"
+
+  directory_permission = "0700"
 }
 
 resource "local_sensitive_file" "key" {
@@ -44,4 +50,6 @@ resource "local_sensitive_file" "key" {
   filename        = "${var.output_dir}/${var.domain_name}.key"
   content         = acme_certificate.wildcard.private_key_pem
   file_permission = "0600"
+
+  directory_permission = "0700"
 }
