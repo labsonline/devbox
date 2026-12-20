@@ -54,7 +54,7 @@ resource "terraform_data" "seed" {
 
   count = var.seed_format == null ? 0 : 1
 
-  triggers_replace = [local.instance_id, sha256(local.meta_data), local.seed_path]
+  triggers_replace = [local.instance_id, sha256(local.meta_data), local.seed_path, filesha256("${path.module}/files/build-seed.sh")]
   input            = local.seed_path
 
   provisioner "local-exec" {
