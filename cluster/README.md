@@ -2,13 +2,17 @@
 
 **Module:** `cluster`
 **Source:** `git::https://github.com/labsonline/devbox.git//cluster?ref=main`
-**Requires:** Terraform >= 1.5; `docker` ~> 4.7; `kind` ~> 0.13; `external` ~> 2.3
+**Requires:** Terraform >= 1.5; `local` ~> 2.5; `external` ~> 2.3; `docker` ~> 4.7; `kind` ~> 0.13
 
 ## Description
 
-Creates a local Kubernetes cluster for the sandbox. This layer provides the `kind` distribution: a single-node [kind](https://kind.sigs.k8s.io/) cluster on a Docker network that the module can create, so the network's gateway is a known address for FRR and the Cilium BGP peering. Use it as the cluster for the infra services, or for development that does not need real machines.
+Creates a Kubernetes cluster for the sandbox with one of two engines, chosen by `distribution`. Variables that belong to the other engine are ignored.
 
-The module can leave the node without a CNI and without kube-proxy for Cilium, enable API audit logging, run dnsmasq inside the node so a domain and its subdomains resolve to the node, mount the Docker socket, and publish node ports on the host.
+- `kind` (default): a single-node [kind](https://kind.sigs.k8s.io/) cluster on a Docker network that the module can create, so the network's gateway is a known address for FRR and the Cilium BGP peering. Use it as the cluster for the infra services, or for development that does not need real machines.
+- `k0s`: a [k0s](https://k0sproject.io/) cluster on machines you already have, installed with `k0sctl` over SSH. It can install Cilium with BGP peering, OpenEBS and Envoy Gateway, and run several controllers behind a keepalived virtual IP. Use it for the persistent cluster on the machines that the `machine` modules provision.
+
+Both engines can leave the node without a CNI and without kube-proxy for Cilium, enable API audit logging, run dnsmasq so a domain and its subdomains resolve to the node, and set the API server's NodePort range. The kind engine also mounts the Docker socket and publishes node ports on the host.
+
 
 ## Usage
 
@@ -43,47 +47,107 @@ module "cluster" {
 }
 ```
 
+### k0s
+
+A k0s cluster is described by the `k0s` object: the k0s version, an SSH key, and a list of hosts with a role each. The module renders a `cluster.yaml` for `k0sctl` into `output_dir`, then runs `k0sctl apply` and fetches the kubeconfig.
+
+```hcl
+module "cluster" {
+  source = "git::https://github.com/labsonline/devbox.git//cluster?ref=main"
+
+  distribution    = "k0s"
+  kubeconfig_path = "${path.root}/../kubeconfig.yaml"
+  output_dir      = "${path.root}/../.k0sctl"
+  network_label   = "k0s.example.com"
+
+  k0s = {
+    version      = "v1.37.4+k0s.0"
+    ssh_key_path = "~/.ssh/id_ed25519"
+
+    hosts = [
+      { address = "192.0.2.10", role = "controller+worker", user = "ubuntu" },
+    ]
+  }
+
+  enable_bgp = true
+  bgp = {
+    peer_ipv4 = "172.19.0.1"
+  }
+
+  service_node_port_range = "1-32767"
+  enable_dnsmasq          = true
+  dnsmasq_domain          = "sandbox.example.com"
+}
+```
+
 ## Inputs
 
-| Name                        | Type           | Default       | Required | Description                                                                                                                                                       |
-| --------------------------- | -------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                      | `string`       | `"kind"`      | No       | Cluster name. The control-plane container is <name>-control-plane.                                                                                                |
-| `node_image`                | `string`       | `null`        | No       | kindest/node image, pinned by digest. null uses the provider's default.                                                                                           |
-| `kubeconfig_path`           | `string`       | -             | Yes      | Where the module writes the cluster's kubeconfig. It never touches `~/.kube/config`.                                                                              |
-| `disable_default_cni`       | `bool`         | `false`       | No       | Leave the node NotReady until a CNI (Cilium) is installed.                                                                                                        |
-| `kube_proxy_mode`           | `string`       | `"iptables"`  | No       | kube-proxy mode: iptables (kind's default), ipvs or none when Cilium replaces kube-proxy.                                                                         |
-| `api_server_port`           | `number`       | `6443`        | No       | Host port of the Kubernetes API, bound to 127.0.0.1. Two clusters on one host need different ports.                                                               |
-| `enable_audit`              | `bool`         | `false`       | No       | API server audit logging, all or nothing: mounts files/policy.yaml, adds audit-log-path and audit-policy-file, and mounts the policy and log volumes.             |
-| `enable_dnsmasq`            | `bool`         | `false`       | No       | Run dnsmasq in the node so dnsmasq_domain and its subdomains resolve to the node's address. Installs the package with apt, so the node needs internet access.     |
-| `dnsmasq_domain`            | `string`       | `"svc.local"` | No       | Domain dnsmasq answers for, with all its subdomains.                                                                                                              |
-| `mount_docker_socket`       | `bool`         | `false`       | No       | Mount the host's /var/run/docker.sock into the node. Pods that reach it control the host's Docker.                                                                |
-| `service_node_port_range`   | `string`       | `null`        | No       | kube-apiserver --service-node-port-range, e.g. "1-32767". null keeps the default.                                                                                 |
-| `network_label`             | `string`       | -             | Yes      | Docker label key set on the network this module creates. It tells a module-made network from one to reuse.                                                        |
-| `create_network`            | `bool`         | `null`        | No       | null: create the "kind" Docker network unless an unmanaged one exists, then reuse it. true or false forces either. A reused network ignores subnet and subnet_v6. |
-| `subnet`                    | `object`       | see code      | No       | CIDR and gateway of the network this module creates. The gateway is the host's address on the bridge, which FRR uses as its router id.                            |
-| `subnet_v6`                 | `object`       | `null`        | No       | Also switches the cluster to dual-stack.                                                                                                                          |
-| `port_mappings`             | `list(object)` | `[]`          | No       | Node ports published on the host. Leave empty if Traefik already holds 80/443.                                                                                    |
-| `containerd_config_patches` | `list(string)` | `[]`          | No       | TOML patches merged into containerd's config, e.g. a registry mirror.                                                                                             |
-| `extra_mounts`              | `list(object)` | `[]`          | No       | Host paths mounted into the control-plane node. A relative host_path resolves against the directory Terraform runs in, so pass absolute paths.                    |
-| `kubeadm_config_patches`    | `list(string)` | `[]`          | No       | YAML kubeadm patches for the control-plane node, e.g. API audit flags. Mount what they reference with extra_mounts.                                               |
-| `node_labels`               | `map(string)`  | `{}`          | No       | Labels set on the control-plane node.                                                                                                                             |
+| Name                         | Type           | Default       | Required | Description                                                                                                                                                                                                                            |
+| ---------------------------- | -------------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `distribution`               | `string`       | `"kind"`      | No       | Cluster engine: "kind" or "k0s". Variables for the other engine are ignored.                                                                                                                                                           |
+| `name`                       | `string`       | `"kind"`      | No       | Cluster name. The control-plane container is <name>-control-plane.                                                                                                                                                                     |
+| `node_image`                 | `string`       | `null`        | No       | kindest/node image, pinned by digest. null uses the provider's default.                                                                                                                                                                |
+| `kubeconfig_path`            | `string`       | -             | Yes      | Where the module writes the cluster's kubeconfig. It never touches `~/.kube/config`.                                                                                                                                                   |
+| `disable_default_cni`        | `bool`         | `false`       | No       | Leave the node NotReady until a CNI (Cilium) is installed.                                                                                                                                                                             |
+| `kube_proxy_mode`            | `string`       | `"iptables"`  | No       | kube-proxy mode: iptables (kind's default), ipvs or none when Cilium replaces kube-proxy.                                                                                                                                              |
+| `api_server_port`            | `number`       | `6443`        | No       | Host port of the Kubernetes API, bound to 127.0.0.1. Two clusters on one host need different ports.                                                                                                                                    |
+| `enable_audit`               | `bool`         | `false`       | No       | API server audit logging, all or nothing: mounts files/policy.yaml, adds audit-log-path and audit-policy-file, and mounts the policy and log volumes.                                                                                  |
+| `enable_admission`           | `bool`         | `false`       | No       | k0s only: PodSecurity and ValidatingAdmissionPolicy.                                                                                                                                                                                   |
+| `enable_dnsmasq`             | `bool`         | `false`       | No       | Run dnsmasq on the node (kind) or on each controller host (k0s, in the k0sctl apply.before hook) so dnsmasq_domain and its subdomains resolve to its address.                                                                          |
+| `dnsmasq_domain`             | `string`       | `"svc.local"` | No       | Domain dnsmasq answers for, with all its subdomains.                                                                                                                                                                                   |
+| `dnsmasq_upstream`           | `string`       | `null`        | No       | IPv4 DNS server dnsmasq forwards to (kind and k0s).                                                                                                                                                                                    |
+| `dnsmasq_interface`          | `string`       | `"eth0"`      | No       | k0s only: network interface whose IPv4 address dnsmasq answers with.                                                                                                                                                                   |
+| `mount_docker_socket`        | `bool`         | `false`       | No       | Mount the host's /var/run/docker.sock into the node. Pods that reach it control the host's Docker.                                                                                                                                     |
+| `service_node_port_range`    | `string`       | `null`        | No       | kube-apiserver --service-node-port-range, e.g. "1-32767". null keeps the default.                                                                                                                                                      |
+| `network_label`              | `string`       | -             | Yes      | Docker label key set on the network this module creates. It tells a module-made network from one to reuse.                                                                                                                             |
+| `create_network`             | `bool`         | `null`        | No       | null: create the "kind" Docker network unless an unmanaged one exists, then reuse it. true or false forces either. A reused network ignores subnet and subnet_v6.                                                                      |
+| `subnet`                     | `object`       | see code      | No       | CIDR and gateway of the Docker network the module creates.                                                                                                                                                                             |
+| `subnet_v6`                  | `object`       | `null`        | No       | Also switches the cluster to dual-stack.                                                                                                                                                                                               |
+| `port_mappings`              | `list(object)` | `[]`          | No       | Node ports published on the host. Leave empty if Traefik already holds 80/443.                                                                                                                                                         |
+| `containerd_config_patches`  | `list(string)` | `[]`          | No       | TOML patches merged into containerd's config, e.g. a registry mirror.                                                                                                                                                                  |
+| `extra_mounts`               | `list(object)` | `[]`          | No       | Host paths mounted into the control-plane node. A relative host_path resolves against the directory Terraform runs in, so pass absolute paths.                                                                                         |
+| `kubeadm_config_patches`     | `list(string)` | `[]`          | No       | YAML kubeadm patches for the control-plane node, e.g. API audit flags. Mount what they reference with extra_mounts.                                                                                                                    |
+| `node_labels`                | `map(string)`  | `{}`          | No       | Labels set on the control-plane node.                                                                                                                                                                                                  |
+| `admission_extra_namespaces` | `list(string)` | `[]`          | No       | k0s only, with enable_admission: namespaces added to kube-system and falco.                                                                                                                                                            |
+| `admission_label_prefix`     | `string`       | `null`        | No       | k0s only, with enable_admission: prefix of the <prefix>/protected label that vap.yaml puts on its objects and protect.yaml locks. Must be a DNS subdomain.                                                                             |
+| `admission_breakglass_group` | `string`       | `null`        | No       | k0s only, with enable_admission: group that skips the deny-node-access-pods policy in vap.yaml. null (default) leaves the policy unconditional.                                                                                        |
+| `admission_gitops_user`      | `string`       | `null`        | No       | k0s only, with enable_admission: user allowed to change the objects protect.yaml locks, e.g. system:serviceaccount:projectsveltos:sveltos-applier.                                                                                     |
+| `output_dir`                 | `string`       | `null`        | No       | k0s only: directory for the rendered cluster.yaml. It holds SSH key paths, so keep it out of git. null uses .k0sctl/ in the root module.                                                                                               |
+| `k0s`                        | `object`       | `null`        | No       | Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.                                                                                                                         |
+| `vrrp_auth_pass`             | `string`       | `null`        | No       | VRRP password for k0s.vrrp, 1 to 8 characters. It only prevents accidental clashes between clusters; it is not a security feature. Sensitive.                                                                                          |
+| `enable_bgp`                 | `bool`         | `false`       | No       | k0s only, needs network_provider = "custom": Cilium BGP control plane peering with bgp.peer_ipv4 (and peer_ipv6 when dual stack), an IP pool, and the advertise=bgp node label.                                                        |
+| `bgp`                        | `object`       | `{}`          | No       | Cilium BGP settings, used when `enable_bgp` is true: `local_asn` (the cluster, default 64513), `peer_asn` (FRR, default 64512), `peer_ipv4` (required), `peer_ipv6` and `pool_blocks`. The ASN defaults mirror those of `service/frr`. |
+| `bgp_password_b64`           | `string`       | `null`        | No       | Base64 BGP session password. When set, a bgp-cred Secret is written to the controller's k0s manifests and referenced by Cilium. Sensitive.                                                                                             |
+| `enable_openebs`             | `bool`         | `true`        | No       | k0s only: install the OpenEBS chart. Hostpath volumes by default; openebs_lvm and openebs_zfs switch to those engines instead.                                                                                                         |
+| `openebs_lvm`                | `bool`         | `false`       | No       | Use OpenEBS LVM local PV (volume group openebs-vg) and turn hostpath off.                                                                                                                                                              |
+| `openebs_zfs`                | `bool`         | `false`       | No       | Use OpenEBS ZFS local PV and turn hostpath off.                                                                                                                                                                                        |
+| `enable_envoy`               | `bool`         | `true`        | No       | k0s only: install the Gateway API and Envoy Gateway chart. With service_node_port_range set, it also adds an EnvoyProxy that publishes node ports 80 and 443.                                                                          |
+| `cilium_values`              | `any`          | `{}`          | No       | Helm values merged over the generated Cilium values (under the top-level cilium key). Maps merge three levels deep; lists and deeper keys replace.                                                                                     |
+| `openebs_values`             | `any`          | `{}`          | No       | Helm values merged over the generated OpenEBS values (under the top-level openebs key). Merge rules as cilium_values.                                                                                                                  |
+| `envoy_values`               | `any`          | `{}`          | No       | Helm values merged over the generated Envoy values (under the top-level envoy key). Merge rules as cilium_values.                                                                                                                      |
 
 ## Outputs
 
-| Name              | Description                                      |
-| ----------------- | ------------------------------------------------ |
-| `context_name`    | Kubeconfig context name, `kind-<name>`.          |
-| `kubeconfig_path` | Path of the written kubeconfig.                  |
-| `endpoint`        | URL of the Kubernetes API server.                |
-| `network_gateway` | FRR's router id and the Cilium BGP peer address. |
+| Name              | Description                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `context_name`    | kubectl context. null for k0s: k0sctl chooses the name, so read it from the kubeconfig. |
+| `kubeconfig_path` | Path of the written kubeconfig.                                                         |
+| `endpoint`        | URL of the Kubernetes API server.                                                       |
+| `network_gateway` | FRR's router id and the Cilium BGP peer address. null for k0s.                          |
 
 ## Resources Created
 
-- `data.external.network` (data source)
 - `data.docker_network.existing` (data source)
+- `data.external.network` (data source)
+- `data.external.k0sctl` (data source)
 - `docker_network.this`
 - `kind_cluster.this`
+- `terraform_data.kind_kubeconfig`
 - `terraform_data.dnsmasq`
+- `local_file.k0sctl`
+- `terraform_data.k0s_apply`
+- `terraform_data.k0s_cluster`
+- `terraform_data.k0s_kubeconfig`
 
 ## Notes
 
@@ -96,3 +160,14 @@ module "cluster" {
 - The network check, the `dnsmasq` provisioner and `docker exec` use the `docker` CLI and its current context, while the Terraform Docker provider uses its own `host`. Make them point at the same daemon, for example by exporting `DOCKER_HOST` and setting the provider's `host` to it.
 - With `enable_audit` the API server writes `/var/log/kubernetes/kube-apiserver-audit.log` on the node, rotated at 100 MB, keeping 3 files for 7 days. `api_server_port` (default 6443) is bound to `127.0.0.1`: two clusters on one host need different ports.
 - `kubeconfig_path` receives admin credentials: keep it out of git.
+- The k0s engine needs `k0sctl` on `PATH` and SSH access with passwordless `sudo` on every host. `context_name` and `network_gateway` are `null` for k0s: `k0sctl` chooses the context name, and the BGP peer address is whatever you set in `bgp.peer_ipv4`.
+- With several controllers, `k0s.vrrp` is required: k0s then load-balances the control plane with keepalived and multicast VRRP, and Cilium talks to the first virtual IP. `vrrp_auth_pass` only prevents accidental clashes between clusters.
+- The rendered `cluster.yaml` holds SSH key paths, and `vrrp_auth_pass` and `bgp_password_b64` land in the Terraform state and in that file. Keep `output_dir` out of git.
+- `k0s.network_provider = "custom"` installs Cilium from a Helm chart. Any other value, such as `calico`, is passed to k0s and no Cilium is installed, so `enable_bgp` then has no effect.
+- `enable_openebs` installs OpenEBS with hostpath volumes by default, `enable_envoy` installs the Gateway API and Envoy Gateway, and `enable_admission` adds PodSecurity and ValidatingAdmissionPolicy objects. The `cilium_values`, `openebs_values` and `envoy_values` inputs merge over the generated Helm values.
+- On the k0s engine `dnsmasq_domain` and `dnsmasq_interface` are validated names, because they are written into a command that runs with `sudo` on the hosts. `k0s.hosts[].ssh_port` sets the SSH port of a host (default 22).
+- `enable_admission` turns on the `ManifestBasedAdmissionControlConfig` feature gate for `kube-apiserver` only: the static `staticManifestsDir` policies need it until Kubernetes 1.37 makes it the default, and kubelet rejects gates it does not know. The API server reads its admission configuration at start, so after changing `admission_extra_namespaces` restart the controllers' `k0scontroller` service, or confirm on a cluster that your k0s version picks the change up. Only `kube-system` is exempt by default.
+- `konnectivity-server` is disabled on controllers when every host is a controller or a controller+worker, the topology this module supports. With a worker-only host it stays enabled, so the controllers can reach that worker.
+- `terraform destroy` runs `k0sctl reset --force`, which removes k0s from every host. If `k0sctl apply` fails partway, the hosts can be half-installed and there is no resource to tear them down: run `k0sctl reset --force --config <output_dir>/cluster.yaml` by hand, then apply again.
+- The `*_values` inputs merge over the generated Helm values three levels deep: the top-level key (such as `hubble`), the section under it (`relay`) and that section's own keys are merged, and anything below those keys, plus every list, is replaced. For example `cilium_values = { hubble = { relay = { enabled = true } } }` changes only `enabled`, while `cilium_values = { hubble = { relay = { resources = { limits = { cpu = "1" } } } } }` replaces the whole `resources` map of the generated values.
+- Add `.k0sctl/` (the default `output_dir`) to `.gitignore`: `cluster.yaml` carries the VRRP password and the BGP secret. This repository already ignores it.
