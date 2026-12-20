@@ -5,7 +5,6 @@
 import json
 import threading
 import unittest
-import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import create_kek
