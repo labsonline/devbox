@@ -117,7 +117,9 @@ resource "docker_container" "this" {
 
   lifecycle {
     postcondition {
-      condition     = var.must_run != false || self.exit_code == 0
+      # exit_code is absent when the container failed to start; that start error is the
+      # one worth reporting, so the check must not fail on the missing attribute.
+      condition     = var.must_run != false || try(self.exit_code, 0) == 0
       error_message = "${var.name} exited with a non-zero code."
     }
   }
