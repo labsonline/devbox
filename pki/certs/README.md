@@ -8,7 +8,7 @@
 
 Builds the sandbox's internal PKI with the Terraform `tls` provider: a self-signed root CA, an intermediate CA signed by the root, and one leaf certificate per entry in `leaves`, signed by the intermediate. The CA chain is the trust anchor the other modules share. Cosmian KMS verifies client certificates against it, Traefik trusts it upstream, and machines receive it as a CA certificate. Use it when you need mTLS material for the infra services. For the public wildcard certificate that Traefik serves to browsers, use [`pki/acme`](../acme/README.md) instead.
 
-Every key is RSA 4096. The root is valid for five years, the intermediate for two, and leaves for 361 days with renewal 30 days before expiry. The files are written to `output_dir`: `ca-bundle.pem` (intermediate followed by root), `<leaf>.pem` and `<leaf>-key.pem` (mode 0600).
+Every key is RSA 4096. The root is valid for five years, the intermediate for two, and leaves for 361 days with renewal 30 days before expiry. The files are written to `output_dir`: `ca-bundle.pem` (intermediate followed by root), `<leaf>.pem` (mode 0644) and `<leaf>-key.pem` (mode 0600).
 
 ## Usage
 

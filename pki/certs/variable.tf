@@ -55,6 +55,11 @@ variable "leaves" {
 variable "output_dir" {
   description = "Where PEM files are written. Keep it out of git."
   type        = string
+
+  validation {
+    condition     = length(trimspace(var.output_dir)) > 0
+    error_message = "output_dir must not be empty."
+  }
 }
 
 variable "mldsa_enabled" {

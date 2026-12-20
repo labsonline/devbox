@@ -18,6 +18,8 @@ Environment:
     OPENSSL  optional path to OpenSSL 3.5 or later (default: openssl)
 """
 
+import contextlib
+import fcntl
 import ipaddress
 import json
 import logging
@@ -30,6 +32,7 @@ import ssl
 import subprocess  # nosec B404
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -155,19 +158,32 @@ class Pki:
     def run(self, organisation: str, leaves: list[Leaf]) -> None:
         self.check_version()
         self.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # mkdir applies the mode only to a directory it creates; the keys live here.
+        self.output.chmod(0o700)
         # Keep the private keys out of git, wherever this is run from.
         (self.output / ".gitignore").write_text("*\n")
 
-        self.ensure_root(subject(organisation, f"{organisation} Root CA"))
-        self.ensure_intermediate(
-            subject(organisation, f"{organisation} Intermediate CA")
-        )
-        for leaf in leaves:
-            self.ensure_leaf(organisation, leaf)
+        with self.locked():
+            self.ensure_root(subject(organisation, f"{organisation} Root CA"))
+            self.ensure_intermediate(
+                subject(organisation, f"{organisation} Intermediate CA")
+            )
+            for leaf in leaves:
+                self.ensure_leaf(organisation, leaf)
 
         stale = {p.name.removesuffix("-key.pem") for p in self.output.glob("*-key.pem")}
         for name in sorted(stale - RESERVED - {leaf.name for leaf in leaves}):
             LOG.warning("%s is no longer a leaf; its files are left in place", name)
+
+    @contextlib.contextmanager
+    def locked(self) -> Iterator[None]:
+        """Hold an exclusive lock on the output directory, so two runs cannot both create a CA key."""
+        with open(self.output / ".lock", "a", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
     def ssl(self, *args: str) -> str:
         try:
@@ -242,7 +258,14 @@ class Pki:
             if not self.pair_matches(cert, key):
                 raise PkiError(f"{cert.name} was not issued for {key.name}")
             # Replacing the root means trusting it again everywhere, so only warn.
-            if self.recorded("ca") not in (None, subj):
+            recorded = self.recorded("ca")
+            if recorded is None:
+                # Fail closed: without the record a NAME change would go unnoticed.
+                raise PkiError(
+                    f"{cert.name} has no .ca.spec record of its subject; "
+                    f"delete {cert.name} to reissue the root CA"
+                )
+            if recorded != subj:
                 raise PkiError("NAME changed; delete ca.pem to reissue the root CA")
             if self.days_left(cert) < INTERMEDIATE_RENEW_DAYS:
                 LOG.warning("the root CA expires within a year; plan its rotation")
@@ -252,6 +275,7 @@ class Pki:
             "req", "-x509", "-new", "-key", str(key), "-days", str(ROOT_DAYS),
             "-subj", subj,
             "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "subjectKeyIdentifier=hash",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             "-out", str(cert),
         )  # fmt: skip

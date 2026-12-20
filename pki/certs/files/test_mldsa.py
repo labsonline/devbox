@@ -153,6 +153,20 @@ class IssueTests(unittest.TestCase):
         with self.assertRaises(mldsa.OpenSslError):
             broken.verifies(self.dir / "server.pem", *chain)
 
+    def test_a_root_without_its_subject_record_is_not_trusted(self) -> None:
+        (self.dir / ".ca.spec").unlink()
+        with self.assertRaises(mldsa.PkiError):
+            self.pki.run("Test", leaves(server=SERVER))
+
+    def test_a_loose_output_directory_is_tightened(self) -> None:
+        self.dir.chmod(0o755)
+        self.pki.run("Test", leaves(server=SERVER, client=CLIENT))
+        self.assertEqual(self.dir.stat().st_mode & 0o777, 0o700)
+
+    def test_the_root_carries_a_key_identifier(self) -> None:
+        text = self.pki.ssl("x509", "-in", str(self.dir / "ca.pem"), "-noout", "-text")
+        self.assertIn("Subject Key Identifier", text)
+
     def test_missing_ca_key_is_never_replaced(self) -> None:
         (self.dir / "ca-key.pem").unlink()
         with self.assertRaises(mldsa.PkiError):
