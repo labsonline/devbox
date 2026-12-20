@@ -2,7 +2,7 @@
 
 **Module:** `service/frr`
 **Source:** `git::https://github.com/labsonline/devbox.git//service/frr?ref=main`
-**Requires:** Terraform >= 1.4; `docker` ~> 4.7
+**Requires:** Terraform >= 1.5; `docker` ~> 4.7
 
 ## Description
 
@@ -41,6 +41,7 @@ module "frr" {
 | Name             | Description                                                                                                                                                    |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `container_name` | Name of the FRR container.                                                                                                                                     |
+| `unsupported`    | Settings the container backend cannot honour (empty on Docker); see the container/run module.                                                                  |
 | `bgp`            | The cluster module's bgp object: local_asn (the cluster's, FRR's peer_asn), peer_asn (FRR's) and peer_ipv4 (FRR's router_id). Pass it as bgp = module.frr.bgp. |
 
 ## Resources Created

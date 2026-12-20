@@ -13,11 +13,12 @@ module "image" {
 module "frr" {
   source = "../../container/run"
 
-  backend      = var.container_backend
-  name         = "frr"
-  image        = module.image.image_id
-  network_mode = var.container_backend == "docker" ? "host" : null
-  restart      = "unless-stopped"
+  backend        = var.container_backend
+  name           = "frr"
+  image          = module.image.image_id
+  image_revision = module.image.image_revision
+  network_mode   = var.container_backend == "docker" ? "host" : null
+  restart        = "unless-stopped"
 
   # No `user`: FRR starts as root and drops to frr (100:101) itself
   group_add     = ["101", "102"]

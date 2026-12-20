@@ -64,6 +64,11 @@ variable "advertise_networks" {
   description = "IPv4 and IPv6 prefixes to advertise to peers."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for n in var.advertise_networks : can(cidrhost(n, 0))])
+    error_message = "advertise_networks must be CIDR prefixes."
+  }
 }
 
 variable "accept_networks" {
@@ -85,7 +90,7 @@ variable "bgp_password" {
   nullable    = true
 
   validation {
-    condition     = var.bgp_password == null ? true : can(regex("^[!-~]{1,80}$", var.bgp_password))
+    condition     = var.bgp_password == null ? true : can(regex("^[!-~]{1,80}$", nonsensitive(var.bgp_password)))
     error_message = "bgp_password must be 1-80 printable characters without spaces, or null."
   }
 }
