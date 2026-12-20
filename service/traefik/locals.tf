@@ -59,6 +59,7 @@ locals {
   route_labels = flatten([
     for owner, route in var.routes : [
       for key, value in route.labels : {
+        owner   = owner
         address = route.address
         value   = value
         id      = join("/", regex("^traefik\\.(http|tcp)\\.(routers|services)\\.([^.]+)\\.", key))
@@ -77,7 +78,7 @@ locals {
   # The same router or service id from two services would silently use the first one.
   duplicate_ids = [
     for id in local.route_ids : id
-    if length(distinct([for r in local.route_labels : r.address if r.id == id])) > 1
+    if length(distinct([for r in local.route_labels : r.owner if r.id == id])) > 1
   ]
 
   route_ids   = distinct([for r in local.route_labels : r.id])

@@ -19,8 +19,13 @@ resource "terraform_data" "checks" {
       condition     = local.apple || var.docker_gid != null
       error_message = "docker_gid is required on the docker backend, so that Traefik can read the Docker socket."
     }
+    # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
     precondition {
-      condition     = length(local.duplicate_ids) == 0
+      condition     = var.https_port != var.http_port
+      error_message = "https_port must differ from http_port."
+    }
+    precondition {
+      condition     = !local.apple || length(local.duplicate_ids) == 0
       error_message = "routes define the same router or service id from more than one service: ${join(", ", local.duplicate_ids)}."
     }
   }

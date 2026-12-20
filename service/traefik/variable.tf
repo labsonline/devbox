@@ -99,8 +99,8 @@ variable "https_port" {
   default     = 443
 
   validation {
-    condition     = var.https_port >= 1 && var.https_port <= 65535 && floor(var.https_port) == var.https_port && var.https_port != var.http_port
-    error_message = "https_port must be a port number different from http_port."
+    condition     = var.https_port >= 1 && var.https_port <= 65535 && floor(var.https_port) == var.https_port
+    error_message = "https_port must be a port number."
   }
 }
 
