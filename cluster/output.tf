@@ -15,8 +15,7 @@ output "endpoint" {
 
 output "network_gateway" {
   description = "FRR's router id and the Cilium BGP peer address."
-  value = local.create_network ? var.subnet.gateway : try(
-    [for c in data.docker_network.existing[0].ipam_config : c.gateway if !strcontains(c.gateway, ":")][0],
-    null,
-  )
+  value = local.create_network ? var.subnet.gateway : [
+    for c in data.docker_network.existing[0].ipam_config : c.gateway if c.gateway != null && c.gateway != "" && !strcontains(c.gateway, ":")
+  ][0]
 }

@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 set -Eeuo pipefail
 
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
   echo "usage: [DOMAIN_NAME=svc.local] [IFACE=eth0] [UPSTREAM_DNS=ip] dnsmasq.sh"
   echo "Run inside the cluster node: resolves DOMAIN_NAME and its subdomains to the node."
   exit 0
@@ -17,10 +17,12 @@ UPSTREAM_DNS="${UPSTREAM_DNS:-}"
 IPv4_ADDR=""
 for _ in $(seq 1 30); do
   IPv4_ADDR=$(ip -4 -o addr show dev "${IFACE}" scope global | awk '{ split($4, a, "/"); print a[1]; exit }')
-  [[ -n "${IPv4_ADDR}" ]] && break
+  [[ -n ${IPv4_ADDR} ]] && break
   sleep 1
 done
-[[ -n "${IPv4_ADDR}" ]] || { echo "error: no IPv4 address on ${IFACE}" >&2; exit 1; }
+[[ -n ${IPv4_ADDR} ]] || {
+  echo "error: no IPv4 address on ${IFACE}" >&2; exit 1
+}
 
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
 if systemctl is-active --quiet systemd-resolved; then
@@ -28,7 +30,9 @@ if systemctl is-active --quiet systemd-resolved; then
 else
   UPSTREAM_DNS=${UPSTREAM_DNS:-$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)}
 fi
-[[ -n "${UPSTREAM_DNS}" ]] || { echo "error: no upstream DNS for ${IFACE}; set UPSTREAM_DNS" >&2; exit 1; }
+[[ -n ${UPSTREAM_DNS} ]] || {
+  echo "error: no upstream DNS for ${IFACE}; set UPSTREAM_DNS" >&2; exit 1
+}
 
 # Set KEY=VALUE in /etc/default/dnsmasq, uncommenting or appending as needed.
 set_default() {
@@ -67,7 +71,18 @@ systemctl restart dnsmasq
 # Restart resolved afterwards so it re-enables the stub it turned off earlier.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
 
+# Verify: ask dnsmasq itself when dig exists, otherwise at least check that it listens.
 if command -v dig >/dev/null; then
   got=$(dig +short @"${IPv4_ADDR}" "${DOMAIN_NAME}")
-  [[ "${got}" == "${IPv4_ADDR}" ]] || { echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1; }
+  [[ ${got} == "${IPv4_ADDR}" ]] || {
+    echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1
+  }
+else
+  echo "warning: dig is not installed, so the answer for ${DOMAIN_NAME} was not checked" >&2
+  for _ in $(seq 1 10); do
+    ss -lun 2>/dev/null | grep -q "${IPv4_ADDR}:53 " && exit 0
+    sleep 1
+  done
+  echo "error: dnsmasq is not listening on ${IPv4_ADDR}:53" >&2
+  exit 1
 fi

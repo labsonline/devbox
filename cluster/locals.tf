@@ -19,6 +19,10 @@ locals {
     var.enable_audit ? [
       { name = "audit-log-path", value = "${local.audit_log_dir}/kube-apiserver-audit.log" },
       { name = "audit-policy-file", value = local.audit_policy_path },
+      # Rotate the log: it lives on the node's disk, which is the host's.
+      { name = "audit-log-maxage", value = "7" },
+      { name = "audit-log-maxbackup", value = "3" },
+      { name = "audit-log-maxsize", value = "100" },
     ] : [],
     var.service_node_port_range == null ? [] : [
       { name = "service-node-port-range", value = var.service_node_port_range },

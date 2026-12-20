@@ -24,8 +24,8 @@ resource "kind_cluster" "this" {
   name            = var.name
   node_image      = var.node_image
   kubeconfig_path = var.kubeconfig_path
-  # Nodes stay NotReady until Cilium is installed, so waiting would time out.
-  wait_for_ready = false
+  # Without a CNI the nodes stay NotReady until Cilium is installed, so waiting would time out.
+  wait_for_ready = !var.disable_default_cni
 
   kind_config {
     kind        = "Cluster"
@@ -35,7 +35,7 @@ resource "kind_cluster" "this" {
 
     networking {
       api_server_address  = "127.0.0.1"
-      api_server_port     = "6443"
+      api_server_port     = tostring(var.api_server_port)
       disable_default_cni = var.disable_default_cni
       kube_proxy_mode     = var.kube_proxy_mode
       ip_family           = var.subnet_v6 == null ? "ipv4" : "dual"
@@ -88,7 +88,8 @@ resource "terraform_data" "dnsmasq" {
     }
     command = <<-EOT
       set -Eeuo pipefail
-      docker exec "$NODE" bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq'
+      # Install only when missing, so a re-run does not need the network.
+      docker exec "$NODE" bash -c 'command -v dnsmasq >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq; }'
       docker cp "$SCRIPT" "$NODE:/usr/local/bin/dnsmasq.sh"
       docker exec -e DOMAIN_NAME="$DOMAIN_NAME" "$NODE" bash /usr/local/bin/dnsmasq.sh
     EOT

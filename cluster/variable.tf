@@ -2,8 +2,14 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "name" {
-  type    = string
-  default = "kind"
+  description = "Cluster name. The control-plane container is <name>-control-plane."
+  type        = string
+  default     = "kind"
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{0,49}$", var.name))
+    error_message = "name must be lower case letters, digits, dots and hyphens, up to 50 characters."
+  }
 }
 
 variable "node_image" {
@@ -13,7 +19,13 @@ variable "node_image" {
 }
 
 variable "kubeconfig_path" {
-  type = string
+  description = "Where kind writes the cluster's kubeconfig. It holds admin credentials: keep it out of git."
+  type        = string
+
+  validation {
+    condition     = length(var.kubeconfig_path) > 0
+    error_message = "kubeconfig_path must not be empty."
+  }
 }
 
 variable "disable_default_cni" {
@@ -23,9 +35,25 @@ variable "disable_default_cni" {
 }
 
 variable "kube_proxy_mode" {
-  description = "\"none\" when Cilium replaces kube-proxy."
+  description = "kube-proxy mode: iptables (kind's default), ipvs, nftables (Kubernetes 1.31 and later) or none when Cilium replaces kube-proxy."
   type        = string
-  default     = "kube-proxy"
+  default     = "iptables"
+
+  validation {
+    condition     = contains(["iptables", "ipvs", "nftables", "none"], var.kube_proxy_mode)
+    error_message = "kube_proxy_mode must be iptables, ipvs, nftables or none."
+  }
+}
+
+variable "api_server_port" {
+  description = "Host port of the Kubernetes API, bound to 127.0.0.1. Two clusters on one host need different ports."
+  type        = number
+  default     = 6443
+
+  validation {
+    condition     = var.api_server_port >= 1024 && var.api_server_port <= 65535 && floor(var.api_server_port) == var.api_server_port
+    error_message = "api_server_port must be a port number from 1024 to 65535."
+  }
 }
 
 variable "enable_audit" {
@@ -44,6 +72,11 @@ variable "dnsmasq_domain" {
   description = "Domain dnsmasq answers for, with all its subdomains."
   type        = string
   default     = "svc.local"
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.dnsmasq_domain))
+    error_message = "dnsmasq_domain must be a lower-case domain name."
+  }
 }
 
 variable "mount_docker_socket" {
@@ -56,6 +89,11 @@ variable "service_node_port_range" {
   description = "kube-apiserver --service-node-port-range, e.g. \"1-32767\". null keeps the default."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.service_node_port_range == null ? true : can(regex("^[0-9]{1,5}-[0-9]{1,5}$", var.service_node_port_range))
+    error_message = "service_node_port_range must look like 30000-32767."
+  }
 }
 
 variable "network_label" {
@@ -70,8 +108,9 @@ variable "create_network" {
 }
 
 variable "subnet" {
-  type    = object({ cidr = string, gateway = string })
-  default = { cidr = "10.20.0.0/16", gateway = "10.20.0.1" }
+  description = "CIDR and gateway of the network this module creates. The gateway is the host's address on the bridge, which FRR uses as its router id."
+  type        = object({ cidr = string, gateway = string })
+  default     = { cidr = "10.20.0.0/16", gateway = "10.20.0.1" }
 }
 
 variable "subnet_v6" {
@@ -109,6 +148,7 @@ variable "kubeadm_config_patches" {
 }
 
 variable "node_labels" {
-  type    = map(string)
-  default = {}
+  description = "Labels set on the control-plane node."
+  type        = map(string)
+  default     = {}
 }
