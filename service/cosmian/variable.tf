@@ -123,3 +123,14 @@ variable "network_name" {
 variable "network_label" {
   type = string
 }
+
+variable "container_backend" {
+  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS)."
+  type        = string
+  default     = "docker"
+
+  validation {
+    condition     = contains(["docker", "apple"], var.container_backend)
+    error_message = "container_backend must be docker or apple."
+  }
+}

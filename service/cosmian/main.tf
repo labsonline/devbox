@@ -35,13 +35,15 @@ resource "terraform_data" "checks" {
   }
 }
 
-resource "docker_image" "kms" {
-  count = local.kms ? 1 : 0
+module "kms_image" {
+  count  = local.kms ? 1 : 0
+  source = "../../container/image"
 
+  backend  = var.container_backend
   name     = local.image_name
   platform = local.is_nethsm ? "linux/amd64" : null
 
-  build {
+  build = {
     context    = "${path.module}/files"
     target     = local.is_nethsm ? "nethsm" : "softhsm"
     platform   = local.is_nethsm ? "linux/amd64" : null
@@ -53,27 +55,22 @@ resource "docker_image" "kms" {
   }
 }
 
-resource "docker_network" "this" {
-  count = local.needs_network && data.external.network.result.create == "true" ? 1 : 0
-  name  = var.network_name
+module "network" {
+  count  = local.needs_network && data.external.network.result.create == "true" ? 1 : 0
+  source = "../../container/network"
 
-  labels {
-    label = var.network_label
-    value = "managed"
-  }
-
-  lifecycle {
-    ignore_changes = [ipv6] # the Docker daemon picks the default
-  }
+  backend = var.container_backend
+  name    = var.network_name
+  labels  = { (var.network_label) = "managed" }
 }
 
-resource "docker_volume" "kms" {
+module "kms_volume" {
   for_each = local.volumes
-  name     = "${local.volume_prefix}-${each.key}"
+  source   = "../../container/volume"
 
-  lifecycle {
-    prevent_destroy = true # stored keys and the HSM token
-  }
+  backend = var.container_backend
+  name    = "${local.volume_prefix}-${each.key}"
+  owner   = "65532:65532" # the KMS user
 }
 
 # MARK: - Authentication server
@@ -85,94 +82,72 @@ resource "tls_private_key" "session" {
   ecdsa_curve = "P256"
 }
 
-resource "docker_image" "auth_setup" {
-  count = local.kms ? 1 : 0
+module "auth_setup_image" {
+  count  = local.kms ? 1 : 0
+  source = "../../container/image"
 
+  backend      = var.container_backend
   name         = "busybox:1.38.0"
   keep_locally = true
 }
 
-resource "docker_image" "auth" {
-  count = local.kms ? 1 : 0
+module "auth_image" {
+  count  = local.kms ? 1 : 0
+  source = "../../container/image"
 
-  name = "ghcr.io/cosmian/auth-verifier:${var.auth_image_tag}"
+  backend = var.container_backend
+  name    = "ghcr.io/cosmian/auth-verifier:${var.auth_image_tag}"
 }
 
-resource "docker_volume" "auth" {
-  count = local.kms ? 1 : 0
+module "auth_volume" {
+  count  = local.kms ? 1 : 0
+  source = "../../container/volume"
 
-  name = "cosmian-auth-data"
-
-  lifecycle {
-    prevent_destroy = true # realms and users
-  }
+  backend = var.container_backend
+  name    = "cosmian-auth-data"
+  owner   = "1000:1000" # the auth server user
 }
 
-resource "docker_container" "auth_setup" {
-  count = local.kms ? 1 : 0
+module "auth_setup" {
+  count  = local.kms ? 1 : 0
+  source = "../../container/run"
 
+  backend      = var.container_backend
   name         = "cosmian-auth-setup"
-  image        = docker_image.auth_setup[0].image_id
-  network_mode = "none"
+  image        = module.auth_setup_image[0].image_id
+  network_mode = var.container_backend == "docker" ? "none" : null
   must_run     = false
   attach       = true
   command      = ["sh", "-ec", "chown -R 1000:1000 /data"]
 
-  volumes {
-    volume_name    = docker_volume.auth[0].name
-    container_path = "/data"
-  }
-
-  lifecycle {
-    postcondition {
-      condition     = self.exit_code == 0
-      error_message = "volume ownership setup failed"
-    }
-  }
+  volumes = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
 }
 
-resource "docker_container" "auth" {
+module "auth" {
   count      = local.kms ? 1 : 0
-  depends_on = [docker_container.auth_setup]
+  source     = "../../container/run"
+  depends_on = [module.auth_setup]
 
+  backend       = var.container_backend
   name          = "cosmian-auth"
-  image         = docker_image.auth[0].image_id
+  image         = module.auth_image[0].image_id
   restart       = "unless-stopped"
   user          = "1000:1000"
   security_opts = ["no-new-privileges:true"]
+  capabilities  = { drop = ["ALL"] }
+  networks      = [{ name = local.network, aliases = ["cosmian-auth"] }]
+  volumes       = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
+  labels        = local.auth_labels
 
-  capabilities { drop = ["ALL"] }
-
-  networks_advanced {
-    name    = local.network
-    aliases = ["cosmian-auth"]
-  }
-
-  volumes {
-    volume_name    = docker_volume.auth[0].name
-    container_path = "/data"
-  }
-
-  dynamic "labels" {
-    for_each = local.auth_labels
-    content {
-      label = labels.key
-      value = labels.value
-    }
-  }
-
-  dynamic "upload" {
-    for_each = toset(nonsensitive(keys(local.auth_files)))
-    content {
-      file    = "/etc/cosmian/${upload.value}"
-      content = local.auth_files[upload.value]
-    }
-  }
+  uploads = [for f in nonsensitive(keys(local.auth_files)) : {
+    file    = "/etc/cosmian/${f}"
+    content = local.auth_files[f]
+  }]
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 
-  healthcheck {
+  healthcheck = {
     test         = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8443"]
     start_period = "10s"
     interval     = "5s"
@@ -186,64 +161,38 @@ resource "docker_container" "auth" {
 
 # MARK: - KMS
 
-resource "docker_container" "kms" {
+module "kms" {
   count      = local.kms ? 1 : 0
-  depends_on = [docker_container.auth, docker_container.nethsm_provisioner, terraform_data.checks]
+  source     = "../../container/run"
+  depends_on = [module.auth, module.nethsm_provisioner, terraform_data.checks]
 
-  name     = "cosmian"
-  image    = docker_image.kms[0].image_id
-  platform = local.is_nethsm ? "linux/amd64" : null
-  restart  = "unless-stopped"
-  user     = "65532:65532"
-
-  env = local.kms_env
-
+  backend       = var.container_backend
+  name          = "cosmian"
+  image         = module.kms_image[0].image_id
+  platform      = local.is_nethsm ? "linux/amd64" : null
+  restart       = "unless-stopped"
+  user          = "65532:65532"
+  env           = local.kms_env
   security_opts = ["no-new-privileges:true"]
+  capabilities  = { drop = ["ALL"] }
+  networks      = [{ name = local.network }]
+  labels        = local.traefik_labels
 
-  capabilities { drop = ["ALL"] }
+  volumes = [for k, path in local.volumes : {
+    volume_name    = module.kms_volume[k].name
+    container_path = path
+  }]
 
-  networks_advanced {
-    name = local.network
-  }
+  uploads = concat(
+    [for f in nonsensitive(keys(local.certs)) : {
+      file    = "/certs/${f}"
+      content = local.certs[f]
+    }],
+    [{ file = "/opt/kms.toml", content = local.kms_config }],
+    local.is_nethsm ? [{ file = "/etc/nitrokey/p11nethsm.conf", content = local.nethsm_pkcs11_conf }] : [],
+  )
 
-  dynamic "volumes" {
-    for_each = local.volumes
-    content {
-      volume_name    = docker_volume.kms[volumes.key].name
-      container_path = volumes.value
-    }
-  }
-
-  dynamic "labels" {
-    for_each = local.traefik_labels
-    content {
-      label = labels.key
-      value = labels.value
-    }
-  }
-
-  dynamic "upload" {
-    for_each = toset(nonsensitive(keys(local.certs)))
-    content {
-      file    = "/certs/${upload.value}"
-      content = local.certs[upload.value]
-    }
-  }
-
-  upload {
-    file    = "/opt/kms.toml"
-    content = local.kms_config
-  }
-
-  dynamic "upload" {
-    for_each = local.is_nethsm ? [1] : []
-    content {
-      file    = "/etc/nitrokey/p11nethsm.conf"
-      content = local.nethsm_pkcs11_conf
-    }
-  }
-
-  healthcheck {
+  healthcheck = {
     test         = ["CMD-SHELL", "openssl s_client -connect 127.0.0.1:5696 -cert /pki/client.pem -key /pki/client.key -CAfile /pki/ca.pem -verify_return_error </dev/null >/dev/null 2>&1"]
     start_period = "60s"
     interval     = "5s"
@@ -257,71 +206,64 @@ resource "docker_container" "kms" {
 
 # MARK: - NetHSM test instance
 
-resource "docker_image" "nethsm" {
-  count = local.deploy_nethsm ? 1 : 0
+module "nethsm_image" {
+  count  = local.deploy_nethsm ? 1 : 0
+  source = "../../container/image"
 
+  backend  = var.container_backend
   name     = "nitrokey/nethsm:${var.nethsm_image_tag}"
   platform = "linux/amd64"
 }
 
-resource "docker_image" "nethsm_provisioner" {
-  count = local.deploy_nethsm ? 1 : 0
+module "nethsm_provisioner_image" {
+  count  = local.deploy_nethsm ? 1 : 0
+  source = "../../container/image"
 
-  name = "curlimages/curl:${var.nethsm_provisioner_image_tag}"
+  backend = var.container_backend
+  name    = "curlimages/curl:${var.nethsm_provisioner_image_tag}"
 }
 
-resource "docker_volume" "nethsm" {
-  count = local.deploy_nethsm ? 1 : 0
+module "nethsm_volume" {
+  count  = local.deploy_nethsm ? 1 : 0
+  source = "../../container/volume"
 
-  name = "cosmian-nethsm-data"
-
-  lifecycle {
-    prevent_destroy = true # the NetHSM's keys and users
-  }
+  backend = var.container_backend
+  name    = "cosmian-nethsm-data"
 }
 
 # Test image: its capability and user needs are unverified, so it is not hardened.
-resource "docker_container" "nethsm" {
+module "nethsm" {
   count      = local.deploy_nethsm ? 1 : 0
+  source     = "../../container/run"
   depends_on = [terraform_data.checks]
 
+  backend  = var.container_backend
   name     = "nethsm"
-  image    = docker_image.nethsm[0].image_id
+  image    = module.nethsm_image[0].image_id
   platform = "linux/amd64"
   restart  = "unless-stopped"
-
-  networks_advanced {
-    name    = local.network
-    aliases = ["nethsm"]
-  }
-
-  ports {
-    internal = 8443
-    external = var.nethsm_port
-    ip       = "127.0.0.1"
-  }
-
-  volumes {
-    volume_name    = docker_volume.nethsm[0].name
-    container_path = "/data"
-  }
+  networks = [{ name = local.network, aliases = ["nethsm"] }]
+  ports    = [{ internal = 8443, external = var.nethsm_port, ip = "127.0.0.1" }]
+  volumes  = [{ volume_name = module.nethsm_volume[0].name, container_path = "/data" }]
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 }
 
 # Provisions the NetHSM, then stays up to unlock it after every restart.
-resource "docker_container" "nethsm_provisioner" {
+module "nethsm_provisioner" {
   count      = local.deploy_nethsm ? 1 : 0
-  depends_on = [docker_container.nethsm]
+  source     = "../../container/run"
+  depends_on = [module.nethsm]
 
+  backend       = var.container_backend
   name          = "nethsm-provisioner"
-  image         = docker_image.nethsm_provisioner[0].image_id
+  image         = module.nethsm_provisioner_image[0].image_id
   restart       = "unless-stopped"
   security_opts = ["no-new-privileges:true"]
   command       = ["/bin/sh", "/provision.sh"]
-
-  capabilities { drop = ["ALL"] }
+  capabilities  = { drop = ["ALL"] }
+  networks      = [{ name = local.network }]
 
   env = [
     "NETHSM_URL=https://nethsm:8443",
@@ -331,17 +273,12 @@ resource "docker_container" "nethsm_provisioner" {
     "NETHSM_OPERATOR_PASSPHRASE=${try(var.nethsm.operator_passphrase, "")}",
   ]
 
-  networks_advanced { name = local.network }
-
-  upload {
-    file    = "/provision.sh"
-    content = file("${path.module}/files/cosmian-provision.sh")
-  }
+  uploads = [{ file = "/provision.sh", content = file("${path.module}/files/cosmian-provision.sh") }]
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 
-  healthcheck {
+  healthcheck = {
     test         = ["CMD-SHELL", "test -f /tmp/provisioned && curl -kfsS https://nethsm:8443/api/v1/health/ready"]
     start_period = "60s"
     interval     = "5s"

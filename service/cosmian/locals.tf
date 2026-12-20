@@ -35,7 +35,7 @@ locals {
   } : {}
 
   # Reading the resource's name makes containers wait for a created network.
-  network = try(docker_network.this[0].name, var.network_name)
+  network = try(module.network[0].name, var.network_name)
 
   kms_config = templatefile("${path.module}/files/kms.toml.tftpl", {
     public_url  = var.domain_name == null ? null : "https://kms.${var.domain_name}"

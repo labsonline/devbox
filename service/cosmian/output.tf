@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 output "container_name" {
-  value = one(docker_container.kms[*].name)
+  value = one(module.kms[*].name)
 }
 
 output "network_name" {
@@ -16,13 +16,13 @@ output "server_url" {
 output "api_url" {
   description = "KMS REST and KMIP-over-HTTPS endpoint on the Docker host."
   value       = local.kms ? "https://localhost:9998" : null
-  depends_on  = [docker_container.kms]
+  depends_on  = [module.kms]
 }
 
 output "auth_url" {
   description = "Authentication server admin API, on the Docker host only."
   value       = local.kms ? "https://localhost:8443" : null
-  depends_on  = [docker_container.auth]
+  depends_on  = [module.auth]
 }
 
 output "nethsm" {
@@ -32,5 +32,5 @@ output "nethsm" {
     host_address      = local.nethsm_hostport
     operator_username = local.nethsm_username
   } : null
-  depends_on = [docker_container.nethsm_provisioner]
+  depends_on = [module.nethsm_provisioner]
 }
