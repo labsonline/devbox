@@ -1,0 +1,74 @@
+# service/netbird
+
+**Module:** `service/netbird`
+**Source:** `git::https://github.com/labsonline/devbox.git//service/netbird?ref=main`
+**Requires:** Terraform >= 1.4; `external` ~> 2.3; `docker` ~> 4.7
+
+## Description
+
+Runs a self-hosted [NetBird](https://netbird.io/) management stack: the combined server (management, signal and relay) and the dashboard, served at `vpn.<domain_name>` through [Traefik](../traefik/README.md). A setup container writes the server configuration into a named volume before the server starts. STUN listens on `stun_port` over UDP.
+
+By default the store encryption key is the `encryption_key` input. With the opt-in `nethsm` object, the key is instead wrapped by an AES key held on a NetHSM, so its plaintext never reaches the state, the uploaded configuration or a disk.
+
+## Usage
+
+```hcl
+module "netbird" {
+  source = "git::https://github.com/labsonline/devbox.git//service/netbird?ref=main"
+
+  domain_name    = "sandbox.example.com"
+  subnet         = "172.30.0.0/24"
+  network_label  = "com.example.netbird"
+  auth_secret    = var.auth_secret
+  encryption_key = var.encryption_key
+}
+```
+
+Generate the secrets once, for example `openssl rand -base64 32`, and keep them in `TF_VAR_auth_secret` and `TF_VAR_encryption_key`.
+
+## Inputs
+
+| Name                  | Type     | Default      | Required | Description                                                                                                                                                                                                                                                                               |
+| --------------------- | -------- | ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain_name`         | `string` | -            | Yes      | Base domain. NetBird is served at `vpn.<domain_name>`.                                                                                                                                                                                                                                    |
+| `auth_secret`         | `string` | -            | Yes      | Shared secret for the relay authentication. Sensitive. Sensitive.                                                                                                                                                                                                                         |
+| `encryption_key`      | `string` | `null`       | No       | base64 of 32 bytes. Changing it orphans the existing store. Sensitive.                                                                                                                                                                                                                    |
+| `nethsm`              | `object` | `null`       | No       | Opt-in: keep the store encryption key wrapped by an AES key on a NetHSM. Fields: `address`, `ca_cert`, `insecure`, operator and administrator credentials, `key_id` (default `netbird-store`, created when missing). With this set, `encryption_key` is not needed. Sensitive. Sensitive. |
+| `server_image_tag`    | `string` | `"0.85.1"`   | No       | NetBird server image tag.                                                                                                                                                                                                                                                                 |
+| `dashboard_image_tag` | `string` | `"v2.102.1"` | No       | NetBird dashboard image tag.                                                                                                                                                                                                                                                              |
+| `network_name`        | `string` | `"netbird"`  | No       | Name of the Docker network that NetBird and Traefik share.                                                                                                                                                                                                                                |
+| `network_label`       | `string` | -            | Yes      | Value of the `network_label` label on the Docker network, so Traefik can find it.                                                                                                                                                                                                         |
+| `subnet`              | `string` | -            | Yes      | Subnet of the network. Traefik takes host number 10.                                                                                                                                                                                                                                      |
+| `stun_port`           | `number` | `3478`       | No       | UDP port of the STUN server, published on the host.                                                                                                                                                                                                                                       |
+| `container_backend`   | `string` | `"docker"`   | No       | Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS).                                                                                                                                                                                                       |
+
+## Outputs
+
+| Name             | Description                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- |
+| `management_url` | URL of the management API, `https://vpn.<domain_name>`.                                                        |
+| `dashboard_url`  | URL of the dashboard.                                                                                          |
+| `network_name`   | Name of the Docker network.                                                                                    |
+| `trusted_proxy`  | Address Traefik must use on the NetBird network.                                                               |
+| `traefik_routes` | Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend. |
+
+## Resources Created
+
+- `data.external.network` (data source)
+- `terraform_data.checks`
+- `module.setup_image`
+- `module.server_image`
+- `module.server_hsm_image`
+- `module.dashboard_image`
+- `module.network`
+- `module.data_volume`
+- `module.setup`
+- `module.hsm_init`
+- `module.server`
+- `module.dashboard`
+
+## Notes
+
+- Changing `encryption_key` orphans the existing store. Treat it as fixed once the server has started.
+- Traefik takes host number 10 of `subnet`. Pass `trusted_proxy` to the Traefik module as `netbird_address`, and `network_name` as `netbird_network`.
+- The module does not create setup keys or peers. Log in at the dashboard to create them.
