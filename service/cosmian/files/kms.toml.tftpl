@@ -15,6 +15,9 @@ hsm_slot = [@HSM_SLOT@]
 hsm_password = ['@TOKEN_PIN@']
 %{ if kek_enabled ~}
 key_encryption_key = "@KEK@"
+%{ if kek_wrap_algorithm != null ~}
+key_encryption_key_wrapping_algorithm = "${kek_wrap_algorithm}"
+%{ endif ~}
 %{ endif ~}
 
 [db]

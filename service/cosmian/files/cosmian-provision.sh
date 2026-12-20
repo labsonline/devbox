@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 #
-# Provision the NetHSM test instance of config/cosmian/compose.yml, create its
+# Provision the NetHSM test instance, create its
 # keys, then keep it unlocked: a provisioned NetHSM starts Locked after every
 # restart. POSIX sh: it runs in the curl image, which has no bash.
 # Passphrases must not contain quotes or backslashes (they are embedded in JSON).
@@ -57,7 +57,7 @@ unlock_if_locked() {
 JSON
 }
 
-# The compose healthcheck reads this marker.
+# The container healthcheck reads this marker.
 ready=/tmp/provisioned
 rm -f "${ready}"
 

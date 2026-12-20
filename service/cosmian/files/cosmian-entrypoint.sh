@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 #
 # Start Cosmian KMS with an HSM behind it. This is the entrypoint of the images built
-# by config/cosmian/Dockerfile, which sets HSM_MODE:
+# from the Dockerfile next to it, which sets HSM_MODE:
 #   softhsm  init a SoftHSM2 token, create an AES key-encryption key (KEK) inside it
 #            over KMIP, then run the KMS with that KEK so every stored key is wrapped
 #            by it at rest. The slot and the KEK id persist in /state.
@@ -27,7 +27,6 @@ fi
 : "${TOKEN_LABEL:=seal-test}"
 : "${PKI_P12_PASSWORD:?PKI_P12_PASSWORD is not set}"
 : "${COSMIAN_KEK:=}"
-: "${KEK_WRAP_ALG:=}"
 # openssl reads the password from the environment, not from its arguments.
 export PKI_P12_PASSWORD
 hsm_admin="admin"
@@ -182,8 +181,8 @@ if [[ ${HSM_MODE} == softhsm ]]; then
       echo "error: the KMS did not open ${KMIP_PORT}" >&2; exit 1
     }
     kek_id="hsm::${slot}::master-kek"
-    KMIP_HOST=127.0.0.1 KMIP_PORT=${KMIP_PORT} KMIP_CLIENT_CERT=/pki/client.pem KMIP_CLIENT_KEY=/pki/client.key \
-      KMIP_CA_CERT=/pki/ca.pem /opt/venv/bin/python /opt/kmip_probe.py create-hsm "${kek_id}"
+    KMIP_CLIENT_CERT=/pki/client.pem KMIP_CLIENT_KEY=/pki/client.key KMIP_CA_CERT=/pki/ca.pem \
+      python3 /opt/create_kek.py "${kek_id}"
     kill "${kms_pid}" 2>/dev/null || true
     for ((i = 0; i < 10; i++)); do
       kill -0 "${kms_pid}" 2>/dev/null || break
@@ -198,7 +197,6 @@ fi
 
 if [[ -n ${kek} ]]; then
   log "key_encryption_key: ${kek}"
-  [[ -n ${KEK_WRAP_ALG} ]] && kms_args+=(--key-encryption-key-wrapping-algorithm "${KEK_WRAP_ALG}")
   kms_args+=("${kek}")
 else
   log "no key-encryption key configured: stored keys are not wrapped by the HSM"

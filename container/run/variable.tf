@@ -108,13 +108,32 @@ variable "labels" {
 }
 
 variable "uploads" {
-  description = "Files placed in the container before it starts."
+  description = <<-EOT
+    Files placed in the container before it starts.
+      - executable: mode 0755 instead of 0644.
+      - mode: an octal mode such as 0600 (keys), overriding executable. Apple backend only.
+      - owner: "uid:gid" of the file. Apple backend only.
+    The Docker provider's upload block takes neither mode nor owner, so on Docker a file is
+    root-owned and 0644 (0755 when executable): keep secrets in a volume or an env var there.
+  EOT
   type = list(object({
     file       = string
     content    = string
     executable = optional(bool)
+    mode       = optional(string)
+    owner      = optional(string)
   }))
   default = []
+
+  validation {
+    condition     = alltrue([for u in var.uploads : u.mode == null || can(regex("^0?[0-7]{3,4}$", u.mode))])
+    error_message = "upload mode must be octal such as 0600."
+  }
+
+  validation {
+    condition     = alltrue([for u in var.uploads : u.owner == null || can(regex("^[0-9]+:[0-9]+$", u.owner))])
+    error_message = "upload owner must be uid:gid (numbers)."
+  }
 }
 
 variable "healthcheck" {
@@ -139,9 +158,16 @@ variable "attach" {
   default = null
 }
 
+variable "image_revision" {
+  description = "The image module's image_revision output. On the apple backend a rebuilt image keeps its reference, so this is what makes the container run the new one."
+  type        = string
+  default     = null
+}
+
 variable "wait" {
-  type    = bool
-  default = null
+  description = "Wait for the container to be running and healthy before finishing. Defaults to true."
+  type        = bool
+  default     = null
 }
 
 variable "wait_timeout" {

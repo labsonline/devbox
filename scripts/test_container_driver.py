@@ -3,8 +3,12 @@
 """Unit tests for container-driver.py: argument building only, no container CLI."""
 
 import importlib.util
+import json
+import stat
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _path = Path(__file__).with_name("container-driver.py")
 _spec = importlib.util.spec_from_file_location("container_driver", _path)
@@ -147,6 +151,201 @@ class Staging(unittest.TestCase):
                 stat.S_IMODE((tree / "etc/app/a.conf").stat().st_mode), 0o600
             )
             self.assertEqual((tree / "etc/app/a.conf").read_bytes(), b"x")
+
+
+def done(returncode=0, stdout="", stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+class FakeCli:
+    """Stands in for `cli`: records calls, answers from a table keyed by the first words."""
+
+    def __init__(self, answers=None):
+        self.calls = []
+        self.answers = answers or {}
+
+    def __call__(self, *args, check=True, quiet=False):
+        self.calls.append(args)
+        for prefix, result in self.answers.items():
+            if args[: len(prefix)] == prefix:
+                if check and result.returncode != 0:
+                    raise SystemExit(result.returncode)
+                return result
+        return done()
+
+    def ran(self, *prefix):
+        return any(call[: len(prefix)] == prefix for call in self.calls)
+
+
+class EnvFile(unittest.TestCase):
+    def test_env_goes_in_a_private_file_not_in_arguments(self):
+        spec = {"name": "web", "hash": "h", "env": {"B": "2", "A": 'q"=x'}}
+        with driver.env_file_for(spec) as path:
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(path.read_text(), 'A=q"=x\nB=2\n')
+            args = driver.run_args(spec, "img:1", True, path)
+        self.assertEqual(args[args.index("--env-file") + 1], str(path))
+        self.assertNotIn("-e", args)
+        self.assertFalse(path.exists())
+
+    def test_no_env_means_no_file(self):
+        with driver.env_file_for({"name": "web"}) as path:
+            self.assertIsNone(path)
+
+    def test_newline_in_a_value_is_refused(self):
+        with self.assertRaises(SystemExit):
+            with driver.env_file_for({"name": "web", "env": {"A": "x\ny"}}):
+                pass
+
+
+class Durations(unittest.TestCase):
+    def test_bad_durations_raise_value_error(self):
+        for bad in ("10", "s", "5x", "1..2s"):
+            with self.assertRaises(ValueError, msg=bad):
+                driver.parse_duration(bad, 0)
+
+    def test_wait_healthy_reports_a_bad_duration_cleanly(self):
+        spec = {
+            "name": "web",
+            "wait_timeout": "soon",
+            "healthcheck": {"test": ["CMD", "true"]},
+        }
+        with self.assertRaises(SystemExit) as raised:
+            driver.wait_healthy(spec)
+        self.assertEqual(raised.exception.code, 2)
+
+
+class DerivedImages(unittest.TestCase):
+    def test_tag_changes_with_the_base_image_and_platform(self):
+        base = {"image": "a:1", "uploads": [{"target": "/x"}]}
+        tag = driver.derived_image_tag("web", base)
+        self.assertNotEqual(
+            tag, driver.derived_image_tag("web", {**base, "image": "a:2"})
+        )
+        self.assertNotEqual(
+            tag, driver.derived_image_tag("web", {**base, "platform": "linux/amd64"})
+        )
+        self.assertEqual(tag, driver.derived_image_tag("web", dict(base)))
+
+    def test_old_derived_images_are_pruned(self):
+        listing = json.dumps(
+            [
+                {"configuration": {"name": "docker.io/library/tf-web:old"}},
+                {"configuration": {"name": "tf-web:keep"}},
+                {"configuration": {"name": "tf-webby:other"}},
+            ]
+        )
+        fake = FakeCli({("image", "list"): done(stdout=listing)})
+        with mock.patch.object(driver, "cli", fake):
+            driver.prune_derived_images("web", keep="tf-web:keep")
+        self.assertTrue(fake.ran("image", "delete", "docker.io/library/tf-web:old"))
+        self.assertFalse(fake.ran("image", "delete", "tf-web:keep"))
+        self.assertFalse(fake.ran("image", "delete", "tf-webby:other"))
+
+
+class Converge(unittest.TestCase):
+    def test_volume_owner_is_repaired_when_it_exists(self):
+        fake = FakeCli({("volume", "inspect"): done(stdout='[{"name": "v"}]')})
+        spec = {"name": "v", "owner": "65532:65532", "chown_image": "img:1"}
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_volume(spec)
+        self.assertFalse(fake.ran("volume", "create"))
+        self.assertTrue(fake.ran("run", "--rm"))
+
+    def test_network_is_created_only_when_missing(self):
+        fake = FakeCli({("network", "inspect"): done(stdout='[{"name": "n"}]')})
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_network({"name": "n"})
+        self.assertFalse(fake.ran("network", "create"))
+        fake = FakeCli({("network", "inspect"): done(returncode=1)})
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_network({"name": "n", "subnet": "192.0.2.0/24"})
+        self.assertTrue(fake.ran("network", "create", "--subnet", "192.0.2.0/24"))
+
+    def test_matching_running_container_is_kept(self):
+        spec = {"name": "web", "image": "img:1", "wait": False}
+        digest = driver.spec_hash({k: v for k, v in spec.items()})
+        entry = {
+            "status": "running",
+            "configuration": {"labels": {driver.HASH_LABEL: digest}},
+        }
+        fake = FakeCli({("inspect", "web"): done(stdout=json.dumps([entry]))})
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_container(dict(spec))
+        self.assertFalse(fake.ran("run"))
+
+    def test_changed_container_is_replaced(self):
+        entry = {
+            "status": "running",
+            "configuration": {"labels": {driver.HASH_LABEL: "stale"}},
+        }
+        fake = FakeCli({("inspect", "web"): done(stdout=json.dumps([entry]))})
+        with mock.patch.object(driver, "cli", fake):
+            driver.ensure_container(
+                {"name": "web", "image": "img:1", "wait": False, "env": {"K": "v"}}
+            )
+        self.assertTrue(fake.ran("stop", "web"))
+        run = next(call for call in fake.calls if call[0] == "run")
+        self.assertIn("--env-file", run)
+        self.assertNotIn("K=v", run)
+
+    def test_wait_false_skips_the_health_wait(self):
+        fake = FakeCli()
+        with mock.patch.object(driver, "cli", fake):
+            driver.wait_healthy(
+                {"name": "web", "wait": False, "healthcheck": {"test": ["CMD", "true"]}}
+            )
+        self.assertEqual(fake.calls, [])
+
+    def test_exited_container_fails_fast(self):
+        entry = {"status": "stopped"}
+        fake = FakeCli(
+            {
+                ("exec",): done(returncode=1),
+                ("inspect", "web"): done(stdout=json.dumps([entry])),
+            }
+        )
+        spec = {
+            "name": "web",
+            "wait_timeout": "60s",
+            "healthcheck": {"test": ["CMD", "true"], "interval": "1s"},
+        }
+        with mock.patch.object(driver, "cli", fake), mock.patch.object(
+            driver.time, "sleep"
+        ):
+            with self.assertRaises(SystemExit):
+                driver.wait_healthy(spec)
+
+    def test_healthy_container_returns(self):
+        fake = FakeCli({("exec",): done()})
+        spec = {"name": "web", "healthcheck": {"test": ["CMD", "true"]}}
+        with mock.patch.object(driver, "cli", fake), mock.patch.object(
+            driver.time, "sleep"
+        ):
+            driver.wait_healthy(spec)
+
+    def test_destroy_skips_a_missing_network(self):
+        fake = FakeCli({("network", "inspect"): done(returncode=1)})
+        with mock.patch.object(driver, "cli", fake):
+            driver.destroy("network", {"name": "n"})
+        self.assertFalse(fake.ran("network", "delete"))
+
+    def test_destroy_fails_when_the_delete_fails(self):
+        fake = FakeCli(
+            {
+                ("network", "inspect"): done(stdout='[{"name": "n"}]'),
+                ("network", "delete"): done(returncode=1, stderr="in use"),
+            }
+        )
+        with mock.patch.object(driver, "cli", fake):
+            with self.assertRaises(SystemExit):
+                driver.destroy("network", {"name": "n"})
+
+
+class Uploads(unittest.TestCase):
+    def test_upload_without_owner_has_no_chown(self):
+        text = driver.dockerfile("img:1", [{"target": "/b", "uid": None, "gid": None}])
+        self.assertEqual(text.splitlines(), ["FROM img:1", "COPY t0/ /"])
 
 
 if __name__ == "__main__":

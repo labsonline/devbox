@@ -3,15 +3,14 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 #
-# Cosmian KMS with an HSM behind it, for the profiles in compose.yml. The upstream
-# image is a minimal rootfs with no package manager, so this takes a Debian base,
-# copies the KMS binary and its OpenSSL files over, and adds the HSM's PKCS#11
-# library per target:
+# Cosmian KMS with an HSM behind it, built by the service/cosmian Terraform module with
+# this directory as the build context. The upstream image is a minimal rootfs with no
+# package manager, so this takes a Debian base, copies the KMS binary and its OpenSSL
+# files over, and adds the HSM's PKCS#11 library per target:
 #   softhsm  SoftHSM2 from Debian (runs on arm64 and amd64)
 #   nethsm   the NetHSM PKCS#11 library as /lib/libkmshsm.so (amd64 only)
-# The build needs two named contexts, set in compose.yml: `scripts` and `tools`.
-# Development use: PyKMIP is only the client that creates the HSM key-encryption
-# key on first start.
+# The image's Python 3 only runs create_kek.py, which creates the HSM key-encryption
+# key on first start through the KMS's KMIP JSON API.
 
 ARG COSMIAN_IMAGE_TAG=5.30.0
 # checkov:skip=CKV_DOCKER_7
@@ -21,22 +20,20 @@ FROM debian:trixie-20261123-slim AS base
 
 # checkov:skip=CKV_DOCKER_9
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates openssl python3 python3-venv \
+ && apt-get install -y --no-install-recommends ca-certificates openssl python3 \
  && rm -rf /var/lib/apt/lists/* \
- && python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir pykmip==0.11.0 \
  && groupadd --system --gid 65532 nonroot \
  && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /var/lib/cosmian-kms nonroot \
  && install -d -o 65532 -g 65532 /pki /state /var/lib/cosmian-kms
 
 COPY --from=kms /bin/cosmian_kms /usr/local/bin/cosmian_kms
 COPY --from=kms /usr/local/cosmian /usr/local/cosmian
-COPY kmip_probe.py /opt/kmip_probe.py
+COPY create_kek.py /opt/create_kek.py
 COPY --chmod=0755 cosmian-entrypoint.sh /usr/local/bin/cosmian-start
 RUN cosmian_kms --version
 
 WORKDIR /var/lib/cosmian-kms
-# Health is checked by compose.
+# Health is checked by the module, not by the image.
 HEALTHCHECK NONE
 ENTRYPOINT ["/usr/local/bin/cosmian-start"]
 

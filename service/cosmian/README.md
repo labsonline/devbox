@@ -2,7 +2,7 @@
 
 **Module:** `service/cosmian`
 **Source:** `git::https://github.com/labsonline/devbox.git//service/cosmian?ref=main`
-**Requires:** Terraform >= 1.4; `external` ~> 2.3; `tls` ~> 4.0; `docker` ~> 4.7
+**Requires:** Terraform >= 1.5; `external` ~> 2.3; `tls` ~> 4.0; `docker` ~> 4.7
 
 ## Description
 
@@ -82,6 +82,7 @@ module "cosmian" {
 | Name             | Description                                                                                                    |
 | ---------------- | -------------------------------------------------------------------------------------------------------------- |
 | `container_name` | Name of the KMS container, null when `kms_enabled` is false.                                                   |
+| `unsupported`    | Settings the container backend cannot honour (empty on Docker); see the container/run module.                  |
 | `network_name`   | Name of the Docker network the services share.                                                                 |
 | `server_url`     | Public URL `https://kms.<domain_name>`, null without `domain_name`.                                            |
 | `api_url`        | KMS REST and KMIP-over-HTTPS endpoint on the Docker host.                                                      |
@@ -112,8 +113,14 @@ module "cosmian" {
 ## Notes
 
 - Preconditions fail the plan early: `tls` and `p12_password` are required with the KMS, `token_pin` with SoftHSM2, `nethsm` with the NetHSM backend or test instance, and the test instance needs `nethsm.insecure` or `nethsm.sha256_fingerprints` because its certificate is self-signed.
+- `token_pin`, `p12_password` and the NetHSM passphrases are written into the KMS configuration, so they must be printable characters without quotes, backslashes or spaces; the module checks this at plan time.
 - The SoftHSM2 token PIN is fixed once the token exists. Changing `token_pin` later does not re-initialise the token.
 - The KMS, authentication and NetHSM data live in named volumes with `prevent_destroy`. `terraform destroy` stops at them on purpose; see the runbook's teardown section.
 - Password login comes from the authentication server, not from Traefik: Traefik passes the TLS through unchanged. The server's own certificate is `tls.auth_cert`.
 - The authentication server's admin API (`auth_url`) and the KMS API (`api_url`) are published on the Docker host only.
+- On the first start of the SoftHSM2 variant the entrypoint runs the KMS once and creates the key-encryption key `hsm::<slot>::master-kek` inside the HSM through the KMS's KMIP JSON API (`POST /kmip/2_1`, with the `admin` client certificate), using `files/create_kek.py` on the image's Python 3 and the standard library. It first looks the key up, so an interrupted first start can be repeated. The request shape follows the Cosmian KMS documentation; the existence lookup has not been run against a live KMS.
+- `nethsm.kek_wrap_alg` becomes `key_encryption_key_wrapping_algorithm` in the rendered `kms.toml`.
+- The `unsupported` output repeats the container module's list of settings the Apple backend dropped.
+- The Traefik entrypoints and the `cosmian@file` transport used by the routes are defined by the [Traefik module](../traefik/README.md); without it the KMS is reachable only on the Docker host ports.
+- The KEK client has unit tests against a fake server: `uv run python -m unittest discover -s service/cosmian/files` from the repository root.
 - On the Apple backend the module hands its Traefik labels to the [Traefik module](../traefik/README.md) through `traefik_routes`, because Apple's `container` has no Docker label discovery.

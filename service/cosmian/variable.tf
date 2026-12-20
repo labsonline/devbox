@@ -27,17 +27,27 @@ variable "tls" {
 }
 
 variable "token_pin" {
-  description = "SoftHSM2 token PIN. Required when hsm_backend is softhsm2; fixed once the token exists."
+  description = "SoftHSM2 token PIN. Required when hsm_backend is softhsm2; fixed once the token exists. 6 to 255 printable characters without quotes, backslashes or spaces, because the PIN is written into the KMS configuration and the softhsm2-util arguments."
   type        = string
   default     = null
   sensitive   = true
+
+  validation {
+    condition     = var.token_pin == null || can(regex("^[!#-&(-\\[\\]-~]{6,255}$", nonsensitive(var.token_pin)))
+    error_message = "token_pin must be 6 to 255 printable characters without quotes, backslashes or spaces."
+  }
 }
 
 variable "p12_password" {
-  description = "Password of the PKCS#12 bundles. Required when kms_enabled."
+  description = "Password of the PKCS#12 bundles. Required when kms_enabled. 6 to 255 printable characters without quotes, backslashes or spaces, because it is written into the KMS configuration."
   type        = string
   default     = null
   sensitive   = true
+
+  validation {
+    condition     = var.p12_password == null || can(regex("^[!#-&(-\\[\\]-~]{6,255}$", nonsensitive(var.p12_password)))
+    error_message = "p12_password must be 6 to 255 printable characters without quotes, backslashes or spaces."
+  }
 }
 
 variable "hsm_backend" {
@@ -106,6 +116,19 @@ variable "nethsm" {
   })
   default   = null
   sensitive = true
+
+  validation {
+    condition = var.nethsm == null || alltrue([
+      for s in compact([var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase, var.nethsm.unlock_passphrase]) :
+      can(regex("^[!#-&(-\\[\\]-~]{10,255}$", nonsensitive(s)))
+    ])
+    error_message = "NetHSM passphrases must be 10 to 255 printable characters without quotes, backslashes or spaces."
+  }
+
+  validation {
+    condition     = var.nethsm == null || try(can(regex("^[a-z0-9-]+$", nonsensitive(var.nethsm.kek_wrap_alg))), true)
+    error_message = "nethsm.kek_wrap_alg must be a kebab-case algorithm name such as rsa-oaep-sha256."
+  }
 }
 
 variable "domain_name" {

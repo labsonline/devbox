@@ -41,6 +41,8 @@ locals {
     public_url  = var.domain_name == null ? null : "https://kms.${var.domain_name}"
     hsm_model   = local.hsm_model
     kek_enabled = local.kek_enabled
+    # Only an RSA key on the NetHSM wraps with a chosen algorithm; the SoftHSM2 key is AES.
+    kek_wrap_algorithm = local.nethsm_kek_wrap
   })
 
   # SoftHSM2 keeps its token in a volume; the NetHSM holds its own state.
@@ -58,7 +60,6 @@ locals {
     local.is_nethsm ? concat(
       ["NETHSM_OPERATOR_PASSPHRASE=${try(var.nethsm.operator_passphrase, "")}"],
       local.nethsm_kek == null ? [] : ["COSMIAN_KEK=${local.nethsm_kek}"],
-      local.nethsm_kek_wrap == null ? [] : ["KEK_WRAP_ALG=${local.nethsm_kek_wrap}"],
     ) : var.token_pin == null ? [] : ["TOKEN_PIN=${var.token_pin}"],
   )
 

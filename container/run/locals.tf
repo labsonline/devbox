@@ -19,17 +19,19 @@ locals {
   env_map = { for e in coalesce(var.env, []) : split("=", e)[0] => substr(e, length(split("=", e)[0]) + 1, -1) }
 
   spec = {
-    name       = var.name
-    image      = var.image
-    platform   = var.platform
-    command    = coalesce(var.command, [])
-    entrypoint = coalesce(var.entrypoint, [])
-    env        = local.env_map
-    user       = var.user
-    cap_add    = try(coalesce(var.capabilities.add, []), [])
-    cap_drop   = try(coalesce(var.capabilities.drop, []), [])
-    read_only  = coalesce(var.read_only, false)
-    tmpfs      = [for path, options in coalesce(var.tmpfs, {}) : options == "" ? path : "${path}:${options}"]
+    name  = var.name
+    image = var.image
+    # Part of the spec, so a rebuilt image changes the hash the driver compares.
+    image_revision = var.image_revision
+    platform       = var.platform
+    command        = coalesce(var.command, [])
+    entrypoint     = coalesce(var.entrypoint, [])
+    env            = local.env_map
+    user           = var.user
+    cap_add        = try(coalesce(var.capabilities.add, []), [])
+    cap_drop       = try(coalesce(var.capabilities.drop, []), [])
+    read_only      = coalesce(var.read_only, false)
+    tmpfs          = [for path, options in coalesce(var.tmpfs, {}) : options == "" ? path : "${path}:${options}"]
     volumes = [for v in var.volumes : {
       source    = coalesce(v.volume_name, v.host_path)
       target    = v.container_path
@@ -46,10 +48,13 @@ locals {
     uploads = [for u in var.uploads : {
       target      = u.file
       content_b64 = base64encode(u.content)
-      mode        = coalesce(u.executable, false) ? "0755" : "0644"
+      mode        = u.mode != null ? u.mode : (coalesce(u.executable, false) ? "0755" : "0644")
+      uid         = u.owner == null ? null : tonumber(split(":", u.owner)[0])
+      gid         = u.owner == null ? null : tonumber(split(":", u.owner)[1])
     }]
     healthcheck  = var.healthcheck
     must_run     = coalesce(var.must_run, true)
+    wait         = coalesce(var.wait, true)
     wait_timeout = "${coalesce(var.wait_timeout, 300)}s"
   }
 }

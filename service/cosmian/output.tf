@@ -5,6 +5,11 @@ output "container_name" {
   value = one(module.kms[*].name)
 }
 
+output "unsupported" {
+  description = "Settings the container backend cannot honour (empty on Docker); see the container/run module."
+  value       = try(module.kms[0].unsupported, [])
+}
+
 output "network_name" {
   value = local.network
 }

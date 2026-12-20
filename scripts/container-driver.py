@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ import subprocess  # nosec B404 - the driver's whole job is running the containe
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -39,15 +41,28 @@ def spec_hash(spec: dict[str, Any]) -> str:
 
 
 def derived_image_tag(name: str, spec: dict[str, Any]) -> str:
-    """Tag of the image that carries the uploads of a container."""
-    return f"tf-{name}:{spec_hash(spec['uploads'])}"
+    """Tag of the image that carries the uploads of a container.
+
+    The base image and platform are part of the hash: a new base must rebuild the
+    derived image even when the uploads are unchanged.
+    """
+    key = {
+        "image": spec["image"],
+        "platform": spec.get("platform"),
+        "uploads": spec["uploads"],
+    }
+    return f"tf-{name}:{spec_hash(key)}"
 
 
 def dockerfile(base: str, uploads: list[dict[str, Any]]) -> str:
     """Dockerfile that copies every upload over `base`; works for distroless images."""
     lines = [f"FROM {base}"]
     for index, upload in enumerate(uploads):
-        owner = f" --chown={upload['uid']}:{upload['gid']}" if "uid" in upload else ""
+        owner = (
+            f" --chown={upload['uid']}:{upload['gid']}"
+            if upload.get("uid") is not None
+            else ""
+        )
         # Each upload is staged as a tree rooted at `/`, so modes come from the context
         # (a `--chmod` would also be applied to the parent directories it creates).
         lines.append(f"COPY{owner} t{index}/ /")
@@ -63,8 +78,17 @@ def network_arg(network: dict[str, Any], container: str = "") -> str:
     return ",".join([network["name"], *[f"alias={alias}" for alias in aliases]])
 
 
-def run_args(spec: dict[str, Any], image: str, detach: bool) -> list[str]:
-    """Arguments for `container run` (after the executable name)."""
+def run_args(
+    spec: dict[str, Any],
+    image: str,
+    detach: bool,
+    env_file: Path | None = None,
+) -> list[str]:
+    """Arguments for `container run` (after the executable name).
+
+    Environment values may be secrets, so they go in `env_file` (see `env_file_for`)
+    instead of `-e` arguments that every local user can read in the process list.
+    """
     args = ["run", "--name", spec["name"], "-l", f"{HASH_LABEL}={spec['hash']}"]
     args += ["-d"] if detach else ["--rm"]
     if spec.get("platform"):
@@ -73,8 +97,8 @@ def run_args(spec: dict[str, Any], image: str, detach: bool) -> list[str]:
             args += ["--rosetta"]
     if spec.get("user"):
         args += ["-u", spec["user"]]
-    for key, value in sorted(spec.get("env", {}).items()):
-        args += ["-e", f"{key}={value}"]
+    if env_file is not None:
+        args += ["--env-file", str(env_file)]
     for key, value in sorted(spec.get("labels", {}).items()):
         args += ["-l", f"{key}={value}"]
     for cap in spec.get("cap_add", []):
@@ -116,13 +140,42 @@ def health_command(test: list[str]) -> list[str]:
     return test
 
 
+@contextlib.contextmanager
+def env_file_for(spec: dict[str, Any]) -> Iterator[Path | None]:
+    """A 0600 `--env-file` with the spec's environment, deleted afterwards.
+
+    The CLI reads `KEY=VALUE` lines literally: quotes are kept and nothing is expanded.
+    A value cannot hold a newline, so one is refused.
+    """
+    env = spec.get("env") or {}
+    if not env:
+        yield None
+        return
+    for key, value in env.items():
+        if "\n" in value or "\r" in value or "=" in key or not key:
+            raise SystemExit(
+                f"{spec['name']}: environment variable {key!r} cannot be written to an env file"
+            )
+    descriptor, name = tempfile.mkstemp(prefix="tf-env-")  # created 0600
+    path = Path(name)
+    try:
+        with os.fdopen(descriptor, "w") as handle:
+            for key, value in sorted(env.items()):
+                handle.write(f"{key}={value}\n")
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def parse_duration(value: str | None, default: float) -> float:
-    """Seconds from a Go-style duration such as `30s`, `1m30s` or `500ms`."""
+    """Seconds from a Go-style duration such as `30s`, `1m30s` or `500ms`.
+
+    Raises ValueError for anything else, so a typo is reported instead of a traceback.
+    """
     if not value:
         return default
-    total, number = 0.0, ""
     units = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
-    index = 0
+    total, number, index = 0.0, "", 0
     while index < len(value):
         char = value[index]
         if char.isdigit() or char == ".":
@@ -130,9 +183,16 @@ def parse_duration(value: str | None, default: float) -> float:
             index += 1
             continue
         unit = "ms" if value.startswith("ms", index) else char
-        total += float(number) * units[unit]
+        if unit not in units or not number:
+            raise ValueError(f"invalid duration {value!r}")
+        try:
+            total += float(number) * units[unit]
+        except ValueError:
+            raise ValueError(f"invalid duration {value!r}") from None
         number = ""
         index += len(unit)
+    if number:
+        raise ValueError(f"invalid duration {value!r}: a number needs a unit")
     return total
 
 
@@ -140,6 +200,7 @@ def cli(
     *args: str, check: bool = True, quiet: bool = False
 ) -> subprocess.CompletedProcess[str]:
     """Run the container CLI with an argument list."""
+    # Secrets travel in an env file, never in arguments, so the arguments are safe to log.
     LOG.debug("%s %s", CLI, " ".join(args))
     result = subprocess.run(
         [CLI, *args], capture_output=True, text=True, check=False
@@ -195,13 +256,16 @@ def ensure_network(spec: dict[str, Any]) -> None:
 
 
 def ensure_volume(spec: dict[str, Any]) -> None:
-    """Create the volume when missing and hand it to its owner once."""
-    if inspect("volume", spec["name"]) is not None:
-        return
-    args = ["volume", "create"]
-    for key, value in sorted(spec.get("labels", {}).items()):
-        args += ["--label", f"{key}={value}"]
-    cli(*args, spec["name"])
+    """Create the volume when missing; hand it to its owner every time.
+
+    Running the chown on each apply repairs a volume whose first chown failed or
+    whose owner changed; it is idempotent and cheap.
+    """
+    if inspect("volume", spec["name"]) is None:
+        args = ["volume", "create"]
+        for key, value in sorted(spec.get("labels", {}).items()):
+            args += ["--label", f"{key}={value}"]
+        cli(*args, spec["name"])
     owner = spec.get("owner")
     if owner:
         # New volumes are root-owned; non-root containers need the owner set first.
@@ -258,6 +322,29 @@ def stage_upload(tree: Path, upload: dict[str, Any]) -> None:
     target.chmod(int(upload.get("mode") or "0644", 8))
 
 
+def derived_images(name: str) -> list[str]:
+    """References of the derived images (`tf-<name>:*`) of a container."""
+    result = cli("image", "list", "--format", "json", check=False, quiet=True)
+    try:
+        entries = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return []
+    prefix = f"tf-{name}:"
+    found = []
+    for entry in entries:
+        reference = str(entry.get("configuration", entry).get("name", ""))
+        if reference.rsplit("/", 1)[-1].startswith(prefix):
+            found.append(reference)
+    return found
+
+
+def prune_derived_images(name: str, keep: str | None = None) -> None:
+    """Delete the derived images of a container, except `keep`."""
+    for reference in derived_images(name):
+        if keep is None or reference.rsplit("/", 1)[-1] != keep:
+            cli("image", "delete", reference, check=False, quiet=True)
+
+
 def build_derived_image(spec: dict[str, Any]) -> str:
     """Image with the uploads copied in; returns its tag."""
     tag = derived_image_tag(spec["name"], spec)
@@ -272,23 +359,47 @@ def build_derived_image(spec: dict[str, Any]) -> str:
         if spec.get("platform"):
             args += ["--platform", spec["platform"]]
         cli(*args, context)
+    prune_derived_images(spec["name"], keep=tag)
     return tag
 
 
+def is_running(name: str) -> bool:
+    """Whether the container exists and is running."""
+    entry = inspect("container", name)
+    return entry is not None and container_state(entry) == "running"
+
+
 def wait_healthy(spec: dict[str, Any]) -> None:
-    """Emulate a Docker healthcheck by polling `container exec`."""
+    """Emulate a Docker healthcheck by polling `container exec`.
+
+    Gives up at once when the container has exited, and does nothing when the spec
+    sets `wait` to false.
+    """
+    if not spec.get("wait", True):
+        return
     health = spec.get("healthcheck")
     command = health_command(health["test"]) if health else []
     if not command:
+        if not is_running(spec["name"]):
+            LOG.error("%s is not running", spec["name"])
+            raise SystemExit(1)
         return
-    interval = parse_duration(health.get("interval"), 30.0)
-    timeout = parse_duration(spec.get("wait_timeout"), 300.0)
+    try:
+        interval = parse_duration(health.get("interval"), 30.0)
+        timeout = parse_duration(spec.get("wait_timeout"), 300.0)
+        start_period = parse_duration(health.get("start_period"), 0.0)
+    except ValueError as error:
+        LOG.error("%s: %s", spec["name"], error)
+        raise SystemExit(2) from None
     retries = int(health.get("retries") or 3)
-    time.sleep(parse_duration(health.get("start_period"), 0.0))
+    time.sleep(start_period)
     deadline, failures = time.monotonic() + timeout, 0
     while time.monotonic() < deadline:
         if cli("exec", spec["name"], *command, check=False, quiet=True).returncode == 0:
             return
+        if not is_running(spec["name"]):
+            LOG.error("%s exited while waiting for it to become healthy", spec["name"])
+            raise SystemExit(1)
         failures += 1
         if failures >= retries and time.monotonic() + interval >= deadline:
             break
@@ -323,8 +434,8 @@ def remove_container(name: str) -> None:
     """Stop and delete a container when present."""
     if inspect("container", name) is None:
         return
-    cli("stop", name, check=False, quiet=True)
-    cli("delete", name, check=False, quiet=True)
+    cli("stop", name, check=False, quiet=True)  # an exited container cannot stop
+    cli("delete", name)
 
 
 def ensure_container(spec: dict[str, Any]) -> None:
@@ -335,7 +446,8 @@ def ensure_container(spec: dict[str, Any]) -> None:
     image = build_derived_image(spec) if spec.get("uploads") else spec["image"]
     if not spec.get("must_run", True):
         remove_container(spec["name"])
-        result = cli(*run_args(spec, image, detach=False), check=False)
+        with env_file_for(spec) as env_file:
+            result = cli(*run_args(spec, image, False, env_file), check=False)
         sys.stdout.write(result.stdout)
         if result.returncode != 0:
             LOG.error("%s exited with %s", spec["name"], result.returncode)
@@ -347,28 +459,31 @@ def ensure_container(spec: dict[str, Any]) -> None:
             wait_or_clean_up(spec)
             return
     remove_container(spec["name"])
-    cli(*run_args(spec, image, detach=True))
+    with env_file_for(spec) as env_file:
+        cli(*run_args(spec, image, True, env_file))
     wait_or_clean_up(spec)
 
 
+def delete_existing(kind: str, name: str) -> None:
+    """Delete an object that exists; any failure to delete it is an error.
+
+    A missing object is fine, so only an object that inspect finds is deleted, and
+    then the delete must succeed (for example a network still in use must fail).
+    """
+    if inspect(kind, name) is not None:
+        cli(kind, "delete", name)
+
+
 def destroy(kind: str, spec: dict[str, Any]) -> None:
-    """Remove the object; a missing object is fine."""
+    """Remove the object; a missing object is fine, a failing delete is not."""
     if kind == "container":
         remove_container(spec["name"])
         if spec.get("uploads"):
-            cli(
-                "image",
-                "delete",
-                derived_image_tag(spec["name"], spec),
-                check=False,
-                quiet=True,
-            )
-    elif kind == "network":
-        cli("network", "delete", spec["name"], check=False, quiet=True)
-    elif kind == "volume":
-        cli("volume", "delete", spec["name"], check=False, quiet=True)
+            prune_derived_images(spec["name"])
+    elif kind in ("network", "volume"):
+        delete_existing(kind, spec["name"])
     elif kind == "image" and not spec.get("keep_locally"):
-        cli("image", "delete", spec["name"], check=False, quiet=True)
+        delete_existing("image", spec["name"])
 
 
 def build_parser() -> argparse.ArgumentParser:

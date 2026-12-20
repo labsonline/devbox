@@ -112,13 +112,14 @@ module "auth_setup" {
   count  = local.kms ? 1 : 0
   source = "../../container/run"
 
-  backend      = var.container_backend
-  name         = "cosmian-auth-setup"
-  image        = module.auth_setup_image[0].image_id
-  network_mode = var.container_backend == "docker" ? "none" : null
-  must_run     = false
-  attach       = true
-  command      = ["sh", "-ec", "chown -R 1000:1000 /data"]
+  backend        = var.container_backend
+  name           = "cosmian-auth-setup"
+  image          = module.auth_setup_image[0].image_id
+  image_revision = module.auth_setup_image[0].image_revision
+  network_mode   = var.container_backend == "docker" ? "none" : null
+  must_run       = false
+  attach         = true
+  command        = ["sh", "-ec", "chown -R 1000:1000 /data"]
 
   volumes = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
 }
@@ -128,16 +129,17 @@ module "auth" {
   source     = "../../container/run"
   depends_on = [module.auth_setup]
 
-  backend       = var.container_backend
-  name          = "cosmian-auth"
-  image         = module.auth_image[0].image_id
-  restart       = "unless-stopped"
-  user          = "1000:1000"
-  security_opts = ["no-new-privileges:true"]
-  capabilities  = { drop = ["ALL"] }
-  networks      = [{ name = local.network, aliases = ["cosmian-auth"] }]
-  volumes       = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
-  labels        = local.auth_labels
+  backend        = var.container_backend
+  name           = "cosmian-auth"
+  image          = module.auth_image[0].image_id
+  image_revision = module.auth_image[0].image_revision
+  restart        = "unless-stopped"
+  user           = "1000:1000"
+  security_opts  = ["no-new-privileges:true"]
+  capabilities   = { drop = ["ALL"] }
+  networks       = [{ name = local.network, aliases = ["cosmian-auth"] }]
+  volumes        = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
+  labels         = local.auth_labels
 
   uploads = [for f in nonsensitive(keys(local.auth_files)) : {
     file    = "/etc/cosmian/${f}"
@@ -166,17 +168,18 @@ module "kms" {
   source     = "../../container/run"
   depends_on = [module.auth, module.nethsm_provisioner, terraform_data.checks]
 
-  backend       = var.container_backend
-  name          = "cosmian"
-  image         = module.kms_image[0].image_id
-  platform      = local.is_nethsm ? "linux/amd64" : null
-  restart       = "unless-stopped"
-  user          = "65532:65532"
-  env           = local.kms_env
-  security_opts = ["no-new-privileges:true"]
-  capabilities  = { drop = ["ALL"] }
-  networks      = [{ name = local.network }]
-  labels        = local.traefik_labels
+  backend        = var.container_backend
+  name           = "cosmian"
+  image          = module.kms_image[0].image_id
+  image_revision = module.kms_image[0].image_revision
+  platform       = local.is_nethsm ? "linux/amd64" : null
+  restart        = "unless-stopped"
+  user           = "65532:65532"
+  env            = local.kms_env
+  security_opts  = ["no-new-privileges:true"]
+  capabilities   = { drop = ["ALL"] }
+  networks       = [{ name = local.network }]
+  labels         = local.traefik_labels
 
   volumes = [for k, path in local.volumes : {
     volume_name    = module.kms_volume[k].name
@@ -237,14 +240,15 @@ module "nethsm" {
   source     = "../../container/run"
   depends_on = [terraform_data.checks]
 
-  backend  = var.container_backend
-  name     = "nethsm"
-  image    = module.nethsm_image[0].image_id
-  platform = "linux/amd64"
-  restart  = "unless-stopped"
-  networks = [{ name = local.network, aliases = ["nethsm"] }]
-  ports    = [{ internal = 8443, external = var.nethsm_port, ip = "127.0.0.1" }]
-  volumes  = [{ volume_name = module.nethsm_volume[0].name, container_path = "/data" }]
+  backend        = var.container_backend
+  name           = "nethsm"
+  image          = module.nethsm_image[0].image_id
+  image_revision = module.nethsm_image[0].image_revision
+  platform       = "linux/amd64"
+  restart        = "unless-stopped"
+  networks       = [{ name = local.network, aliases = ["nethsm"] }]
+  ports          = [{ internal = 8443, external = var.nethsm_port, ip = "127.0.0.1" }]
+  volumes        = [{ volume_name = module.nethsm_volume[0].name, container_path = "/data" }]
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
@@ -256,14 +260,15 @@ module "nethsm_provisioner" {
   source     = "../../container/run"
   depends_on = [module.nethsm]
 
-  backend       = var.container_backend
-  name          = "nethsm-provisioner"
-  image         = module.nethsm_provisioner_image[0].image_id
-  restart       = "unless-stopped"
-  security_opts = ["no-new-privileges:true"]
-  command       = ["/bin/sh", "/provision.sh"]
-  capabilities  = { drop = ["ALL"] }
-  networks      = [{ name = local.network }]
+  backend        = var.container_backend
+  name           = "nethsm-provisioner"
+  image          = module.nethsm_provisioner_image[0].image_id
+  image_revision = module.nethsm_provisioner_image[0].image_revision
+  restart        = "unless-stopped"
+  security_opts  = ["no-new-privileges:true"]
+  command        = ["/bin/sh", "/provision.sh"]
+  capabilities   = { drop = ["ALL"] }
+  networks       = [{ name = local.network }]
 
   env = [
     "NETHSM_URL=https://nethsm:8443",
