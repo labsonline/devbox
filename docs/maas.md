@@ -11,11 +11,14 @@ A single-snap region and rack controller is enough for a lab:
 ```bash
 sudo snap install maas maas-test-db
 
+# Uses the database that maas-test-db runs, and asks for the MAAS URL.
+sudo maas init region+rack --database-uri maas-test-db:///
+
 # Prompts for the admin password, so it never reaches the command line or the shell history.
-sudo maas init region+rack --admin-user=admin --admin-email=admin@example.com
+sudo maas createadmin --username=admin --email=admin@example.com
 ```
 
-`maas init` asks for the password when none is given. Passing `--admin-password` puts it in the process list and in the shell history, so avoid it.
+`maas createadmin` asks for the password when none is given. Passing `--password` puts it in the process list and in the shell history, so avoid it.
 
 Create an API key under **Settings > API keys** in the web UI, or with `sudo maas apikey --username=admin`, then log the CLI in. Set the variables first: `MAAS_URL` is the region controller's API endpoint, `MAAS_PROFILE` is the local name for the CLI login, and `MAAS_API_KEY` is the key. Keep the key out of the repository.
 
