@@ -48,8 +48,8 @@ locals {
     mtu         = d.mtu
     addresses   = length(d.addresses) > 0 ? d.addresses : null
     routes      = length(local.routes[name]) > 0 ? local.routes[name] : null
-    nameservers = length(d.nameservers) == 0 ? null : { for k2, v2 in {
-      addresses = d.nameservers
+    nameservers = length(d.nameservers) == 0 && length(d.search) == 0 ? null : { for k2, v2 in {
+      addresses = length(d.nameservers) > 0 ? d.nameservers : null
       search    = length(d.search) > 0 ? d.search : null
     } : k2 => v2 if v2 != null }
   } : k => v if v != null } }

@@ -49,8 +49,26 @@ resource "local_sensitive_file" "network_config" {
   }
 }
 
+# Removes the seed when seed_format is cleared, the path changes or the module is destroyed. It is separate from
+# the build so that a rebuild keeps the old file until build-seed.sh replaces it.
+resource "terraform_data" "seed_cleanup" {
+  count = var.seed_format == null ? 0 : 1
+
+  triggers_replace = [local.seed_path]
+  input            = local.seed_path
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["/usr/bin/env", "bash", "-c"]
+    command     = "rm -f -- \"$SEED_FILE\""
+    environment = {
+      SEED_FILE = self.input
+    }
+  }
+}
+
 resource "terraform_data" "seed" {
-  depends_on = [local_sensitive_file.user_data, local_file.meta_data, local_sensitive_file.network_config]
+  depends_on = [local_sensitive_file.user_data, local_file.meta_data, local_sensitive_file.network_config, terraform_data.seed_cleanup]
 
   count = var.seed_format == null ? 0 : 1
 
@@ -64,16 +82,6 @@ resource "terraform_data" "seed" {
       SEED_DIR    = var.output_dir
       SEED_FILE   = local.seed_path
       SEED_FORMAT = var.seed_format
-    }
-  }
-
-  # Removes the file when seed_format is cleared, the path changes or the seed is rebuilt.
-  provisioner "local-exec" {
-    when        = destroy
-    interpreter = ["/usr/bin/env", "bash", "-c"]
-    command     = "rm -f -- \"$SEED_FILE\""
-    environment = {
-      SEED_FILE = self.input
     }
   }
 }

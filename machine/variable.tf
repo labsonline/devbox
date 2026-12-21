@@ -15,12 +15,22 @@ variable "mode" {
 variable "output_dir" {
   description = "Directory that receives user-data, meta-data and network-config. Created if missing; the built seed goes to seed_dir."
   type        = string
+
+  validation {
+    condition     = trimspace(var.output_dir) != ""
+    error_message = "output_dir must be a directory path."
+  }
 }
 
 variable "seed_dir" {
   description = "Directory that receives seed.iso or seed.img. null puts it in the parent of output_dir, so serving output_dir does not publish the seed. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.seed_dir == null ? true : trimspace(var.seed_dir) != ""
+    error_message = "seed_dir must be a directory path, or null for the default."
+  }
 }
 
 variable "hostname" {
@@ -58,8 +68,10 @@ variable "ssh_authorized_keys" {
   type        = list(string)
 
   validation {
-    condition     = length(var.ssh_authorized_keys) > 0
-    error_message = "At least one SSH key is required: the admin account has no password."
+    condition = length(var.ssh_authorized_keys) > 0 && alltrue([
+      for k in var.ssh_authorized_keys : can(regex("(^| )(ssh-|ecdsa-|sk-)[^ ]+ [A-Za-z0-9+/=]+", trimspace(k)))
+    ])
+    error_message = "At least one SSH public key is required, and every entry must be one: the admin account has no password."
   }
 }
 
@@ -260,6 +272,16 @@ variable "network_devices" {
   }
 
   validation {
+    condition = alltrue([
+      for d in values(var.network_devices) :
+      contains(["ethernet", "wifi"], d.type) ? (d.mac == null ? true : can(regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", d.mac))) :
+      d.type == "vlan" ? (d.id == null ? true : d.id >= 1 && d.id <= 4094 && floor(d.id) == d.id) :
+      true
+    ])
+    error_message = "mac must look like aa:bb:cc:dd:ee:ff, and a vlan id must be an integer from 1 to 4094."
+  }
+
+  validation {
     # nonsensitive: access point passwords are secrets, and a validation result must not be marked.
     condition = nonsensitive(alltrue(flatten([
       for d in values(var.network_devices) : [
@@ -278,10 +300,13 @@ variable "network_devices" {
     condition = alltrue(flatten([
       for name, d in var.network_devices : [
         for ref in concat(d.interfaces, d.link == null ? [] : [d.link]) :
-        contains(keys(var.network_devices), ref) && ref != name
+        ref != name && try(
+          !contains(var.network_devices[ref].interfaces, name) && var.network_devices[ref].link != name,
+          false,
+        )
       ]
     ]))
-    error_message = "interfaces and link must name other devices in network_devices."
+    error_message = "interfaces and link must name other devices in network_devices, and two devices must not name each other."
   }
 }
 
