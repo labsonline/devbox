@@ -245,6 +245,13 @@ class RestartTests(unittest.TestCase):
         redfish.restart(client, SYSTEM, system, "ForceRestart", 5)  # type: ignore[arg-type]
         self.assertEqual(self.resets(client), ["GracefulRestart"])
 
+    def test_a_dropped_on_is_verified(self) -> None:
+        client = FakeClient("Off")
+        with mock.patch.object(
+            client, "call", side_effect=redfish.RedfishTransient("dropped")
+        ):
+            redfish.restart(client, SYSTEM, client.system(), "ForceRestart", 5)  # type: ignore[arg-type]
+
     def test_no_usable_type(self) -> None:
         client = FakeClient("On")
         system = client.system()
@@ -503,6 +510,29 @@ class EjectTests(MarkerBase):
         self.assertTrue(redfish.mounted_marker().exists())
         self.assertTrue(redfish.signal_marker().exists())
 
+    def test_a_slot_without_inserted_is_still_ejected(self) -> None:
+        client = FakeClient("On")
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text(json.dumps([ISO_SLOT]))
+        self.assertEqual(self.run_eject(client), 0)
+        self.assertEqual([w[1] for w in client.writes], [ISO_SLOT + "/Eject"])
+
+    def test_an_eject_that_never_completes_keeps_the_markers(self) -> None:
+        client = FakeClient("On")
+        real = client.call
+
+        def call(method: str, path: str, body: Any = None, timeout: Any = None) -> Any:
+            if method == "GET" and path == ISO_SLOT:
+                return {**real(method, path), "Inserted": True}
+            return real(method, path, body, timeout)
+
+        client.call = call  # type: ignore[method-assign]
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text(json.dumps([ISO_SLOT]))
+        with self.assertRaises(redfish.RedfishError):
+            self.run_eject(client)
+        self.assertTrue(redfish.mounted_marker().exists())
+
     def test_an_unreadable_marker_ejects_nothing(self) -> None:
         client = FakeClient("On")
         client.resources[ISO_SLOT]["Inserted"] = True
@@ -617,7 +647,23 @@ class InstallTests(MarkerBase):
             json.loads(redfish.mounted_marker().read_text("utf-8")), [ISO_SLOT]
         )
 
+    def test_an_unsignalled_marker_survives_a_skipped_install(self) -> None:
+        redfish.mounted_marker().touch()
+        self.run_install(FakeClient("On"))
+        self.assertTrue(redfish.mounted_marker().exists())
+
+    def test_a_failed_eject_retry_fails_the_install(self) -> None:
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text('["/x"')
+        with (
+            mock.patch.dict(os.environ, {"REDFISH_EJECT": "true"}),
+            self.assertRaises(redfish.RedfishError),
+        ):
+            self.run_install(FakeClient("On"))
+        self.assertTrue(redfish.mounted_marker().exists())
+
     def test_a_stale_marker_does_not_survive_a_skipped_install(self) -> None:
+        redfish.signal_marker().touch()
         redfish.mounted_marker().touch()
         self.run_install(FakeClient("On"))
         self.assertFalse(redfish.mounted_marker().exists())

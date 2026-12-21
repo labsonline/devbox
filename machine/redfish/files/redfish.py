@@ -259,6 +259,12 @@ def eject(client: Client, path: str, slot: dict[str, Any]) -> None:
         client.call("POST", target, {})
     else:
         client.call("PATCH", path, {"Inserted": False})
+    # EjectMedia may only accept the request (202), so wait until the slot lets go of the medium.
+    wait_until(
+        lambda: client.call("GET", path).get("Inserted") is not True,
+        f"ejection from {path}",
+        float(os.environ.get("REDFISH_TIMEOUT", "900")),
+    )
 
 
 def wait_inserted(client: Client, path: str) -> None:
@@ -329,10 +335,10 @@ def restart(
                 {"ResetType": reset},
                 timeout=max(RESET_TIMEOUT, client.timeout),
             )
-        except RedfishTimeout:
+        except (RedfishTimeout, RedfishTransient):
             if not verified:
                 raise
-            LOG.warning("%s timed out; checking the power state instead", reset)
+            LOG.warning("%s gave no answer; checking the power state instead", reset)
 
     if system.get("PowerState") == "Off":
         post("On", verified=True)
@@ -422,10 +428,11 @@ def cmd_install() -> int:
     timeout = float(env.get("REDFISH_TIMEOUT", "900"))
     # Both markers together mean the install finished but its media may not have been ejected,
     # for example because the eject failed. Retry it before the markers are reset.
-    if mounted_marker().exists() and signal_marker().exists():
-        cmd_eject()
-    # Markers from an earlier run are stale: this run decides again whether it mounts.
-    mounted_marker().unlink(missing_ok=True)
+    finished = signal_marker().exists()
+    if finished and mounted_marker().exists() and cmd_eject() != 0:
+        raise RedfishError(
+            f"cannot retry the eject: eject the media by hand, then remove {mounted_marker()}"
+        )
     signal_marker().unlink(missing_ok=True)
     # Only an explicit Off is safe: On, PoweringOn, Paused, Unknown, a missing state and the
     # like all mean the host may be running.
@@ -438,7 +445,13 @@ def cmd_install() -> int:
             "host is not reported as Off: nothing mounted and not restarted. Power it off "
             "first, or set power_off_before_install, to reinstall it"
         )
+        # A mounted marker without a signal is an install that never reported back. It is kept
+        # so that `wait` keeps failing instead of passing this off as an installed host.
+        if finished:
+            mounted_marker().unlink(missing_ok=True)
         return 0
+    # This run decides again what is mounted.
+    mounted_marker().unlink(missing_ok=True)
     slots = media_slots(client, system)
     # Pick both slots before any write, so a missing floppy slot fails before media is ejected.
     iso_path, iso_slot = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
@@ -623,7 +636,11 @@ def cmd_wait() -> int:
         if mounted_marker().exists():
             # This apply mounted the media and the install never reported back: a host that
             # still boots its old disk, or an installer that failed. Do not report success.
-            LOG.error("%s; the media stays mounted for inspection", err)
+            LOG.error(
+                "%s; the media stays mounted for inspection. Power the host off and apply "
+                "again to reinstall it",
+                err,
+            )
             return 1
         # A host that was already installed never sends the signal.
         LOG.warning(
@@ -676,7 +693,8 @@ def cmd_eject() -> int:
     for path in wanted:
         # Re-read: the slot may already be empty, and eject needs its current actions.
         slot = client.call("GET", path)
-        if slot.get("Inserted"):
+        # As in wait_inserted, a BMC that does not report Inserted may still hold the medium.
+        if slot.get("Inserted") is not False:
             LOG.info("ejecting %s", path)
             eject(client, path, slot)
     # Only now: a failed eject leaves both markers so that the next run tries again.

@@ -166,7 +166,7 @@ variable "eject_after_install" {
 }
 
 variable "wait_timeout" {
-  description = "Seconds, for power-on and for the install-finished signal (phone-home or SSH). Running out of time for the signal fails the apply when this run mounted media, since the install did not report back (the media stays mounted for inspection). When the host was left alone, because it was already on, it is only a warning."
+  description = "Seconds, for power-on and for the install-finished signal (phone-home or SSH). Running out of time for the signal fails the apply when this run mounted media, since the install did not report back (the media stays mounted for inspection). When the host was left alone, because it was already on, it is only a warning, unless media from a failed install is still recorded as mounted: then every apply fails until the host is powered off and installed again."
   type        = number
   default     = 900
 
