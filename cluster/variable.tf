@@ -413,21 +413,21 @@ variable "enable_envoy" {
 }
 
 variable "cilium_values" {
-  description = "Helm values merged over the generated Cilium values (under the top-level cilium key). Maps merge three levels deep; lists and deeper keys replace."
+  description = "Values of the Cilium umbrella chart (Cilium settings go under a cilium key), merged over the generated values. Below chart key and section, each key you set replaces the generated value."
   type        = any
   default     = {}
   nullable    = false
 }
 
 variable "openebs_values" {
-  description = "Helm values merged over the generated OpenEBS values (under the top-level openebs key). Merge rules as cilium_values."
+  description = "Values of the storage umbrella chart (OpenEBS settings go under an openebs key). Merge rules as cilium_values."
   type        = any
   default     = {}
   nullable    = false
 }
 
 variable "envoy_values" {
-  description = "Helm values merged over the generated Envoy values (under the top-level envoy key). Merge rules as cilium_values."
+  description = "Values of the Gateway API umbrella chart (Envoy settings go under envoy, CRD switches under crds). Merge rules as cilium_values."
   type        = any
   default     = {}
   nullable    = false
