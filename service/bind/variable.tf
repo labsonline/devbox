@@ -64,7 +64,7 @@ variable "tsig_secrets" {
   sensitive   = true
 
   validation {
-    condition     = alltrue([for s in values(var.tsig_secrets) : length(s) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", s))])
+    condition     = nonsensitive(alltrue([for s in values(var.tsig_secrets) : length(s) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", s))]))
     error_message = "every TSIG secret must be base64."
   }
 }
@@ -75,7 +75,7 @@ variable "rndc_secret" {
   sensitive   = true
 
   validation {
-    condition     = length(var.rndc_secret) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", var.rndc_secret))
+    condition     = nonsensitive(length(var.rndc_secret) > 0 && can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", var.rndc_secret)))
     error_message = "rndc_secret must be base64."
   }
 }
@@ -182,13 +182,13 @@ variable "dnssec_hsm" {
   sensitive = true
 
   validation {
-    condition     = var.dnssec_hsm == null ? true : contains(["rsasha256", "rsasha512", "ecdsap256sha256", "ecdsap384sha384", "ed25519", "ed448"], var.dnssec_hsm.algorithm)
+    condition     = var.dnssec_hsm == null ? true : contains(["rsasha256", "rsasha512", "ecdsap256sha256", "ecdsap384sha384", "ed25519", "ed448"], nonsensitive(var.dnssec_hsm.algorithm))
     error_message = "dnssec_hsm.algorithm must be rsasha256, rsasha512, ecdsap256sha256, ecdsap384sha384, ed25519 or ed448."
   }
 
   validation {
     condition = var.dnssec_hsm == null ? true : alltrue([
-      for l in [var.dnssec_hsm.ksk_lifetime, var.dnssec_hsm.zsk_lifetime] : can(regex("^(unlimited|P[0-9YMWDTHS.]+|[0-9]+[smhdwy]?)$", l))
+      for l in [nonsensitive(var.dnssec_hsm.ksk_lifetime), nonsensitive(var.dnssec_hsm.zsk_lifetime)] : can(regex("^(unlimited|P[0-9YMWDTHS.]+|[0-9]+[smhdwy]?)$", l))
     ])
     error_message = "dnssec_hsm lifetimes must be \"unlimited\", an ISO 8601 duration such as P1Y, or a number with a unit such as 30d."
   }
