@@ -39,6 +39,13 @@ class KekError(Exception):
     """The KEK could not be created."""
 
 
+class KmsUnavailableError(KekError):
+    """The KMS answered that it is not ready (429, 502, 503 or 504): worth another try."""
+
+
+UNAVAILABLE = frozenset({429, 502, 503, 504})
+
+
 def create_request(uid: str) -> dict[str, Any]:
     """KMIP 2.1 Create for an AES-256 key with the given unique identifier."""
     return {
@@ -107,7 +114,8 @@ def post(url: str, body: dict[str, Any], context: ssl.SSLContext | None) -> dict
             return json.load(reply)
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")[:300]
-        raise KekError(f"the KMS answered {error.code}: {detail}") from error
+        failure = KmsUnavailableError if error.code in UNAVAILABLE else KekError
+        raise failure(f"the KMS answered {error.code}: {detail}") from error
 
 
 def tls_context(ca: str, cert: str, key: str) -> ssl.SSLContext:
@@ -131,10 +139,17 @@ def create_kek(url: str, uid: str, context: ssl.SSLContext | None, wait: float) 
                 if reply.get("tag") == "GetAttributesResponse":
                     LOG.info("%s already exists", uid)
                     return uid
+            except KmsUnavailableError:
+                raise  # the KMS is still starting: retry instead of creating blind
             except KekError:
                 pass  # no such key (or not readable): create it
             return unique_identifier(post(endpoint, create_request(uid), context))
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+        except (
+            urllib.error.URLError,
+            ConnectionError,
+            TimeoutError,
+            KmsUnavailableError,
+        ) as error:
             if time.monotonic() >= deadline:
                 raise KekError(f"cannot reach the KMS at {url}: {error}") from error
             time.sleep(2)

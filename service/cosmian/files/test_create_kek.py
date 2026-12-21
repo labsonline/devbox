@@ -6,6 +6,7 @@ import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 
 import create_kek
 
@@ -85,6 +86,36 @@ class CreateKekTest(unittest.TestCase):
         FakeKms.reply = {"error": "not an HSM admin"}
         with self.assertRaisesRegex(create_kek.KekError, "403"):
             create_kek.create_kek(self.url, "hsm::1::kek", None, 1)
+
+    def test_a_starting_kms_is_retried_until_it_answers(self) -> None:
+        remaining = [2]
+
+        class Flaky(FakeKms):
+            def do_POST(self) -> None:  # noqa: N802 - http.server API
+                if remaining[0] > 0:
+                    remaining[0] -= 1
+                    self.send_response(503)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                super().do_POST()
+
+        server = HTTPServer(("127.0.0.1", 0), Flaky)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(create_kek.time, "sleep"):
+            uid = create_kek.create_kek(
+                f"http://127.0.0.1:{server.server_port}", "hsm::1::kek", None, 30
+            )
+        self.assertEqual(uid, "hsm::1::kek")
+        self.assertEqual(remaining[0], 0)
+
+    def test_a_kms_that_stays_unavailable_gives_up_after_the_wait(self) -> None:
+        FakeKms.status = 503
+        FakeKms.existing = False
+        with self.assertRaisesRegex(create_kek.KekError, "503"):
+            create_kek.create_kek(self.url, "hsm::1::kek", None, 0)
 
     def test_unexpected_reply_is_rejected(self) -> None:
         FakeKms.reply = {"tag": "Other", "value": []}
