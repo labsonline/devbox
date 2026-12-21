@@ -567,6 +567,14 @@ class NodeResolver(unittest.TestCase):
         self.assertEqual(driver.prefer_local_resolver(once), once)
         self.assertIn("domain cn.example.io", once)
 
+    def test_a_loopback_entry_in_a_later_position_moves_first(self):
+        moved = driver.prefer_local_resolver(
+            "nameserver 192.168.64.1\nnameserver 127.0.0.1\n"
+        )
+        self.assertEqual(
+            moved.splitlines(), ["nameserver 127.0.0.1", "nameserver 192.168.64.1"]
+        )
+
 
 def out(stdout="", stderr="", code=0):
     return done(code, stdout, stderr)

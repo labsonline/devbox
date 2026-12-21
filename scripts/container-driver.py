@@ -689,6 +689,10 @@ def cluster_info(name: str, kubeconfig: str = "") -> dict[str, str]:
 def write_config(spec: dict[str, Any]) -> None:
     """Write the kubeconfig of a running cluster, readable by this user only."""
     config = Path(spec["kubeconfig"])
+    if config.exists():
+        # umask only restricts new files: tighten a file left with looser modes before the
+        # CLI writes credentials into it.
+        config.chmod(0o600)
     previous = os.umask(0o077)  # the kubeconfig holds client credentials
     try:
         cli(
@@ -862,12 +866,15 @@ def node_exec(
 
 def kubectl(spec: dict[str, Any], *args: str) -> subprocess.CompletedProcess[str]:
     """Run kubectl against the module's kubeconfig."""
-    return subprocess.run(
-        ["kubectl", "--kubeconfig", spec["kubeconfig"], *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )  # nosec B603 B607 - argument list, no shell
+    try:
+        return subprocess.run(
+            ["kubectl", "--kubeconfig", spec["kubeconfig"], *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )  # nosec B603 B607 - argument list, no shell
+    except FileNotFoundError as err:
+        raise DriverError("kubectl is not on PATH") from err
 
 
 def api_ready(spec: dict[str, Any]) -> bool:
@@ -987,9 +994,13 @@ def first_upstream(resolv_conf: str) -> str:
 
 def prefer_local_resolver(resolv_conf: str) -> str:
     """Put dnsmasq (127.0.0.1) first in a resolv.conf, once."""
-    lines = resolv_conf.splitlines()
-    if any(line.split()[:2] == ["nameserver", "127.0.0.1"] for line in lines):
-        return resolv_conf
+    # Any existing loopback entry is dropped first: left in a later position it would let
+    # lookups reach an upstream before dnsmasq.
+    lines = [
+        line
+        for line in resolv_conf.splitlines()
+        if line.split()[:2] != ["nameserver", "127.0.0.1"]
+    ]
     return "\n".join(["nameserver 127.0.0.1", *lines]) + "\n"
 
 
@@ -1105,6 +1116,12 @@ def ensure_node(spec: dict[str, Any]) -> None:
     can_exec = node_exec(spec, "true", check=False).returncode == 0
     if wants_node and not can_exec:
         raise DriverError(f"cannot exec into node {spec['name']}")
+    if not can_exec:
+        LOG.warning(
+            "node %s is not reachable: its API server flags, audit mounts and dnsmasq "
+            "were left as they are (changes and removals are not applied)",
+            spec["name"],
+        )
     if can_exec:
         # Also takes flags and audit mounts out again when the spec no longer asks for them.
         patch_node_apiserver(spec)
