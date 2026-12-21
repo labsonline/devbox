@@ -8,6 +8,6 @@ locals {
     keep_locally = coalesce(var.keep_locally, false)
     context      = try(var.build.context, null)
     target       = try(var.build.target, null)
-    build_args   = try(var.build.build_args, {})
+    build_args   = coalesce(try(var.build.build_args, null), {})
   }
 }
