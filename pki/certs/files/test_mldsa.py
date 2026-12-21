@@ -55,6 +55,8 @@ class ParseTests(unittest.TestCase):
             {"web": None},
             {"web": []},
             {"web": {**SERVER, "dns_names": "web.example.com"}},
+            {"web": {**SERVER, "usage": []}},
+            {"web": {**SERVER, "common_name": ["x"]}},
             {"web": {**SERVER, "ip_addresses": [1]}},
         ]
         for spec in bad:

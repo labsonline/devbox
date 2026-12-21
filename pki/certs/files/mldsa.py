@@ -110,11 +110,11 @@ def parse_leaf(name: str, spec: object) -> Leaf:
     if not isinstance(spec, dict):
         raise PkiError(f"{name}: the definition must be a JSON object")
     usage = spec.get("usage")
-    if usage not in USAGES:
+    if not isinstance(usage, str) or usage not in USAGES:
         raise PkiError(f"{name}: usage must be server or client")
     common_name = spec.get("common_name")
-    if not common_name:
-        raise PkiError(f"{name}: common_name is required")
+    if not isinstance(common_name, str) or not common_name:
+        raise PkiError(f"{name}: common_name is required and must be a string")
 
     dns_names = spec.get("dns_names") or []
     if not isinstance(dns_names, list) or not all(
