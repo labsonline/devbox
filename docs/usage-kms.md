@@ -67,12 +67,12 @@ The `nethsm` output then gives the `address` that containers on the Cosmian netw
 
 ## Reach the server
 
-| Endpoint                       | Address                                                                                                         | Authentication                                   |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Web UI and API through Traefik | `https://kms.<domain_name>`                                                                                     | Password login through the authentication server |
-| KMS API on the Docker host     | `https://localhost:9998` (the `api_url` output; with a LAN `bind_address` on Traefik, use that address instead) | Password login, or a client certificate          |
-| Authentication server admin    | `https://localhost:8443` (the `auth_url` output)                                                                | On the Docker host only                          |
-| KMIP socket through Traefik    | `<domain_name>:5696`                                                                                            | A client certificate                             |
+| Endpoint                       | Address                                                                                                                 | Authentication                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Web UI and API through Traefik | `https://kms.<domain_name>`                                                                                             | Password login through the authentication server |
+| KMS API on the Docker host     | `https://localhost:9998` (the `api_url` output; with a LAN `bind_address` on Traefik, `https://kms.<domain_name>:9998`) | Password login, or a client certificate          |
+| Authentication server admin    | `https://localhost:8443` (the `auth_url` output)                                                                        | On the Docker host only                          |
+| KMIP socket through Traefik    | `<domain_name>:5696`                                                                                                    | A client certificate                             |
 
 Client certificates are optional: the KMS trusts the sandbox CA for them but does not require one. The `admin` client certificate from `pki/certs` identifies the HSM administrator, and the other leaves, such as `vault`, identify service users.
 

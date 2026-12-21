@@ -52,14 +52,14 @@ module "traefik" {
 ```
 
 > [!WARNING]
-> Traefik mounts the Docker socket to discover routers, and access to that socket is root on the host. Use the real group id of the socket on Linux instead of `0`, and do not publish the Traefik dashboard or API. On the Apple backend there is no socket and the routes are explicit. The KMS passthrough ports (9998 and 5696) listen on `bind_address`, which defaults to `127.0.0.1`: set it to a LAN address only when other machines must reach the KMS. The `api_url` output still says `localhost` then, so put `https://<bind_address>:9998` in the `kms` output instead, with a name or address that the KMS certificate covers.
+> Traefik mounts the Docker socket to discover routers, and access to that socket is root on the host. Use the real group id of the socket on Linux instead of `0`, and do not publish the Traefik dashboard or API. On the Apple backend there is no socket and the routes are explicit. The KMS passthrough ports (9998 and 5696) listen on `bind_address`, which defaults to `127.0.0.1`: set it to a LAN address only when other machines must reach the KMS. The `api_url` output still says `localhost` then, so set the `url` of the `kms` output to a name that resolves to that address and that the KMS certificate covers, as shown below.
 
 Export what other roots need, such as the KMS URL and the admin client credentials that the [key management guide](usage-kms.md) uses:
 
 ```hcl
 output "kms" {
   value = {
-    url  = module.cosmian.api_url
+    url  = module.cosmian.api_url # localhost; with a LAN bind_address use "https://kms.sandbox.example.com:9998"
     ca   = abspath(module.certs.files.ca)
     cert = abspath(module.certs.files.certs["cosmian_client"])
     key  = abspath(module.certs.files.keys["cosmian_client"])
