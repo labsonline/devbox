@@ -115,7 +115,10 @@ def run_args(
         suffix = ":ro" if volume.get("read_only") else ""
         args += ["-v", f"{volume['source']}:{volume['target']}{suffix}"]
     for port in spec.get("ports", []):
-        host = f"{port['ip']}:" if port.get("ip") else ""
+        ip = port.get("ip") or ""
+        # An IPv6 address needs brackets so its colons are not read as port separators.
+        bare = ":" in ip and not ip.startswith("[")
+        host = f"[{ip}]:" if bare else f"{ip}:" if ip else ""
         args += [
             "-p",
             f"{host}{port['external']}:{port['internal']}/{port.get('protocol', 'tcp')}",
