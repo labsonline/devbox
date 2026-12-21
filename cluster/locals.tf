@@ -2,8 +2,9 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 locals {
-  is_kind = var.distribution == "kind"
-  is_k0s  = var.distribution == "k0s"
+  is_kind  = var.distribution == "kind"
+  is_k0s   = var.distribution == "k0s"
+  is_apple = var.distribution == "apple"
 
   # MARK: - kind
 
@@ -69,6 +70,60 @@ locals {
     ] : [],
     var.extra_mounts,
   )
+
+  # MARK: - apple
+
+  apple_driver = abspath("${path.module}/../scripts/container-driver.py")
+
+  # Everything `container cluster create` takes. A change replaces the cluster. No secrets: the spec is stored in state
+  # and read again when the cluster is destroyed.
+  apple_cluster_spec = {
+    name                     = var.name
+    kubeconfig               = abspath(var.kubeconfig_path)
+    node_image               = var.node_image
+    cni_none                 = var.disable_default_cni
+    cpus                     = try(var.apple.cpus, null)
+    memory                   = try(var.apple.memory, null)
+    workers                  = try(var.apple.workers, [])
+    shared_image_store       = try(var.apple.shared_image_store, false)
+    scheme                   = try(var.apple.scheme, null)
+    max_concurrent_downloads = try(var.apple.max_concurrent_downloads, null)
+  }
+
+  # The kind network's default, to tell a subnet someone chose from one that was not set.
+  default_subnet = { cidr = "10.20.0.0/16", gateway = "10.20.0.1" }
+
+  # Kind settings the apple engine has no use for; the check in main.tf lists the ones that are set.
+  apple_ignored = compact([
+    length(var.port_mappings) > 0 ? "port_mappings" : "",
+    length(var.containerd_config_patches) > 0 ? "containerd_config_patches" : "",
+    length(var.extra_mounts) > 0 ? "extra_mounts" : "",
+    length(var.kubeadm_config_patches) > 0 ? "kubeadm_config_patches" : "",
+    var.mount_docker_socket ? "mount_docker_socket" : "",
+    var.enable_admission ? "enable_admission" : "",
+    var.subnet_v6 != null ? "subnet_v6" : "",
+    var.subnet != local.default_subnet ? "subnet" : "",
+    var.create_network != null ? "create_network" : "",
+    var.kube_proxy_mode != "iptables" ? "kube_proxy_mode" : "",
+    var.api_server_port != 6443 ? "api_server_port" : "",
+  ])
+
+  # What the cluster command has no flag for, applied to the running node. A change re-applies it without a new cluster.
+  # The file hashes make an edited policy or script count as a change.
+  apple_node_spec = {
+    name                    = var.name
+    kubeconfig              = abspath(var.kubeconfig_path)
+    service_node_port_range = var.service_node_port_range
+    audit_policy            = var.enable_audit ? abspath("${path.module}/files/policy.yaml") : null
+    audit_policy_sha256     = var.enable_audit ? filesha256("${path.module}/files/policy.yaml") : null
+    labels                  = var.node_labels
+    dnsmasq = var.enable_dnsmasq ? {
+      domain        = var.dnsmasq_domain
+      upstream      = var.dnsmasq_upstream
+      script        = abspath("${path.module}/files/dnsmasq.sh")
+      script_sha256 = filesha256("${path.module}/files/dnsmasq.sh")
+    } : null
+  }
 
   # MARK: - k0s
 
