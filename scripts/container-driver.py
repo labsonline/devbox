@@ -327,6 +327,11 @@ def ensure_image(spec: dict[str, Any]) -> None:
 def stage_upload(tree: Path, upload: dict[str, Any]) -> None:
     """Write one upload at its target path under `tree`: directories 0755, file as asked."""
     target = tree / upload["target"].lstrip("/")
+    # "..", or a symlink in the tree, must not carry a write out of the build context.
+    root = tree.resolve()
+    if root not in target.resolve().parents:
+        LOG.error("upload target %r is outside the image root", upload["target"])
+        raise SystemExit(1)
     target.parent.mkdir(parents=True, exist_ok=True)
     for directory in [target.parent, *target.parent.parents]:
         if tree in (directory, *directory.parents):

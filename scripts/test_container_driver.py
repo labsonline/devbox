@@ -152,6 +152,23 @@ class Staging(unittest.TestCase):
             )
             self.assertEqual((tree / "etc/app/a.conf").read_bytes(), b"x")
 
+    def test_a_target_outside_the_image_root_is_refused(self):
+        import base64
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "t0"
+            for target in ("/../../escape", "../escape", "/etc/../../escape"):
+                with self.subTest(target=target), self.assertRaises(SystemExit):
+                    driver.stage_upload(
+                        tree,
+                        {
+                            "target": target,
+                            "content_b64": base64.b64encode(b"x").decode(),
+                        },
+                    )
+            self.assertFalse((Path(tmp) / "escape").exists())
+
 
 def done(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
