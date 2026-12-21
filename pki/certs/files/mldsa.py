@@ -98,7 +98,7 @@ def parse_leaves(raw: str) -> list[Leaf]:
     return parsed
 
 
-def parse_leaf(name: str, spec: dict) -> Leaf:
+def parse_leaf(name: str, spec: object) -> Leaf:
     # Compare in lower case: on a case-insensitive filesystem "CA" is ca.pem.
     folded = name.lower()
     if (
@@ -107,6 +107,8 @@ def parse_leaf(name: str, spec: dict) -> Leaf:
         or folded.endswith("-key")
     ):
         raise PkiError(f"leaf name {name!r} is reserved or not a safe file name")
+    if not isinstance(spec, dict):
+        raise PkiError(f"{name}: the definition must be a JSON object")
     usage = spec.get("usage")
     if usage not in USAGES:
         raise PkiError(f"{name}: usage must be server or client")
@@ -115,11 +117,17 @@ def parse_leaf(name: str, spec: dict) -> Leaf:
         raise PkiError(f"{name}: common_name is required")
 
     dns_names = spec.get("dns_names") or []
+    if not isinstance(dns_names, list) or not all(
+        isinstance(d, str) for d in dns_names
+    ):
+        raise PkiError(f"{name}: dns_names must be a list of strings")
     for dns in dns_names:
         # A comma or newline would add entries to the OpenSSL extension file.
         if not re.fullmatch(r"[A-Za-z0-9*._-]+", dns):
             raise PkiError(f"{name}: invalid DNS name {dns!r}")
     ips = spec.get("ip_addresses") or []
+    if not isinstance(ips, list) or not all(isinstance(ip, str) for ip in ips):
+        raise PkiError(f"{name}: ip_addresses must be a list of strings")
     for ip in ips:
         # A zone ID such as "fe80::1%eth0" parses but is not valid in a SAN.
         if "%" in str(ip):

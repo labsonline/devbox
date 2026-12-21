@@ -52,6 +52,10 @@ class ParseTests(unittest.TestCase):
             {"web": {**SERVER, "ip_addresses": ["not-an-ip"]}},
             {"web": {**SERVER, "ip_addresses": ["fe80::1%eth0"]}},
             {"web": {"common_name": "web", "usage": "server"}},
+            {"web": None},
+            {"web": []},
+            {"web": {**SERVER, "dns_names": "web.example.com"}},
+            {"web": {**SERVER, "ip_addresses": [1]}},
         ]
         for spec in bad:
             with self.subTest(spec=spec), self.assertRaises(mldsa.PkiError):
