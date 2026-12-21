@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0
+// Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+//
+// Managed by Terraform. DNSSEC keys live on a NetHSM, reached through the OpenSSL
+// pkcs11 provider; the PIN is read from a file so it stays out of this config.
+key-store "nethsm" {
+  directory "/var/cache/bind";
+  pkcs11-uri "pkcs11:token=NetHSM;pin-source=file:/etc/bind/hsm.pin";
+};
+
+dnssec-policy "nethsm" {
+  keys {
+    ksk key-store "nethsm" lifetime ${ksk_lifetime} algorithm ${algorithm};
+    zsk key-store "nethsm" lifetime ${zsk_lifetime} algorithm ${algorithm};
+  };
+};

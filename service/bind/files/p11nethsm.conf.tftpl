@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# Managed by Terraform. Passphrases come from the container's environment. BIND creates
+# its keys on the NetHSM, which takes the administrator; the module uses the operator
+# for everything else.
+slots:
+  - label: NetHSM
+    description: NetHSM
+    operator:
+      username: ${jsonencode(operator_username)}
+      password: "env:NETHSM_OPERATOR_PASSPHRASE"
+    administrator:
+      username: ${jsonencode(administrator_username)}
+      password: "env:NETHSM_ADMIN_PASSPHRASE"
+    instances:
+      - url: ${jsonencode("https://${address}/api/v1")}
+%{ if insecure ~}
+        danger_insecure_cert: true
+%{ endif ~}
+%{ if length(fingerprints) > 0 ~}
+        sha256_fingerprints:
+%{ for f in fingerprints ~}
+          - value: ${jsonencode(f)}
+%{ endfor ~}
+%{ endif ~}
