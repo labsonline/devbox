@@ -53,6 +53,11 @@ variable "tsig_grants" {
   }
 
   validation {
+    condition     = !contains(keys(var.tsig_grants), "rndc-key")
+    error_message = "rndc-key is the control key of the health check and cannot also be a TSIG key."
+  }
+
+  validation {
     condition     = alltrue([for types in values(var.tsig_grants) : length(types) > 0 && alltrue([for t in types : can(regex("^[A-Z0-9]+$", t))])])
     error_message = "each grant needs record types in upper case, such as TXT, or ANY."
   }
