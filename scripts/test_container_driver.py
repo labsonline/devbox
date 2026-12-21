@@ -945,14 +945,18 @@ class NodeSettings(unittest.TestCase):
     def test_labels_without_kubectl_are_an_error(self):
         spec = {"name": "dev", "labels": {"a": "b"}}
         with (
-            mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)),
+            mock.patch.object(driver, "node_exec", return_value=out()),
+            mock.patch.object(driver, "patch_node_apiserver"),
             mock.patch.object(driver.shutil, "which", return_value=None),
         ):
             with self.assertRaises(driver.DriverError):
                 driver.ensure_node(spec)
 
-    def test_nothing_wanted_and_no_exec_is_fine(self):
-        with mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)):
+    def test_an_unreachable_node_is_an_error_even_with_nothing_wanted(self):
+        with (
+            mock.patch.object(driver, "node_exec", return_value=out("", "no", 1)),
+            self.assertRaises(driver.DriverError),
+        ):
             driver.ensure_node({"name": "dev"})
 
     def test_flags_are_live_only_when_they_match_exactly(self):

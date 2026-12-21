@@ -1134,28 +1134,15 @@ def label_node(spec: dict[str, Any]) -> None:
 def ensure_node(spec: dict[str, Any]) -> None:
     """Apply the node settings the cluster command has no flag for.
 
-    A setting that was asked for and cannot be applied is an error: skipping it would let the
-    next plan look converged.
+    A node that cannot be reached is an error, even with nothing requested: a setting may have
+    just been removed, and succeeding would leave it on the node with no retry.
     """
-    wants_node = (
-        spec.get("audit_policy")
-        or spec.get("service_node_port_range")
-        or spec.get("dnsmasq")
-    )
-    can_exec = node_exec(spec, "true", check=False).returncode == 0
-    if wants_node and not can_exec:
+    if node_exec(spec, "true", check=False).returncode != 0:
         raise DriverError(f"cannot exec into node {spec['name']}")
-    if not can_exec:
-        LOG.warning(
-            "node %s is not reachable: its API server flags, audit mounts and dnsmasq "
-            "were left as they are (changes and removals are not applied)",
-            spec["name"],
-        )
-    if can_exec:
-        # Also takes flags and audit mounts out again when the spec no longer asks for them.
-        patch_node_apiserver(spec)
-        if spec.get("dnsmasq"):
-            patch_node_dnsmasq(spec)
+    # Also takes flags and audit mounts out again when the spec no longer asks for them.
+    patch_node_apiserver(spec)
+    if spec.get("dnsmasq"):
+        patch_node_dnsmasq(spec)
     if spec.get("labels"):
         if not shutil.which("kubectl"):
             raise DriverError("node labels need kubectl on PATH")
