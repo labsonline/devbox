@@ -7,8 +7,8 @@ variable "name" {
   default     = "kind"
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]{0,49}$", var.name))
-    error_message = "name must be lower case letters, digits, dots and hyphens, up to 50 characters."
+    condition     = can(regex("^[a-z0-9]([a-z0-9.-]{0,48}[a-z0-9])?$", var.name))
+    error_message = "name must be lower case letters, digits, dots and hyphens, start and end with a letter or digit, up to 50 characters."
   }
 }
 
