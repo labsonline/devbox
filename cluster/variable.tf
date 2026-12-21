@@ -231,8 +231,8 @@ variable "admission_extra_namespaces" {
   default     = []
 
   validation {
-    condition     = alltrue([for n in var.admission_extra_namespaces : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", n))])
-    error_message = "Namespaces must be valid DNS labels."
+    condition     = alltrue([for n in var.admission_extra_namespaces : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", n)) && length(n) <= 63])
+    error_message = "Namespaces must be valid DNS labels (at most 63 characters)."
   }
 }
 
@@ -253,8 +253,8 @@ variable "admission_breakglass_group" {
   default     = null
 
   validation {
-    condition     = var.admission_breakglass_group == null || !strcontains(coalesce(var.admission_breakglass_group, ""), "'")
-    error_message = "admission_breakglass_group must not contain a single quote."
+    condition     = var.admission_breakglass_group == null || can(regex("^[A-Za-z0-9:@._/+=,-]+$", coalesce(var.admission_breakglass_group, "")))
+    error_message = "admission_breakglass_group may only contain letters, digits and : @ . _ / + = , - (it is rendered into YAML and CEL)."
   }
 }
 
@@ -264,8 +264,8 @@ variable "admission_gitops_user" {
   default     = null
 
   validation {
-    condition     = var.admission_gitops_user == null || !strcontains(coalesce(var.admission_gitops_user, ""), "'")
-    error_message = "admission_gitops_user must not contain a single quote."
+    condition     = var.admission_gitops_user == null || can(regex("^[A-Za-z0-9:@._/+=,-]+$", coalesce(var.admission_gitops_user, "")))
+    error_message = "admission_gitops_user may only contain letters, digits and : @ . _ / + = , - (it is rendered into YAML and CEL)."
   }
 }
 

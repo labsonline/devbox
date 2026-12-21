@@ -382,8 +382,10 @@ locals {
     }
   }
 
-  # NodePorts 80 and 443 only work when the port range allows them, so the proxy is set only with service_node_port_range.
-  envoy_node_ports = var.service_node_port_range != null
+  # NodePorts 80 and 443 only work when service_node_port_range covers both 80 and 443, so the proxy is set only then.
+  envoy_node_ports = var.service_node_port_range == null ? false : (
+    tonumber(split("-", var.service_node_port_range)[0]) <= 80 && tonumber(split("-", var.service_node_port_range)[1]) >= 443
+  )
 
   envoy_base = {
     # Envoy's gateway-helm bundles its own experimental Gateway API CRDs (a Helm crds/ directory that values cannot switch off),

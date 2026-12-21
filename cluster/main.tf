@@ -22,7 +22,12 @@ resource "docker_network" "this" {
   }
 }
 
-# The cluster gained a count, so an existing kind cluster keeps its state address.
+# The network and the cluster gained a count, so an existing kind cluster keeps its state addresses.
+moved {
+  from = docker_network.this
+  to   = docker_network.this[0]
+}
+
 moved {
   from = kind_cluster.this
   to   = kind_cluster.this[0]
@@ -159,8 +164,8 @@ resource "local_file" "k0sctl" {
       error_message = "k0s.dual_stack needs address_v6 on every controller host."
     }
     precondition {
-      condition     = !var.enable_bgp || (local.k0s_use_cilium && var.bgp.peer_ipv4 != null)
-      error_message = "enable_bgp needs k0s.network_provider = \"custom\" (Cilium) and bgp.peer_ipv4."
+      condition     = !var.enable_bgp || (local.k0s_use_cilium && var.bgp.peer_ipv4 != null && (!local.k0s_is_dual || var.bgp.peer_ipv6 != null))
+      error_message = "enable_bgp needs k0s.network_provider = \"custom\" (Cilium) and bgp.peer_ipv4, plus bgp.peer_ipv6 on a dual-stack cluster."
     }
     precondition {
       condition     = data.external.k0sctl[0].result.found == "true"
