@@ -4,12 +4,12 @@
 resource "terraform_data" "checks" {
   lifecycle {
     precondition {
-      condition     = local.hsm || var.encryption_key != null
+      condition     = local.hsm || nonsensitive(var.encryption_key != null)
       error_message = "encryption_key is required unless nethsm is set."
     }
     precondition {
-      condition     = !local.hsm || var.encryption_key != null || var.generate_store_key
-      error_message = "nethsm without encryption_key generates a new store key, which orphans existing data. Set generate_store_key = true to allow it, or supply the current encryption_key to import it."
+      condition     = !local.hsm || nonsensitive(var.encryption_key != null) || var.generate_store_key
+      error_message = "without encryption_key, nethsm generates a new store key unless the data volume already holds a wrapped one, and a new key orphans existing data. Set generate_store_key = true to allow it, or supply the current encryption_key to import it."
     }
   }
 }
@@ -169,7 +169,7 @@ module "server" {
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 
   healthcheck = {
-    test         = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9090 && printf 'GET /metrics HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && head -1 <&3 | grep -q 200"]
+    test         = ["CMD", "bash", "-c", "exec 4<>/dev/tcp/127.0.0.1/80 && exec 3<>/dev/tcp/127.0.0.1/9090 && printf 'GET /metrics HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && head -1 <&3 | grep -q 200"]
     start_period = "10s"
     interval     = "10s"
     timeout      = "5s"

@@ -4,6 +4,7 @@
 variable "domain_name" {
   description = "NetBird is served at vpn.<domain_name>."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name))
@@ -14,10 +15,11 @@ variable "domain_name" {
 variable "auth_secret" {
   description = "Shared secret for the relay authentication. At least 16 printable characters without quotes or backslashes."
   type        = string
+  nullable    = false
   sensitive   = true
 
   validation {
-    condition     = can(regex("^[!#-&(-\\[\\]-~]{16,}$", var.auth_secret))
+    condition     = nonsensitive(can(regex("^[!#-&(-\\[\\]-~]{16,}$", var.auth_secret)))
     error_message = "auth_secret must be at least 16 printable characters without spaces, quotes or backslashes."
   }
 }
@@ -29,7 +31,7 @@ variable "encryption_key" {
   sensitive   = true
 
   validation {
-    condition     = var.encryption_key == null ? true : can(regex("^[A-Za-z0-9+/]{43}=$", var.encryption_key))
+    condition     = var.encryption_key == null ? true : nonsensitive(can(regex("^[A-Za-z0-9+/]{43}=$", var.encryption_key)))
     error_message = "encryption_key must come from `openssl rand -base64 32`"
   }
 }
@@ -37,6 +39,7 @@ variable "encryption_key" {
 variable "generate_store_key" {
   description = "Allow nethsm without encryption_key, so the init step generates a random store key. Enabling nethsm on a deployment that already has data under a different key orphans that data, and a generated key is unrecoverable if the HSM is lost, so this must be set on purpose."
   type        = bool
+  nullable    = false
   default     = false
 }
 
@@ -69,45 +72,70 @@ variable "nethsm" {
   sensitive = true
 
   validation {
-    condition = var.nethsm == null ? true : alltrue([
+    condition = var.nethsm == null ? true : nonsensitive(alltrue([
       for p in [
         var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase,
         var.nethsm.operator_username, var.nethsm.administrator_username,
       ] : can(regex("^[^[:cntrl:]\"\\\\]+$", p))
-    ])
+    ]))
     error_message = "nethsm usernames and passphrases must not contain control characters, quotes or backslashes."
+  }
+
+  validation {
+    condition     = var.nethsm == null ? true : nonsensitive(can(regex("^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+):[0-9]{1,5}$", var.nethsm.address)))
+    error_message = "nethsm.address must be host:port."
+  }
+
+  validation {
+    condition     = var.nethsm == null ? true : nonsensitive(can(regex("^[A-Za-z0-9._-]{1,128}$", var.nethsm.key_id)))
+    error_message = "nethsm.key_id must be letters, digits, dots, underscores and hyphens."
   }
 }
 
 variable "server_image_tag" {
   description = "Tag of the netbirdio/netbird-server image."
   type        = string
+  nullable    = false
   default     = "0.85.1"
 }
 
 variable "dashboard_image_tag" {
   description = "Tag of the netbirdio/dashboard image."
   type        = string
+  nullable    = false
   default     = "v2.102.1"
 }
 
 variable "network_name" {
   description = "Name of the network NetBird and Traefik share."
   type        = string
+  nullable    = false
   default     = "netbird"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]*$", var.network_name))
+    error_message = "network_name must be letters, digits, dots, underscores and hyphens."
+  }
 }
 
 variable "network_label" {
-  description = "Value of the network_label label on the network, so Traefik can find it."
+  description = "Key of the label put on the network (value \"managed\"), which marks it as owned by this module."
   type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9._/-]*[A-Za-z0-9])?$", var.network_label))
+    error_message = "network_label must be a label key such as com.example.netbird."
+  }
 }
 
 variable "subnet" {
   description = "Subnet of the network. Traefik takes host number 10."
   type        = string
+  nullable    = false
 
   validation {
-    condition     = can(cidrhost(var.subnet, 10)) && !strcontains(var.subnet, ":")
+    condition     = can(cidrhost(var.subnet, 10)) && !can(regex(":", var.subnet))
     error_message = "subnet must be an IPv4 CIDR with room for host number 10."
   }
 }
@@ -115,6 +143,7 @@ variable "subnet" {
 variable "stun_port" {
   description = "UDP port of the STUN server, published on the host."
   type        = number
+  nullable    = false
   default     = 3478
 
   validation {
@@ -126,6 +155,7 @@ variable "stun_port" {
 variable "container_backend" {
   description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no extra host entries, so nethsm.address must resolve from inside the container there."
   type        = string
+  nullable    = false
   default     = "docker"
 
   validation {
