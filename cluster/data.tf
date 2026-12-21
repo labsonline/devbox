@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
+# Only asked when create_network is not forced, so a forced mode needs no Docker CLI probe.
 data "external" "network" {
+  count = var.create_network == null ? 1 : 0
+
   program = [
     "bash", "${path.module}/files/network-state.sh",
     local.network_name, var.network_label, local.network_label_value,

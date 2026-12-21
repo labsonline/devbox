@@ -35,7 +35,7 @@ resource "kind_cluster" "this" {
 
     networking {
       api_server_address  = "127.0.0.1"
-      api_server_port     = tostring(var.api_server_port)
+      api_server_port     = var.api_server_port
       disable_default_cni = var.disable_default_cni
       kube_proxy_mode     = var.kube_proxy_mode
       ip_family           = var.subnet_v6 == null ? "ipv4" : "dual"

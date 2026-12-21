@@ -35,13 +35,13 @@ variable "disable_default_cni" {
 }
 
 variable "kube_proxy_mode" {
-  description = "kube-proxy mode: iptables (kind's default), ipvs, nftables (Kubernetes 1.31 and later) or none when Cilium replaces kube-proxy."
+  description = "kube-proxy mode: iptables (kind's default), ipvs or none when Cilium replaces kube-proxy."
   type        = string
   default     = "iptables"
 
   validation {
-    condition     = contains(["iptables", "ipvs", "nftables", "none"], var.kube_proxy_mode)
-    error_message = "kube_proxy_mode must be iptables, ipvs, nftables or none."
+    condition     = contains(["iptables", "ipvs", "none"], var.kube_proxy_mode)
+    error_message = "kube_proxy_mode must be iptables, ipvs or none."
   }
 }
 

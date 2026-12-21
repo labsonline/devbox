@@ -8,7 +8,7 @@ locals {
 
   # A network this module made carries the label, so it stays managed on later runs.
   # Only an unlabelled network is reused; kind attaches to it by name.
-  create_network = var.create_network != null ? var.create_network : data.external.network.result.foreign != "true"
+  create_network = var.create_network != null ? var.create_network : one(data.external.network[*].result).foreign != "true"
 
   audit_policy_path = "/etc/kubernetes/policies/audit-policy.yaml"
   audit_policy_dir  = dirname(local.audit_policy_path)
