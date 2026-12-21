@@ -670,7 +670,7 @@ def cluster_info(name: str, kubeconfig: str = "") -> dict[str, str]:
     for network in networks:
         if not isinstance(network, dict):
             continue
-        status = network.get("status", {})
+        status = network.get("status") or {}
         subnet = status.get("ipv4Subnet")
         if subnet and addresses:
             try:
@@ -705,6 +705,7 @@ def write_config(spec: dict[str, Any]) -> None:
             spec["name"],
             "--kubeconfig",
             str(config),
+            env=kubeconfig_env(spec),
         )
     finally:
         os.umask(previous)
@@ -712,26 +713,36 @@ def write_config(spec: dict[str, Any]) -> None:
 
 
 def ensure_cluster(spec: dict[str, Any]) -> None:
-    """Create the cluster when missing or stopped; keep a running one as it is."""
+    """Create the cluster when missing or stopped; keep a running or degraded one as it is."""
     config = Path(spec["kubeconfig"])
     config.parent.mkdir(parents=True, exist_ok=True)
     had_config = config.exists()
     existing = find_cluster(spec["name"])  # raises when it cannot tell
-    if (
-        existing is not None
-        and (existing.get("status") or {}).get("state") == "running"
-    ):
+    state = (existing.get("status") or {}).get("state") if existing else None
+    if state in ("running", "degraded"):
+        if state == "degraded":
+            LOG.warning(
+                "cluster %s is degraded: some nodes are not running; it is kept as it is",
+                spec["name"],
+            )
         # Written every time: a file left by another cluster of the same path or name would
         # otherwise point kubectl at the wrong API server.
         write_config(spec)
         return
     if existing is not None:
+        if state != "stopped":
+            raise DriverError(
+                f"cluster {spec['name']} is in an unknown state {state!r}: not replacing it"
+            )
         # The CLI has no `cluster start`, so a stopped cluster is replaced and its state is lost.
         LOG.warning(
             "cluster %s is stopped: deleting it and creating a new one", spec["name"]
         )
         cli("cluster", "delete", "--name", spec["name"], env=kubeconfig_env(spec))
     # From here on the cluster is ours: either it did not exist or it was just deleted.
+    if config.exists():
+        # umask only restricts new files, and the CLI writes credentials into this one.
+        config.chmod(0o600)
     previous = os.umask(0o077)  # the kubeconfig holds client credentials
     try:
         result = cli(*cluster_args(spec), env=kubeconfig_env(spec), check=False)
@@ -780,7 +791,18 @@ AUDIT_VOLUMES = [
 STATIC_POD_PAUSE = 30
 # Node annotation that lists the label keys this module manages.
 LABELS_ANNOTATION = "devbox.local/managed-labels"
-MANAGED_FLAGS = ("audit-log-path", "audit-policy-file", "service-node-port-range")
+# Rotation limits of the audit log, the same as on the kind engine: it lives on the node's disk.
+AUDIT_ROTATION = (
+    ("audit-log-maxage", "7"),
+    ("audit-log-maxbackup", "3"),
+    ("audit-log-maxsize", "100"),
+)
+MANAGED_FLAGS = (
+    "audit-log-path",
+    "audit-policy-file",
+    *(key for key, _ in AUDIT_ROTATION),
+    "service-node-port-range",
+)
 
 
 def drop_block(lines: list[str], block: list[str]) -> list[str]:
@@ -853,6 +875,7 @@ def apiserver_flags(spec: dict[str, Any]) -> list[tuple[str, str]]:
         flags += [
             ("audit-log-path", f"{AUDIT_LOG_DIR}/kube-apiserver-audit.log"),
             ("audit-policy-file", AUDIT_POLICY_PATH),
+            *AUDIT_ROTATION,
         ]
     if spec.get("service_node_port_range"):
         flags.append(("service-node-port-range", spec["service_node_port_range"]))
@@ -993,7 +1016,12 @@ def first_upstream(resolv_conf: str) -> str:
     for line in resolv_conf.splitlines():
         fields = line.split()
         if len(fields) >= 2 and fields[0] == "nameserver":
-            if not fields[1].startswith("127."):
+            try:
+                # An IPv6 address may carry a zone, as in fe80::1%eth0.
+                address = ipaddress.ip_address(fields[1].split("%")[0])
+            except ValueError:
+                continue
+            if not address.is_loopback:
                 return fields[1]
     return ""
 
@@ -1038,21 +1066,16 @@ def patch_node_dnsmasq(spec: dict[str, Any]) -> None:
     environment = [f"DOMAIN_NAME={dns['domain']}", f"IFACE={iface or 'eth0'}"]
     if upstream:
         environment.append(f"UPSTREAM_DNS={upstream}")
-    node_exec(
-        spec,
-        "sh",
-        "-c",
-        "cat > /etc/resolv.conf",
-        stdin=prefer_local_resolver(resolv_conf),
-    )
-    node_exec(
-        spec,
-        "env",
-        *environment,
-        "bash",
-        "-s",
-        stdin=Path(dns["script"]).read_text(),
-    )
+    script = Path(dns["script"]).read_text()
+    write = ("sh", "-c", "cat > /etc/resolv.conf")
+    node_exec(spec, *write, stdin=prefer_local_resolver(resolv_conf))
+    try:
+        node_exec(spec, "env", *environment, "bash", "-s", stdin=script)
+    except BaseException:
+        # Also on SystemExit and Ctrl-C: the node must not be left resolving through a
+        # dnsmasq that did not start.
+        node_exec(spec, *write, stdin=resolv_conf, check=False)
+        raise
 
 
 def label_node(spec: dict[str, Any]) -> None:

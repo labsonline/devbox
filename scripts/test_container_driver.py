@@ -547,8 +547,16 @@ class ApiServerManifest(unittest.TestCase):
         )
         self.assertEqual(
             [key for key, _ in flags],
-            ["audit-log-path", "audit-policy-file", "service-node-port-range"],
+            [
+                "audit-log-path",
+                "audit-policy-file",
+                "audit-log-maxage",
+                "audit-log-maxbackup",
+                "audit-log-maxsize",
+                "service-node-port-range",
+            ],
         )
+        self.assertTrue(set(key for key, _ in flags) <= set(driver.MANAGED_FLAGS))
 
 
 class NodeResolver(unittest.TestCase):
@@ -560,6 +568,11 @@ class NodeResolver(unittest.TestCase):
             driver.first_upstream("nameserver 127.0.0.1\n" + self.CONF), "192.168.64.1"
         )
         self.assertEqual(driver.first_upstream("nameserver 127.0.0.53\n"), "")
+        self.assertEqual(driver.first_upstream("nameserver ::1\n"), "")
+        self.assertEqual(
+            driver.first_upstream("nameserver ::1\nnameserver fe80::1%eth0\n"),
+            "fe80::1%eth0",
+        )
 
     def test_local_resolver_goes_first_once(self):
         once = driver.prefer_local_resolver(self.CONF)
@@ -679,6 +692,39 @@ class EnsureCluster(unittest.TestCase):
             stat.S_IMODE(Path(self.spec["kubeconfig"]).stat().st_mode), 0o600
         )
         self.assertFalse(fake.ran("cluster", "create"))
+
+    def test_degraded_cluster_is_kept(self):
+        degraded = {"id": "dev", "status": {"state": "degraded"}}
+        # The fake CLI writes nothing: stand in for the file write-config would leave.
+        Path(self.spec["kubeconfig"]).write_text("current-context: dev\n")
+        with self.assertLogs(driver.LOG, "WARNING"):
+            fake, err = self.run_ensure({("cluster", "list"): listing(degraded)})
+        self.assertIsNone(err)
+        self.assertTrue(fake.ran("cluster", "write-config"))
+        self.assertFalse(fake.ran("cluster", "delete"))
+        self.assertFalse(fake.ran("cluster", "create"))
+
+    def test_an_unknown_state_is_an_error_not_a_replacement(self):
+        fake, err = self.run_ensure({("cluster", "list"): listing({"id": "dev"})})
+        self.assertIsInstance(err, driver.DriverError)
+        self.assertFalse(fake.ran("cluster", "delete"))
+        self.assertFalse(fake.ran("cluster", "create"))
+
+    def test_an_old_kubeconfig_is_private_before_create_writes_it(self):
+        config = Path(self.spec["kubeconfig"])
+        config.write_text("old\n")
+        config.chmod(0o644)
+        fake = ClusterCli({("cluster", "list"): listing()})
+        modes = []
+
+        def call(*args, **kwargs):
+            if args[:2] == ("cluster", "create"):
+                modes.append(stat.S_IMODE(config.stat().st_mode))
+            return fake(*args, **kwargs)
+
+        with mock.patch.object(driver, "cli", call):
+            driver.ensure_cluster(self.spec)
+        self.assertEqual(modes, [0o600])
 
     def test_missing_cluster_is_created(self):
         fake, err = self.run_ensure({("cluster", "list"): listing()})
@@ -1038,6 +1084,28 @@ class NodeSettings(unittest.TestCase):
                 {"name": "dev", "dnsmasq": {"domain": "x.test", "script": "s.sh"}}
             )
         self.assertFalse(any("cat > /etc/resolv.conf" in " ".join(c) for c in calls))
+
+    def test_a_failed_dnsmasq_script_restores_resolv_conf(self):
+        written = []
+
+        def node_exec(spec, *command, stdin=None, check=True):
+            if command[:2] == ("cat", "/etc/resolv.conf"):
+                return out(NodeResolver.CONF)
+            if command[-1] == "cat > /etc/resolv.conf":
+                written.append(stdin)
+            if command[0] == "env":
+                raise SystemExit(1)
+            return out()
+
+        with tempfile.NamedTemporaryFile("w") as script:
+            spec = {"name": "dev", "dnsmasq": {"domain": "x", "script": script.name}}
+            with (
+                mock.patch.object(driver, "node_exec", node_exec),
+                self.assertRaises(SystemExit),
+            ):
+                driver.patch_node_dnsmasq(spec)
+        conf = NodeResolver.CONF
+        self.assertEqual(written, [driver.prefer_local_resolver(conf), conf])
 
     def test_a_label_dropped_from_the_spec_is_removed_from_the_node(self):
         node = {"metadata": {"annotations": {driver.LABELS_ANNOTATION: "old,keep"}}}

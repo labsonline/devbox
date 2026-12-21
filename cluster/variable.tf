@@ -14,7 +14,7 @@ variable "distribution" {
 }
 
 variable "name" {
-  description = "Cluster name. The control-plane container is <name>-control-plane."
+  description = "Cluster name. The control-plane container is <name>-control-plane (kind) or <name> (apple)."
   nullable    = false
   type        = string
   default     = "kind"
