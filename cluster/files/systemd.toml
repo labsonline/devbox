@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 schubert@anselm.es
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 [plugins."io.containerd.cri.v1.runtime"]
 [plugins."io.containerd.cri.v1.runtime".containerd]
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes]

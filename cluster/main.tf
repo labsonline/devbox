@@ -152,7 +152,7 @@ resource "local_file" "k0sctl" {
       error_message = "enable_dnsmasq on k0s supports a single host only; with several nodes the domain would resolve differently on each."
     }
     precondition {
-      condition     = !var.enable_admission || can(regex("^([a-z0-9]([-a-z0-9]*[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", local.k0s_admission_label_prefix))
+      condition     = !var.enable_admission || (can(regex("^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$", local.k0s_admission_label_prefix)) && length(local.k0s_admission_label_prefix) <= 253)
       error_message = "The admission label prefix (admission_label_prefix, else network_label) must be a DNS subdomain such as example.com."
     }
     precondition {
@@ -174,11 +174,12 @@ resource "local_file" "k0sctl" {
   }
 }
 
-# Install and upgrade. Re-runs when the rendered config or an uploaded file changes; never resets.
+# Install and upgrade. Re-runs when the rendered config, its path or an uploaded file changes; never resets.
 resource "terraform_data" "k0s_apply" {
   count = local.is_k0s ? 1 : 0
 
   triggers_replace = [
+    local.k0s_config_path,
     sha256(local.k0s_config),
     [for f in local.k0s_source_files : filesha256(f)],
   ]

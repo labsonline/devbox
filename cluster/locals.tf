@@ -79,19 +79,26 @@ locals {
 
   # Manifest-based admission control (staticManifestsDir) sits behind this gate until
   # Kubernetes 1.37; it only concerns the API server, and kubelet rejects unknown gates.
+  # A caller's components for that gate are replaced below, since it only works on the API server.
   k0s_feature_gates = [
     for g in concat(
       try(var.k0s.feature_gates, []),
       var.enable_admission && !contains([for g in try(var.k0s.feature_gates, []) : g.name], "ManifestBasedAdmissionControlConfig")
       ? [{ name = "ManifestBasedAdmissionControlConfig", enabled = true, components = ["kube-apiserver"] }] : [],
-    ) : { for k, v in g : k => v if v != null }
+      ) : {
+      for k, v in {
+        name       = g.name
+        enabled    = g.enabled
+        components = g.name == "ManifestBasedAdmissionControlConfig" ? tolist(["kube-apiserver"]) : g.components
+      } : k => v if v != null
+    }
   ]
 
   # The Pod Security policy version follows the cluster's own minor release, which the API server always supports.
   k0s_pod_security_version = try("v${regex("^v?([0-9]+\\.[0-9]+)", var.k0s.version)[0]}", "latest")
 
   k0s_controllers = [for h in local.k0s_hosts : h if strcontains(h.role, "controller")]
-  k0s_api_address = try(local.k0s_controllers[0].address, "")
+  k0s_api_address = try(coalesce(local.k0s_controllers[0].private_address, local.k0s_controllers[0].address), "")
   k0s_ha          = length(local.k0s_controllers) > 1
 
   k0s_vrrp         = try(var.k0s.vrrp, null)
@@ -99,7 +106,7 @@ locals {
   k0s_vip          = try(split("/", local.k0s_vrrp.virtual_ips[0])[0], null)
 
   # Where clients reach the API: the explicit address, else the VIP, else the only controller.
-  k0s_external_address = try(coalesce(try(var.k0s.external_address, null), local.k0s_vip, local.k0s_ha ? null : local.k0s_api_address), null)
+  k0s_external_address = try(coalesce(try(var.k0s.external_address, null), local.k0s_vip, local.k0s_ha ? null : local.k0s_controllers[0].address), null)
   k0s_endpoint_address = coalesce(local.k0s_external_address, local.k0s_api_address, "unknown")
 
   k0s_cplb = local.k0s_vrrp == null ? null : {
@@ -158,6 +165,7 @@ locals {
   k0s_sans = distinct(compact(concat(
     [local.k0s_external_address],
     [for c in local.k0s_controllers : c.address],
+    [for c in local.k0s_controllers : c.private_address],
     local.k0s_is_dual ? [for c in local.k0s_controllers : c.address_v6] : [],
     local.k0s_vrrp == null ? [] : [for v in local.k0s_vrrp.virtual_ips : split("/", v)[0]],
   )))
@@ -244,7 +252,7 @@ locals {
         installFlags = concat(
           strcontains(h.role, "controller") ? ["--disable-components=${local.k0s_has_worker_only ? "metrics-server" : "metrics-server,konnectivity-server"}"] : [],
           [format("--kubelet-extra-args=\"--cgroup-driver=systemd%s\"",
-            local.k0s_is_dual && h.address_v6 != null ? " --node-ip=${h.address},${h.address_v6}" : ""
+            local.k0s_is_dual && h.address_v6 != null ? " --node-ip=${coalesce(h.private_address, h.address)},${h.address_v6}" : ""
           )],
           var.enable_bgp ? ["--labels=advertise=bgp"] : [],
           h.install_flags,
@@ -318,7 +326,7 @@ locals {
         ipv6 = local.k0s_is_dual ? { enabled = true } : null
         nodePort = local.k0s_is_dual ? {
           addresses = concat(
-            [for h in local.k0s_hosts : "${h.address}/32"],
+            [for h in local.k0s_hosts : "${coalesce(h.private_address, h.address)}/32"],
             [for h in local.k0s_hosts : "${h.address_v6}/128" if h.address_v6 != null],
           )
         } : null

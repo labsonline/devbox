@@ -3,6 +3,7 @@
 
 variable "distribution" {
   description = "Cluster engine: \"kind\" or \"k0s\". Variables for the other engine are ignored."
+  nullable    = false
   type        = string
   default     = "kind"
 
@@ -81,6 +82,7 @@ variable "enable_audit" {
 
 variable "enable_admission" {
   description = "k0s only: PodSecurity and ValidatingAdmissionPolicy. Uploads config.yaml and protect.yaml (static manifests, read by kube-apiserver) and vap.yaml (applied by k0s from /var/lib/k0s/manifests/admission) to the controllers. Once protect.yaml is active, changing or removing vap.yaml is blocked at the API, so k0s cannot update or prune it; set admission_gitops_user to the identity that applies it, or remove protect.yaml first."
+  nullable    = false
   type        = bool
   default     = false
 }
@@ -120,6 +122,7 @@ variable "dnsmasq_upstream" {
 
 variable "dnsmasq_interface" {
   description = "k0s only: network interface whose IPv4 address dnsmasq answers with."
+  nullable    = false
   type        = string
   default     = "eth0"
 
@@ -227,6 +230,7 @@ variable "node_labels" {
 
 variable "admission_extra_namespaces" {
   description = "k0s only, with enable_admission: namespaces added to kube-system. They are exempt from PodSecurity (config.yaml), from the host-access rule (vap.yaml infraNS) and may be created with a weaker PSA level (protect.yaml). Anyone who can create pods there skips the host-access rule, so limit it with RBAC."
+  nullable    = false
   type        = list(string)
   default     = []
 
@@ -242,7 +246,7 @@ variable "admission_label_prefix" {
   default     = null
 
   validation {
-    condition     = var.admission_label_prefix == null || (can(regex("^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$", coalesce(var.admission_label_prefix, ""))) && length(coalesce(var.admission_label_prefix, "")) <= 253)
+    condition     = var.admission_label_prefix == null ? true : can(regex("^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$", var.admission_label_prefix)) && length(var.admission_label_prefix) <= 253
     error_message = "admission_label_prefix must be a DNS subdomain such as example.com (labels up to 63 characters, 253 in total)."
   }
 }
@@ -273,11 +277,17 @@ variable "output_dir" {
   description = "k0s only: directory for the rendered cluster.yaml. It holds SSH key paths, so keep it out of git. null uses .k0sctl/ in the root module."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.output_dir == null ? true : trimspace(var.output_dir) != ""
+    error_message = "output_dir must be a directory path, or null for the default."
+  }
 }
 
 variable "k0s" {
   description = <<-EOT
     Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.
+    - hosts[].address is the SSH address, also the default external address of a single controller. private_address, when set, is what the cluster itself uses: the API and etcd address, node IPs and Cilium.
     - only_bind_to_address: bind the API server to the controller's address only.
     - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
     - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement. Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
@@ -342,19 +352,21 @@ variable "vrrp_auth_pass" {
   default     = null
 
   validation {
-    condition     = var.vrrp_auth_pass == null || (length(coalesce(var.vrrp_auth_pass, "")) >= 1 && length(coalesce(var.vrrp_auth_pass, "")) <= 8)
+    condition     = var.vrrp_auth_pass == null ? true : length(var.vrrp_auth_pass) >= 1 && length(var.vrrp_auth_pass) <= 8
     error_message = "vrrp_auth_pass must be 1 to 8 characters."
   }
 }
 
 variable "enable_bgp" {
   description = "k0s only, needs network_provider = \"custom\": Cilium BGP control plane peering with bgp.peer_ipv4 (and peer_ipv6 when dual stack), an IP pool, and the advertise=bgp node label."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "bgp" {
   description = "Cilium BGP settings, used when enable_bgp is true. peer_ipv4 is required. pool_blocks entries that are IPv6 are used only when dual stack. local_asn is the cluster's ASN and peer_asn is FRR's: they default to the numbers that service/frr takes the other way round."
+  nullable    = false
   type = object({
     local_asn   = optional(number, 64513)
     peer_asn    = optional(number, 64512)
@@ -374,24 +386,28 @@ variable "bgp_password_b64" {
 
 variable "enable_openebs" {
   description = "k0s only: install the OpenEBS chart. Hostpath volumes by default; openebs_lvm and openebs_zfs switch to those engines instead."
+  nullable    = false
   type        = bool
   default     = true
 }
 
 variable "openebs_lvm" {
   description = "Use OpenEBS LVM local PV (volume group openebs-vg) and turn hostpath off."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "openebs_zfs" {
   description = "Use OpenEBS ZFS local PV and turn hostpath off."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "enable_envoy" {
   description = "k0s only: install the Gateway API and Envoy Gateway chart. With service_node_port_range set, it also adds an EnvoyProxy that publishes node ports 80 and 443."
+  nullable    = false
   type        = bool
   default     = true
 }

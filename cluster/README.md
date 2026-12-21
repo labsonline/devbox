@@ -13,7 +13,6 @@ Creates a Kubernetes cluster for the sandbox with one of two engines, chosen by 
 
 Both engines can leave the node without a CNI and without kube-proxy for Cilium, enable API audit logging, run dnsmasq so a domain and its subdomains resolve to the node, and set the API server's NodePort range. The kind engine also mounts the Docker socket and publishes node ports on the host.
 
-
 ## Usage
 
 ```hcl
@@ -152,6 +151,7 @@ module "cluster" {
 ## Notes
 
 - The module reuses an existing unmanaged `kind` Docker network when it finds one, and creates its own otherwise. `create_network` forces either choice. A reused network ignores `subnet` and `subnet_v6`, so `network_gateway` reports the existing gateway. The plan fails when the reused network has no IPv4 gateway, or no IPv6 subnet while `subnet_v6` is set.
+- On k0s, `hosts[].address` is the SSH address and the default external address of a single controller. `private_address`, when set, is what the cluster itself uses for the API, etcd, node IPs and Cilium.
 - Decide `network_label`, `create_network`, `subnet` and `subnet_v6` before the first apply. Changing them later can make Terraform remove or replace the network while the node is still attached: destroy the cluster first. A second instance of this module, or one that lost its state, sees the labelled `kind` network as its own and fails to create it again: set `create_network = false` there.
 - `enable_dnsmasq` installs dnsmasq in the node with `apt` when it is missing, so the node needs internet access the first time. The node's address is written into the configuration once: after a node restart that changes the address, re-run the provisioner (`terraform apply -replace='module.cluster.terraform_data.dnsmasq[0]'`). `dnsmasq_domain` must be a lower-case domain name.
 - `mount_docker_socket` lets any pod that reaches the socket control the host's Docker. Leave it off unless a workload needs it.
