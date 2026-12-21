@@ -1,0 +1,51 @@
+---
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# Rendered by the cluster module (local.tf).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-platform-admission.static.k8s.io
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["admissionregistration.k8s.io"]
+      apiVersions: ["*"]
+      operations: ["UPDATE", "DELETE"]
+      resources: ["validatingadmissionpolicies","validatingadmissionpolicybindings","validatingwebhookconfigurations","mutatingwebhookconfigurations"]
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["namespaces"]
+%{~ if gitops_user != null }
+  # Opt-in (admission_gitops_user): this user may change protected objects. Anyone with
+  # system:masters can impersonate it, so this also opens the lock to them.
+  matchConditions:
+  - name: not-gitops-agent
+    expression: "request.userInfo.username != '${gitops_user}'"
+%{~ endif }
+  validations:
+  - expression: >-
+      request.operation == 'CREATE' ||
+      (request.resource.resource == 'namespaces'
+        ? object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') ==
+          oldObject.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('')
+        : oldObject.metadata.?labels[?'${label_prefix}/protected'].orValue('') != 'true')
+    message: "protected admission objects and PSA enforce labels are change-controlled"
+  # Only namespaces are matched on CREATE. The names are the infraNS list of vap.yaml,
+  # both rendered from admission_extra_namespaces.
+  - expression: >-
+      request.operation != 'CREATE' ||
+      object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('baseline') in ['baseline','restricted'] ||
+      object.metadata.name in ${namespaces_cel}
+    message: "new namespaces must not weaken the PSA enforce level, except infrastructure namespaces"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-platform-admission-binding.static.k8s.io
+spec:
+  policyName: protect-platform-admission.static.k8s.io
+  validationActions: ["Deny"]

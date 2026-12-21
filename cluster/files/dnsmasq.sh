@@ -24,6 +24,14 @@ done
   echo "error: no IPv4 address on ${IFACE}" >&2; exit 1
 }
 
+# Fail early, before touching any config, if another DNS server already owns an address dnsmasq binds (the node
+# address and loopback), over UDP or TCP: dnsmasq cannot share it. A wildcard listener also blocks a per-address bind.
+# ss prints: Netid State Recv-Q Send-Q Local Peer Process.
+holder=$(ss -H -lntup 'sport = :53' | awk -v node="${IPv4_ADDR}:53" '($5 == node || $5 == "127.0.0.1:53" || $5 == "*:53" || $5 == "0.0.0.0:53") && $7 !~ /dnsmasq/ { print $7; exit }')
+[[ -z ${holder} ]] || {
+  echo "error: port 53 on ${IPv4_ADDR} or 127.0.0.1 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
+}
+
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
 if systemctl is-active --quiet systemd-resolved; then
   UPSTREAM_DNS=${UPSTREAM_DNS:-$(resolvectl dns "${IFACE}" | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)}
@@ -67,9 +75,38 @@ printf '%s\n' "${hosts}" >/etc/hosts
 
 dnsmasq --test
 systemctl enable dnsmasq
-systemctl restart dnsmasq
-# Restart resolved afterwards so it re-enables the stub it turned off earlier.
+
+# A failed start only says "see journalctl"; print why, plus what already holds port 53, so the caller's log shows it.
+if ! systemctl restart dnsmasq; then
+  {
+    echo "error: dnsmasq failed to start; last journal lines:"
+    journalctl -u dnsmasq --no-pager -n 15 || true
+    echo "port 53 listeners:"
+    ss -lntup 'sport = :53' || true
+  } >&2
+  exit 1
+fi
+# Host processes (k0s resolves api.externalAddress) use the system resolver, not dnsmasq: route the domain to it.
+# A "~" routing domain sends only DOMAIN_NAME and its subdomains to dnsmasq; everything else keeps its normal path.
+if systemctl is-active --quiet systemd-resolved; then
+  install -d /etc/systemd/resolved.conf.d
+  cat >/etc/systemd/resolved.conf.d/10-dnsmasq.conf <<EOF
+[Resolve]
+DNS=127.0.0.1
+Domains=~${DOMAIN_NAME}
+EOF
+fi
+# Restart resolved afterwards so it re-enables the stub it turned off earlier and loads the routing domain.
 systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
+
+# What the host itself resolves (k0s, kubelet) must match, not only what dnsmasq answers. Only
+# systemd-resolved is pointed at dnsmasq above, so any other resolver setup is not checked.
+if systemctl is-active --quiet systemd-resolved; then
+  host_got=$(getent ahostsv4 "${DOMAIN_NAME}" | awk '{ print $1; exit }')
+  [[ ${host_got} == "${IPv4_ADDR}" ]] || {
+    echo "error: host resolver gives ${DOMAIN_NAME} -> '${host_got}', expected ${IPv4_ADDR}" >&2; exit 1
+  }
+fi
 
 # Verify: ask dnsmasq itself when dig exists, otherwise at least check that it listens.
 if command -v dig >/dev/null; then
@@ -78,11 +115,6 @@ if command -v dig >/dev/null; then
     echo "error: ${DOMAIN_NAME} -> '${got}', expected ${IPv4_ADDR}" >&2; exit 1
   }
 else
-  echo "warning: dig is not installed, so the answer for ${DOMAIN_NAME} was not checked" >&2
-  for _ in $(seq 1 10); do
-    ss -lun 2>/dev/null | grep -q "${IPv4_ADDR}:53 " && exit 0
-    sleep 1
-  done
-  echo "error: dnsmasq is not listening on ${IPv4_ADDR}:53" >&2
-  exit 1
+  # The listener check above already ran; only the answer itself is unchecked.
+  echo "warning: dig is not installed, so dnsmasq's own answer for ${DOMAIN_NAME} was not checked" >&2
 fi

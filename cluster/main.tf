@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
+# MARK: kind
+
 resource "docker_network" "this" {
-  count = local.create_network ? 1 : 0
+  count = local.is_kind && local.create_network ? 1 : 0
   name  = local.network_name
   ipv6  = var.subnet_v6 != null
 
@@ -20,7 +22,21 @@ resource "docker_network" "this" {
   }
 }
 
+# The network and the cluster gained a count, so an existing kind cluster keeps its state addresses.
+moved {
+  from = docker_network.this
+  to   = docker_network.this[0]
+}
+
+moved {
+  from = kind_cluster.this
+  to   = kind_cluster.this[0]
+}
+
 resource "kind_cluster" "this" {
+  depends_on = [docker_network.this]
+
+  count           = local.is_kind ? 1 : 0
   name            = var.name
   node_image      = var.node_image
   kubeconfig_path = var.kubeconfig_path
@@ -64,19 +80,30 @@ resource "kind_cluster" "this" {
       }
     }
   }
+}
 
-  depends_on = [docker_network.this]
+# Keep the kubeconfig as private as the k0s one: 0600, regardless of how the kind provider wrote it.
+resource "terraform_data" "kind_kubeconfig" {
+  count = local.is_kind ? 1 : 0
+
+  triggers_replace = [kind_cluster.this[0].id, var.kubeconfig_path]
+
+  provisioner "local-exec" {
+    environment = { KUBECONFIG_PATH = kind_cluster.this[0].kubeconfig_path }
+    command     = "chmod 0600 \"$KUBECONFIG_PATH\""
+  }
 }
 
 # kind nodes are plain containers, and neither provider can run commands in one, so use the docker CLI.
 resource "terraform_data" "dnsmasq" {
-  count = var.enable_dnsmasq ? 1 : 0
+  count = local.is_kind && var.enable_dnsmasq ? 1 : 0
 
   # Re-run when the cluster is recreated, the script changes or the domain changes.
   triggers_replace = [
-    kind_cluster.this.id,
+    kind_cluster.this[0].id,
     filesha256("${path.module}/files/dnsmasq.sh"),
     var.dnsmasq_domain,
+    var.dnsmasq_upstream,
   ]
 
   provisioner "local-exec" {
@@ -84,6 +111,7 @@ resource "terraform_data" "dnsmasq" {
     environment = {
       NODE        = "${var.name}-control-plane"
       DOMAIN_NAME = var.dnsmasq_domain
+      UPSTREAM    = var.dnsmasq_upstream == null ? "" : var.dnsmasq_upstream
       SCRIPT      = "${path.module}/files/dnsmasq.sh"
     }
     command = <<-EOT
@@ -91,7 +119,114 @@ resource "terraform_data" "dnsmasq" {
       # Install only when missing, so a re-run does not need the network.
       docker exec "$NODE" bash -c 'command -v dnsmasq >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq; }'
       docker cp "$SCRIPT" "$NODE:/usr/local/bin/dnsmasq.sh"
-      docker exec -e DOMAIN_NAME="$DOMAIN_NAME" "$NODE" bash /usr/local/bin/dnsmasq.sh
+      docker exec -e DOMAIN_NAME="$DOMAIN_NAME" -e UPSTREAM_DNS="$UPSTREAM" "$NODE" bash /usr/local/bin/dnsmasq.sh
     EOT
+  }
+}
+
+# MARK: - k0s
+
+resource "local_file" "k0sctl" {
+  count = local.is_k0s ? 1 : 0
+
+  filename             = local.k0s_config_path
+  content              = local.k0s_config
+  file_permission      = "0600"
+  directory_permission = "0700"
+
+  lifecycle {
+    precondition {
+      condition     = var.k0s != null && length(local.k0s_controllers) >= 1
+      error_message = "distribution = \"k0s\" needs var.k0s with at least one controller or controller+worker host."
+    }
+    precondition {
+      condition     = !local.k0s_ha || local.k0s_vrrp != null
+      error_message = "More than one controller needs k0s.vrrp, a virtual IP in front of them."
+    }
+    precondition {
+      condition     = local.k0s_vrrp == null ? true : (local.k0s_ha && local.k0s_vrrp_has_key && length(local.k0s_vrrp.virtual_ips) >= 1)
+      error_message = "k0s.vrrp needs at least two controllers, vrrp_auth_pass and one virtual IP; k0s does not support control plane load balancing on a single node."
+    }
+    precondition {
+      condition     = !var.enable_dnsmasq || length(local.k0s_hosts) == 1
+      error_message = "enable_dnsmasq on k0s supports a single host only; with several nodes the domain would resolve differently on each."
+    }
+    precondition {
+      condition     = !var.enable_admission || (can(regex("^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$", local.k0s_admission_label_prefix)) && length(local.k0s_admission_label_prefix) <= 253)
+      error_message = "The admission label prefix (admission_label_prefix, else network_label) must be a DNS subdomain such as example.com."
+    }
+    precondition {
+      condition     = !var.enable_admission || alltrue([for g in try(var.k0s.feature_gates, []) : g.name != "ManifestBasedAdmissionControlConfig" || g.enabled])
+      error_message = "enable_admission needs the ManifestBasedAdmissionControlConfig feature gate: remove it from k0s.feature_gates or set enabled = true."
+    }
+    precondition {
+      condition     = !var.enable_admission || try(tonumber(regex("^v?1\\.([0-9]+)", var.k0s.version)[0]) >= 36, true)
+      error_message = "enable_admission needs Kubernetes 1.36 or later (k0s.version): static admission manifests do not exist before it."
+    }
+    precondition {
+      condition     = !local.k0s_kube_proxy_off || local.k0s_use_cilium
+      error_message = "k0s.kube_proxy_disabled needs network_provider = \"custom\": only Cilium, which this module installs, replaces kube-proxy."
+    }
+    precondition {
+      condition     = !local.k0s_is_dual || alltrue([for c in local.k0s_controllers : c.address_v6 != null])
+      error_message = "k0s.dual_stack needs address_v6 on every controller host."
+    }
+    precondition {
+      condition     = !var.enable_bgp || (local.k0s_use_cilium && var.bgp.peer_ipv4 != null && (!local.k0s_is_dual || var.bgp.peer_ipv6 != null))
+      error_message = "enable_bgp needs k0s.network_provider = \"custom\" (Cilium) and bgp.peer_ipv4, plus bgp.peer_ipv6 on a dual-stack cluster."
+    }
+    precondition {
+      condition     = data.external.k0sctl[0].result.found == "true"
+      error_message = "k0sctl is not on PATH. Install it first (brew install k0sctl)."
+    }
+  }
+}
+
+# Install and upgrade. Re-runs when the rendered config, its path or an uploaded file changes; never resets.
+resource "terraform_data" "k0s_apply" {
+  count = local.is_k0s ? 1 : 0
+
+  triggers_replace = [
+    local.k0s_config_path,
+    sha256(local.k0s_config),
+    [for f in local.k0s_source_files : filesha256(f)],
+  ]
+
+  provisioner "local-exec" {
+    environment = { K0SCTL_CONFIG = local_file.k0sctl[0].filename }
+    command     = "k0sctl apply --config \"$K0SCTL_CONFIG\""
+  }
+}
+
+# Owns teardown only. A destroy provisioner can read nothing but `self`, so the config path is stored in `input`.
+# It depends on k0s_apply, so on destroy it runs first, while the rendered config still exists.
+resource "terraform_data" "k0s_cluster" {
+  depends_on = [terraform_data.k0s_apply]
+
+  count = local.is_k0s ? 1 : 0
+  input = { config = local_file.k0sctl[0].filename }
+
+  provisioner "local-exec" {
+    when        = destroy
+    environment = { K0SCTL_CONFIG = self.input.config }
+    command     = "k0sctl reset --force --config \"$K0SCTL_CONFIG\""
+  }
+}
+
+# The kubeconfig goes straight to a 0600 file, so it never enters state.
+resource "terraform_data" "k0s_kubeconfig" {
+  count = local.is_k0s ? 1 : 0
+
+  triggers_replace = [terraform_data.k0s_apply[0].id, var.kubeconfig_path]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = {
+      K0SCTL_CONFIG   = local_file.k0sctl[0].filename
+      KUBECONFIG_PATH = var.kubeconfig_path
+    }
+    # Written to a private temporary file next to the target and renamed once k0sctl succeeded,
+    # so a failure leaves any existing kubeconfig untouched and never exposes credentials.
+    command = "set -Eeuo pipefail; tmp=$(mktemp \"$KUBECONFIG_PATH.XXXXXX\"); trap 'rm -f \"$tmp\"' EXIT; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$tmp\"; chmod 0600 \"$tmp\"; mv -f \"$tmp\" \"$KUBECONFIG_PATH\""
   }
 }
