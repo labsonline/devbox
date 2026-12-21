@@ -55,5 +55,7 @@ module "frr" {
 - `router_id` must be the host's address on the bridge the peers live on. For a `kind` cluster, that is the gateway of the `kind` network.
 - Set `bgp_password` on both sides to enable TCP-MD5 authentication. With `null` the sessions are unauthenticated.
 - The module uses `no bgp ebgp-requires-policy`, so FRR needs no route maps. By default it then installs every prefix a peer announces into the host's routing table, which on the `docker` backend (host networking, `CAP_NET_ADMIN`) is the host's own table. Set `accept_networks` to the prefixes the cluster may announce (its LoadBalancer pools) and FRR renders an inbound prefix list that denies the rest, for both address families. Keep `listen_ranges` narrow as well, and set `bgp_password`. It is a lab router, not a production edge.
+- `advertise_networks` are originated as configured, whether or not the host has a route to them, so list only prefixes the peers should send here.
+- `bgp_password` is part of the rendered configuration, so it is kept in the Terraform state: protect the state backend as you would the password.
 - The container's health check runs `vtysh -c "show bgp summary json"`, so it proves that bgpd answers, not that a peer is established: dynamic peers cannot be waited for.
 - FRR 10.2 requests `CAP_SYS_ADMIN` alongside `CAP_NET_ADMIN` and `CAP_NET_RAW` when its daemons start, so the container keeps it; everything else is dropped.

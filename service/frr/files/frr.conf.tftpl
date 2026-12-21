@@ -7,6 +7,9 @@ log syslog informational
 router bgp ${local_asn}
   bgp router-id ${router_id}
   no bgp ebgp-requires-policy
+  ! Without this a "network" statement is advertised only if the prefix is already in the routing
+  ! table, and nothing here installs a route for advertise_networks.
+  no bgp network import-check
   bgp bestpath as-path multipath-relax
   neighbor FABRIC peer-group
   neighbor FABRIC remote-as ${peer_asn}
