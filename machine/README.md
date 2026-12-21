@@ -107,7 +107,7 @@ network_devices = {
 ## Notes
 
 - `rescue_password_hash` is a sha512crypt hash, never a plain password: `openssl passwd -6`. `user-data` and `network-config` are written with mode 0600, and the hash is in the Terraform state.
-- The `output_dir` holds `user-data`, `meta-data` and `network-config`, and `user-data` carries the rescue password hash and the SSH keys, so serve it over HTTP only on a network you trust and keep the directory out of git. The built seed goes to `seed_dir`, by default the parent of `output_dir`, so serving `output_dir` over HTTP does not publish it. It is written with mode 0600 and built in a temporary file first, so a failed build keeps the previous seed.
+- The `output_dir` holds `user-data`, `meta-data` and `network-config`, and `user-data` carries the rescue password hash and the SSH keys, so serve it over HTTP only on a network you trust and keep the directory out of git. The built seed goes to `seed_dir`, by default the parent of `output_dir`, so serving `output_dir` over HTTP does not publish it. It is written with mode 0600 and built in a temporary file first, so a failed build never leaves a half-written seed. A changed seed replaces the old file only after the build succeeds, except that Terraform removes the old file when it replaces the resource.
 - When `network_devices` and `network_config` are both empty, no `network-config` is written and the host uses DHCP.
 - Wi-Fi passwords end up in `network-config`, `user-data` and the state. Pass them as sensitive values.
 - `seed_format = "iso"` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil` on the machine that runs Terraform.

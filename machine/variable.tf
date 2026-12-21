@@ -260,7 +260,8 @@ variable "network_devices" {
   }
 
   validation {
-    condition = alltrue(flatten([
+    # nonsensitive: access point passwords are secrets, and a validation result must not be marked.
+    condition = nonsensitive(alltrue(flatten([
       for d in values(var.network_devices) : [
         for ap in values(d.access_points) : [
           ap.mode == null || contains(["infrastructure", "ap", "adhoc"], ap.mode),
@@ -269,7 +270,7 @@ variable "network_devices" {
           ap.password == null || ap.auth == null,
         ]
       ]
-    ]))
+    ])))
     error_message = "access_points: mode is infrastructure, ap or adhoc; band is 5GHz or 2.4GHz; auth.key_management is a netplan key-management value; set password or auth, not both."
   }
 
@@ -290,10 +291,14 @@ variable "network_config" {
   default     = null
 
   validation {
-    condition = var.network_config == null || (
-      can(keys(yamldecode(var.network_config))) && try(yamldecode(var.network_config)["network"] != null, true)
-    )
-    error_message = "network_config must be a YAML mapping (netplan v2), not an empty or scalar document."
+    # nonsensitive: the value may carry a Wi-Fi secret, and a validation result must not be marked.
+    # The check is on the netplan mapping itself, after the optional "network:" wrapper is removed.
+    condition = var.network_config == null ? true : nonsensitive(try(
+      can(keys(try(yamldecode(var.network_config).network, yamldecode(var.network_config)))) &&
+      try(yamldecode(var.network_config).network, yamldecode(var.network_config)).version == 2,
+      false
+    ))
+    error_message = "network_config must be a netplan mapping with version: 2, optionally under a top-level \"network:\" key."
   }
 }
 
@@ -390,8 +395,8 @@ variable "ssh_listen" {
   default = null
 
   validation {
-    condition     = var.ssh_listen == null ? true : var.ssh_listen.port >= 1 && var.ssh_listen.port <= 65535
-    error_message = "ssh_listen.port must be between 1 and 65535."
+    condition     = var.ssh_listen == null ? true : floor(var.ssh_listen.port) == var.ssh_listen.port && var.ssh_listen.port >= 1 && var.ssh_listen.port <= 65535
+    error_message = "ssh_listen.port must be an integer between 1 and 65535."
   }
 
   validation {

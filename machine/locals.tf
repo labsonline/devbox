@@ -366,8 +366,10 @@ locals {
       apt      = var.install_docker ? local.docker_apt : null
       packages = local.packages
       # wipefs clears an old signature that would make pvcreate prompt, which a
-      # non-interactive install cannot answer. The disk is claimed on purpose.
+      # non-interactive install cannot answer. The disk is claimed on purpose. The first command
+      # refuses a data_disk that is another name (a by-id link, say) for the install disk.
       "late-commands" = var.data_disk == null ? [] : [
+        "test \"$(readlink -f '${var.install_disk}')\" != \"$(readlink -f '${var.data_disk}')\"",
         "wipefs --all --force '${var.data_disk}'",
         "pvcreate --yes '${var.data_disk}'",
         "vgcreate openebs-vg '${var.data_disk}'",

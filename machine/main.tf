@@ -70,7 +70,7 @@ resource "terraform_data" "seed" {
   # Removes the file when seed_format is cleared, the path changes or the seed is rebuilt.
   provisioner "local-exec" {
     when        = destroy
-    interpreter = ["/usr/bin/env", "bash"]
+    interpreter = ["/usr/bin/env", "bash", "-c"]
     command     = "rm -f -- \"$SEED_FILE\""
     environment = {
       SEED_FILE = self.input
