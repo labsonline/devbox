@@ -64,12 +64,12 @@ variable "rescue_password_hash" {
 }
 
 variable "ssh_authorized_keys" {
-  description = "Public keys for the admin user."
+  description = "Public keys for the admin user, one per entry: type, key and an optional comment, without authorized_keys options."
   type        = list(string)
 
   validation {
     condition = length(var.ssh_authorized_keys) > 0 && alltrue([
-      for k in var.ssh_authorized_keys : can(regex("(^| )(ssh-|ecdsa-|sk-)[^ ]+ [A-Za-z0-9+/=]+", trimspace(k)))
+      for k in var.ssh_authorized_keys : can(regex("^(ssh-|ecdsa-|sk-)[^ ]+ [A-Za-z0-9+/]+={0,2}([ \t][^\r\n]*)?$", trimspace(k)))
     ])
     error_message = "At least one SSH public key is required, and every entry must be one: the admin account has no password."
   }
