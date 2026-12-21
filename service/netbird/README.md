@@ -52,6 +52,7 @@ Generate the secrets once, for example `openssl rand -base64 32`, and keep them 
 | `network_name`   | Name of the network.                                                                                           |
 | `trusted_proxy`  | Address Traefik must use on the NetBird network.                                                               |
 | `traefik_routes` | Traefik labels and the container that serves them, for Traefik's file provider on the apple container backend. |
+| `unsupported`    | Settings the chosen container backend ignores, such as restart and no-new-privileges on apple.                 |
 
 ## Resources Created
 
@@ -74,7 +75,8 @@ Generate the secrets once, for example `openssl rand -base64 32`, and keep them 
 - Traefik takes host number 10 of `subnet`. Pass `trusted_proxy` to the Traefik module as `netbird_address`, and `network_name` as `netbird_network`.
 - The module does not create setup keys or peers. Log in at the dashboard to create them.
 - Enabling `nethsm` without `encryption_key` makes the init step generate a new store key. On a deployment that already holds data under another key, that orphans the data, and a generated key cannot be recovered if the HSM is lost, so the plan fails unless `generate_store_key = true`. To migrate, pass the current key as `encryption_key` once: the init step wraps it. When you then drop it from your variables, set `generate_store_key = true`; the init step keeps the wrapped key and generates nothing.
-- The init container is one-shot and exits, but it stays on the host, and its environment (with the administrator passphrase and a supplied store key) stays visible to `docker inspect` and in the Terraform state. It runs with every capability dropped, `no-new-privileges` and a read-only root.
+- The init container is one-shot. Its environment (with the administrator passphrase and a supplied store key) is kept in the Terraform state on both backends. On `docker` the exited container also stays on the host, where `docker inspect` shows it; on `apple` it is removed when it exits. It runs with every capability dropped, a read-only root and, on `docker`, `no-new-privileges`.
+- The `apple` backend has no restart policy, `no-new-privileges` or log rotation: see the `unsupported` output.
 - The server container gets the operator credentials only. The init step looks the AES key up first and creates it only on a 404; any other answer (bad credentials, TLS, 5xx) stops it. The curl credential file lives in the server's `/run/netbird` tmpfs and is removed before the server starts.
 - NetHSM usernames and passphrases must not contain control characters, quotes or backslashes.
 - Finish the first-run setup at the dashboard right after the first apply: until an owner account exists, do not expose the host to people who should not create it.

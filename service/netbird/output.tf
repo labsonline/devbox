@@ -26,3 +26,12 @@ output "traefik_routes" {
     dashboard = { address = "dashboard", labels = local.dashboard_labels }
   }
 }
+
+output "unsupported" {
+  description = "Settings the chosen container backend ignores, such as restart and no-new-privileges on apple."
+  value = distinct(concat(
+    module.server.unsupported,
+    module.dashboard.unsupported,
+    try(module.hsm_init[0].unsupported, []),
+  ))
+}
