@@ -160,6 +160,14 @@ resource "local_file" "k0sctl" {
       error_message = "enable_admission needs the ManifestBasedAdmissionControlConfig feature gate: remove it from k0s.feature_gates or set enabled = true."
     }
     precondition {
+      condition     = !var.enable_admission || try(tonumber(regex("^v?1\\.([0-9]+)", var.k0s.version)[0]) >= 36, true)
+      error_message = "enable_admission needs Kubernetes 1.36 or later (k0s.version): static admission manifests do not exist before it."
+    }
+    precondition {
+      condition     = !local.k0s_kube_proxy_off || local.k0s_use_cilium
+      error_message = "k0s.kube_proxy_disabled needs network_provider = \"custom\": only Cilium, which this module installs, replaces kube-proxy."
+    }
+    precondition {
       condition     = !local.k0s_is_dual || alltrue([for c in local.k0s_controllers : c.address_v6 != null])
       error_message = "k0s.dual_stack needs address_v6 on every controller host."
     }

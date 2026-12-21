@@ -81,14 +81,14 @@ variable "enable_audit" {
 }
 
 variable "enable_admission" {
-  description = "k0s only: PodSecurity and ValidatingAdmissionPolicy. Uploads config.yaml and protect.yaml (static manifests, read by kube-apiserver) and vap.yaml (applied by k0s from /var/lib/k0s/manifests/admission) to the controllers. Once protect.yaml is active, changing or removing vap.yaml is blocked at the API, so k0s cannot update or prune it; set admission_gitops_user to the identity that applies it, or remove protect.yaml first."
+  description = "k0s only, Kubernetes 1.36 or later: PodSecurity and ValidatingAdmissionPolicy. Uploads config.yaml and protect.yaml (static manifests, read by kube-apiserver) and vap.yaml (applied by k0s from /var/lib/k0s/manifests/admission) to the controllers. Once protect.yaml is active, changing or removing vap.yaml is blocked at the API, so k0s cannot update or prune it; set admission_gitops_user to the identity that applies it, or remove protect.yaml first."
   nullable    = false
   type        = bool
   default     = false
 }
 
 variable "enable_dnsmasq" {
-  description = "Run dnsmasq on the node (kind) or on each controller host (k0s, in the k0sctl apply.before hook) so dnsmasq_domain and its subdomains resolve to its address. Installs the package with apt, so it needs internet access."
+  description = "Run dnsmasq on the node (kind) or on each controller host (k0s, in the k0sctl apply.before hook) so dnsmasq_domain and its subdomains resolve to its address. Installs the package with apt, so it needs internet access. On k0s, a host resolves the domain itself only with systemd-resolved. Turning this off does not remove an installed dnsmasq."
   nullable    = false
   type        = bool
   default     = false
@@ -290,7 +290,7 @@ variable "k0s" {
     - hosts[].address is the SSH address, also the default external address of a single controller. private_address, when set, is what the cluster itself uses: the API and etcd address, node IPs and Cilium.
     - only_bind_to_address: bind the API server to the controller's address only.
     - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
-    - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement. Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
+    - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement, and can only be true with network_provider "custom". Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
     - vrrp: k0s control plane load balancing with keepalived (multicast VRRP; needs vrrp_auth_pass and at least two controllers). Required with more than one controller. Cilium talks to the first virtual IP.
     - external_address: the name or address clients use for the API, written to externalAddress and the certificate SANs, e.g. a DNS name for the VIP. Defaults to the first virtual IP, or the controller's address with one controller.
     - dual_stack: enables IPv6 (needs address_v6 on every controller). Also sets etcd's peerAddress, the pod and service CIDRs and Cilium's nodePort addresses.
