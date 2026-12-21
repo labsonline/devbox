@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+#
+# Cosmian KMS configuration. Terraform renders this file; cosmian-entrypoint.sh
+# fills in the @NAME@ values, which are secrets or exist only at run time.
+# The KMS ignores its command-line flags when it reads a config file.
+
+default_username = "kms"
+%{ if public_url != null ~}
+kms_public_url = "${public_url}"
+%{ endif ~}
+hsm_model = "${hsm_model}"
+hsm_admin = ["admin"]
+hsm_slot = [@HSM_SLOT@]
+hsm_password = ['@TOKEN_PIN@']
+%{ if kek_enabled ~}
+key_encryption_key = "@KEK@"
+%{ if kek_wrap_algorithm != null ~}
+key_encryption_key_wrapping_algorithm = "${kek_wrap_algorithm}"
+%{ endif ~}
+%{ endif ~}
+
+[db]
+database_type = "sqlite"
+sqlite_path = "/var/lib/cosmian-kms/sqlite-data"
+
+[tls]
+tls_p12_file = "/pki/server.p12"
+tls_p12_password = '@P12_PASSWORD@'
+clients_ca_cert_file = "/pki/ca.pem" # client certificates are optional
+
+[socket_server]
+socket_server_start = true
+socket_server_port = 5696
+socket_server_hostname = "0.0.0.0"
+
+[ui_config]
+ui_index_html_folder = "/usr/local/cosmian/ui/dist"
+%{ if public_url != null ~}
+
+[http]
+cors_allowed_origins = ["${public_url}", "${public_url}:9998", "https://localhost:9998"]
+%{ endif ~}
+
+# Username and password login, checked by the authentication server.
+[auth_verifier]
+auth_verifier_url = "https://cosmian-auth:8443"
+auth_verifier_realm = "kms"
