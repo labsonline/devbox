@@ -6,7 +6,7 @@ variable "zone" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.zone))
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.zone)) && try(length(var.zone) <= 253, false)
     error_message = "zone must be a lower-case domain name such as example.com."
   }
 }
@@ -24,6 +24,7 @@ variable "ns_ipv4" {
 variable "ns_ipv6" {
   description = "IPv6 address of the name server. Empty publishes no AAAA record."
   type        = string
+  nullable    = false
   default     = ""
 
   validation {
@@ -35,12 +36,14 @@ variable "ns_ipv6" {
 variable "image_tag" {
   description = "Tag of the ubuntu/bind9 image, pinned to the index digest (tag@sha256:...). The tag part names the derived HSM image."
   type        = string
+  nullable    = false
   default     = "9.20-26.04_edge@sha256:61f73ec71abb3e2bae4de676a4cce555337845faadc5593d05f35a39acd9d446"
 }
 
 variable "tsig_grants" {
-  description = "TSIG key name => the record types that key may update (ANY for all). The defaults give Terraform and external-dns every type and cert-manager only TXT. Every key needs a secret in tsig_secrets."
+  description = "TSIG key name => the record types that key may update (ANY for all). The defaults give Terraform and external-dns every type and cert-manager only TXT. Every key needs a secret in tsig_secrets. A key named externaldns may also transfer (AXFR) the whole zone, whatever its types."
   type        = map(list(string))
+  nullable    = false
   default = {
     "terraform" = ["ANY"]
     externaldns = ["ANY"]
@@ -58,14 +61,19 @@ variable "tsig_grants" {
   }
 
   validation {
-    condition     = alltrue([for types in values(var.tsig_grants) : length(types) > 0 && alltrue([for t in types : can(regex("^[A-Z0-9]+$", t))])])
-    error_message = "each grant needs record types in upper case, such as TXT, or ANY."
+    condition = alltrue([
+      for types in values(var.tsig_grants) : try(length(types) > 0 && alltrue([
+        for t in types : contains(["ANY", "A", "AAAA", "CAA", "CNAME", "DNAME", "DNSKEY", "DS", "HTTPS", "MX", "NAPTR", "NS", "PTR", "SRV", "SSHFP", "SVCB", "TLSA", "TXT"], t)
+      ]), false)
+    ])
+    error_message = "each grant needs supported record types in upper case, such as A, CNAME or TXT, or ANY."
   }
 }
 
 variable "tsig_secrets" {
   description = "TSIG key name => base64 secret, one per key in tsig_grants (for example from tsig-keygen)."
   type        = map(string)
+  nullable    = false
   sensitive   = true
 
   validation {
@@ -88,6 +96,7 @@ variable "rndc_secret" {
 variable "default_ttl" {
   description = "Default TTL of the zone file, in seconds."
   type        = number
+  nullable    = false
   default     = 300
 
   validation {
@@ -99,10 +108,11 @@ variable "default_ttl" {
 variable "static_ns" {
   description = "Subdomain of the zone => addresses of the DNS servers that answer for it."
   type        = map(list(string))
+  nullable    = false
   default     = {}
 
   validation {
-    condition     = alltrue([for servers in values(var.static_ns) : length(servers) > 0])
+    condition     = alltrue([for servers in values(var.static_ns) : try(length(servers) > 0, false)])
     error_message = "each static_ns entry needs at least one server address"
   }
 
@@ -113,9 +123,9 @@ variable "static_ns" {
 
   validation {
     condition = alltrue([
-      for servers in values(var.static_ns) : alltrue([
+      for servers in values(var.static_ns) : try(alltrue([
         for s in servers : can(cidrhost("${s}/${strcontains(s, ":") ? 128 : 32}", 0))
-      ])
+      ]), false)
     ])
     error_message = "static_ns servers must be IPv4 or IPv6 addresses."
   }
@@ -124,6 +134,7 @@ variable "static_ns" {
 variable "network_mode" {
   description = "host, or bridge (Docker Desktop). In host mode the container runs as a non-root user with every capability dropped, so the Docker host must let it bind port 53: set net.ipv4.ip_unprivileged_port_start=53 (or lower) on a Linux host. Bridge mode sets that sysctl inside the container and publishes the port."
   type        = string
+  nullable    = false
   default     = "host"
 
   validation {
@@ -133,8 +144,9 @@ variable "network_mode" {
 }
 
 variable "publish_port" {
-  description = "Host port that publishes DNS in bridge mode. Something on the Mac can already listen on port 53 on every address (on some Macs mDNSResponder does, see `sudo lsof -nP -i :53`), which makes publishing 53 fail on any address: free it, or pick another port such as 5300 and point clients at it."
+  description = "Host port that publishes DNS in bridge mode, and always on the apple backend. Something on the Mac can already listen on port 53 on every address (on some Macs mDNSResponder does, see `sudo lsof -nP -i :53`), which makes publishing 53 fail on any address: free it, or pick another port such as 5300 and point clients at it."
   type        = number
+  nullable    = false
   default     = 53
 
   validation {
@@ -144,8 +156,9 @@ variable "publish_port" {
 }
 
 variable "publish_address" {
-  description = "Host address that publishes port 53 in bridge mode. Keep it on loopback or a trusted interface: every published connection reaches BIND from the Docker gateway, which allow-recursion trusts, so 0.0.0.0 makes an open recursive resolver."
+  description = "Host address that publishes publish_port in bridge mode, and always on the apple backend. Keep it on loopback or a trusted interface: every published connection reaches BIND from the Docker gateway, which allow-recursion trusts, so 0.0.0.0 makes an open recursive resolver."
   type        = string
+  nullable    = false
   default     = "127.0.0.1"
 
   validation {
@@ -193,21 +206,24 @@ variable "dnssec_hsm" {
 
   validation {
     condition = var.dnssec_hsm == null ? true : alltrue([
-      for l in [nonsensitive(var.dnssec_hsm.ksk_lifetime), nonsensitive(var.dnssec_hsm.zsk_lifetime)] : can(regex("^(unlimited|P[0-9YMWDTHS.]+|[0-9]+[smhdwy]?)$", l))
+      for l in [nonsensitive(var.dnssec_hsm.ksk_lifetime), nonsensitive(var.dnssec_hsm.zsk_lifetime)] :
+      can(regex("^(unlimited|P([0-9]+Y)?([0-9]+M)?([0-9]+W)?([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?|[0-9]+[smhdw]?)$", l)) && !can(regex("[PT]$", l))
     ])
-    error_message = "dnssec_hsm lifetimes must be \"unlimited\", an ISO 8601 duration such as P1Y, or a number with a unit such as 30d."
+    error_message = "dnssec_hsm lifetimes must be \"unlimited\", an ISO 8601 duration such as P1Y, or a number with an optional unit (s, m, h, d or w) such as 30d."
   }
 }
 
 variable "hsm_ubuntu_tag" {
   description = "Ubuntu release the pkcs11 provider is taken from; it must match the one image_tag is built on."
   type        = string
+  nullable    = false
   default     = "26.04"
 }
 
 variable "container_backend" {
-  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no host networking, so network_mode is ignored there and port 53 is published."
+  description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no host networking, so network_mode is ignored there and publish_port is published."
   type        = string
+  nullable    = false
   default     = "docker"
 
   validation {

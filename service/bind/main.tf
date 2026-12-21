@@ -13,6 +13,10 @@ resource "terraform_data" "checks" {
       condition     = length(setsubtract(nonsensitive(keys(var.tsig_secrets)), keys(var.tsig_grants))) == 0
       error_message = "tsig_secrets has a key that tsig_grants does not grant anything."
     }
+    precondition {
+      condition     = alltrue([for name in keys(var.static_ns) : length("${name}.${var.zone}") <= 253])
+      error_message = "every static_ns name, with the zone appended, must be at most 253 characters."
+    }
   }
 }
 
@@ -98,7 +102,7 @@ module "bind" {
   platform       = local.hsm ? "linux/amd64" : null
   env            = local.hsm ? ["NETHSM_OPERATOR_PASSPHRASE=${var.dnssec_hsm.nethsm.operator_passphrase}", "NETHSM_ADMIN_PASSPHRASE=${var.dnssec_hsm.nethsm.administrator_passphrase}"] : null
 
-  # Apple's container has no host networking: it always publishes port 53.
+  # Apple's container has no host networking: it always publishes publish_port.
   network_mode  = var.container_backend == "docker" ? var.network_mode : null
   sysctls       = local.bridge && var.container_backend == "docker" ? { "net.ipv4.ip_unprivileged_port_start" = "53" } : null
   restart       = "unless-stopped"
@@ -118,19 +122,21 @@ module "bind" {
     internal = 53
     external = var.publish_port
     protocol = protocol
-    ip       = var.publish_address
+    # Apple's -p takes an IPv6 host address in brackets only.
+    ip = local.apple && strcontains(var.publish_address, ":") ? "[${var.publish_address}]" : var.publish_address
   }]
 
   volumes = [{ volume_name = module.zones_volume.name, container_path = "/var/cache/bind" }]
 
   uploads = concat(
-    # Files with secrets are 0400 for the BIND user; mode and owner apply on the apple
+    # Files with secrets are readable by the BIND user only, and rndc.key also by group root,
+    # which the health check runs as on apple (without CAP_DAC_OVERRIDE). Mode and owner apply on the apple
     # backend only (Docker uploads are root-owned and world-readable, see container/run).
     [for f in ["named.conf", "named.conf.options", "named.conf.keys", "named.conf.dnssec", "named.conf.local", "rndc.key"] : {
       file    = "/etc/bind/${f}"
       content = local.config[f]
-      mode    = contains(["named.conf.keys", "rndc.key"], f) ? "0400" : null
-      owner   = contains(["named.conf.keys", "rndc.key"], f) ? "584792:584792" : null
+      mode    = f == "named.conf.keys" ? "0400" : f == "rndc.key" ? "0440" : null
+      owner   = f == "named.conf.keys" ? "584792:584792" : f == "rndc.key" ? "584792:0" : null
     }],
     [for f in local.hsm_files : {
       file    = f == "p11nethsm.conf" ? "/etc/nitrokey/p11nethsm.conf" : "/etc/bind/${f}"

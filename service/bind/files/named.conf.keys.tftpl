@@ -6,6 +6,6 @@
 %{ for name, types in tsig_grants ~}
 key "${name}" {
   algorithm hmac-sha256;
-  secret "${tsig_secrets[name]}";
+  secret "${lookup(tsig_secrets, name, "")}";
 };
 %{ endfor ~}
