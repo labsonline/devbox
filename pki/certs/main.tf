@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+
+resource "tls_private_key" "this" {
+  for_each  = local.keys
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
+resource "tls_self_signed_cert" "root" {
+  private_key_pem       = tls_private_key.this["root"].private_key_pem
+  is_ca_certificate     = true
+  set_subject_key_id    = true
+  validity_period_hours = 43800
+  allowed_uses          = local.ca_uses
+
+  subject {
+    common_name         = "${var.name} Root CA"
+    organization        = var.name
+    organizational_unit = "Certificate Authority"
+    country             = local.subject.country
+    province            = local.subject.province
+    locality            = local.subject.locality
+  }
+}
+
+resource "tls_cert_request" "this" {
+  for_each        = setsubtract(local.keys, ["root"])
+  private_key_pem = tls_private_key.this[each.key].private_key_pem
+  dns_names       = try(var.leaves[each.key].dns_names, [])
+  ip_addresses    = try(var.leaves[each.key].ip_addresses, [])
+
+  subject {
+    common_name         = try(var.leaves[each.key].common_name, "${var.name} Intermediate CA")
+    organization        = var.name
+    organizational_unit = "Certificate Authority"
+    country             = local.subject.country
+    province            = local.subject.province
+    locality            = local.subject.locality
+  }
+}
+
+resource "tls_locally_signed_cert" "intermediate" {
+  cert_request_pem      = tls_cert_request.this["intermediate"].cert_request_pem
+  ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
+  ca_cert_pem           = tls_self_signed_cert.root.cert_pem
+  is_ca_certificate     = true
+  set_subject_key_id    = true
+  validity_period_hours = 17520
+  early_renewal_hours   = 8760
+  allowed_uses          = local.ca_uses
+}
+
+resource "tls_locally_signed_cert" "leaf" {
+  for_each              = var.leaves
+  cert_request_pem      = tls_cert_request.this[each.key].cert_request_pem
+  ca_private_key_pem    = tls_private_key.this["intermediate"].private_key_pem
+  ca_cert_pem           = tls_locally_signed_cert.intermediate.cert_pem
+  set_subject_key_id    = true
+  validity_period_hours = 8664
+  early_renewal_hours   = 720
+  allowed_uses          = ["digital_signature", "key_encipherment", "${each.value.usage}_auth"]
+}
+
+resource "local_file" "ca" {
+  filename        = "${var.output_dir}/ca-bundle.pem"
+  content         = local.ca_bundle
+  file_permission = "0644"
+  # The directory also holds private keys, so create it for the owner only.
+  directory_permission = "0700"
+}
+
+resource "local_file" "cert" {
+  for_each             = var.leaves
+  filename             = "${var.output_dir}/${each.key}.pem"
+  content              = tls_locally_signed_cert.leaf[each.key].cert_pem
+  file_permission      = "0644"
+  directory_permission = "0700"
+}
+
+resource "local_sensitive_file" "key" {
+  for_each             = var.leaves
+  filename             = "${var.output_dir}/${each.key}-key.pem"
+  content              = tls_private_key.this[each.key].private_key_pem
+  file_permission      = "0600"
+  directory_permission = "0700"
+}
