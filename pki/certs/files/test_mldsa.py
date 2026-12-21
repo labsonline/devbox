@@ -98,6 +98,25 @@ class IssueTests(unittest.TestCase):
         self.assertIn("ML-DSA-65", text)
         self.assertIn("ML-DSA-87", text)
         self.assertEqual((self.dir / "server-key.pem").stat().st_mode & 0o777, 0o600)
+        # Certificates are public material (other users read them); only keys are private.
+        for cert in (
+            "ca.pem",
+            "intermediate.pem",
+            "intermediate-full.pem",
+            "server.pem",
+        ):
+            self.assertEqual((self.dir / cert).stat().st_mode & 0o777, 0o644, cert)
+
+    def test_non_ascii_names_are_encoded_as_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pki = mldsa.Pki(Path(tmp) / "mldsa")
+            pki.run("Société", leaves(server={**SERVER, "common_name": "café"}))
+            subject = pki.ssl(
+                "x509", "-in", str(Path(tmp) / "mldsa" / "server.pem"), "-noout",
+                "-subject", "-nameopt", "RFC2253",
+            )  # fmt: skip
+        # RFC 2253 escapes the UTF-8 bytes of é (C3 A9); Latin-1 input would give C3 83 C2 A9.
+        self.assertIn("CN=caf\\C3\\A9,", subject)
 
     def test_rerun_changes_nothing(self) -> None:
         before = {p.name: p.read_bytes() for p in self.dir.iterdir()}

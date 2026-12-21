@@ -42,6 +42,16 @@ variable "leaves" {
   }
 
   validation {
+    condition     = alltrue([for l in var.leaves : length(l.common_name) > 0 && alltrue([for d in l.dns_names : can(regex("^[A-Za-z0-9*._-]+$", d))])])
+    error_message = "common_name must not be empty, and DNS names may contain only letters, digits, * . _ and -"
+  }
+
+  validation {
+    condition     = alltrue([for l in var.leaves : alltrue([for ip in l.ip_addresses : can(cidrhost("${ip}/${strcontains(ip, ":") ? 128 : 32}", 0))])])
+    error_message = "ip_addresses must be IPv4 or IPv6 addresses"
+  }
+
+  validation {
     condition     = alltrue([for l in var.leaves : alltrue([for ip in l.ip_addresses : !strcontains(ip, "%")])])
     error_message = "IPv6 zone IDs (fe80::1%eth0) are not valid in a certificate"
   }

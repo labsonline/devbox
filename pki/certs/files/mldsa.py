@@ -280,13 +280,16 @@ class Pki:
             return
         LOG.info("issuing the root CA")
         self.ssl(
-            "req", "-x509", "-new", "-key", str(key), "-days", str(ROOT_DAYS),
+            "req", "-utf8", "-x509", "-new", "-key", str(key), "-days", str(ROOT_DAYS),
             "-subj", subj,
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "subjectKeyIdentifier=hash",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             "-out", str(cert),
         )  # fmt: skip
+        cert.chmod(
+            0o644
+        )  # public material: other users (Traefik, containers) must read it
         self.record("ca", subj)
 
     def ensure_intermediate(self, subj: str) -> None:
@@ -316,7 +319,9 @@ class Pki:
             self.record("intermediate", subj)
 
         chain = cert.read_text() + root.read_text()
-        (self.output / "intermediate-full.pem").write_text(chain)
+        full = self.output / "intermediate-full.pem"
+        full.write_text(chain)
+        full.chmod(0o644)
 
     def ensure_leaf(self, organisation: str, leaf: Leaf) -> None:
         issuer = self.output / "intermediate.pem"
@@ -387,12 +392,23 @@ class Pki:
         with tempfile.TemporaryDirectory(dir=self.output) as tmp:
             csr, extfile = Path(tmp) / "request.csr", Path(tmp) / "extensions"
             extfile.write_text("\n".join(extensions) + "\n")
-            self.ssl("req", "-new", "-key", str(key), "-subj", subj, "-out", str(csr))
+            self.ssl(
+                "req",
+                "-utf8",
+                "-new",
+                "-key",
+                str(key),
+                "-subj",
+                subj,
+                "-out",
+                str(csr),
+            )
             self.ssl(
                 "x509", "-req", "-in", str(csr), "-days", str(days),
                 "-CA", str(ca), "-CAkey", str(ca_key),
                 "-extfile", str(extfile), "-out", str(out),
             )  # fmt: skip
+        out.chmod(0o644)
 
 
 def main() -> int:
