@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 output "certificate" {
+  description = "Full chain (cert) and private key (key) in PEM, as the Traefik module's certificate input takes them."
   value = {
     cert = "${acme_certificate.wildcard.certificate_pem}${acme_certificate.wildcard.issuer_pem}"
     key  = acme_certificate.wildcard.private_key_pem
@@ -17,5 +18,6 @@ output "files" {
 }
 
 output "not_after" {
-  value = acme_certificate.wildcard.certificate_not_after
+  description = "Expiry time of the certificate."
+  value       = acme_certificate.wildcard.certificate_not_after
 }

@@ -4,6 +4,7 @@
 variable "dns_provider" {
   description = "DNS-01 backend: cloudflare or rfc2136."
   type        = string
+  nullable    = false
   default     = "cloudflare"
 
   validation {
@@ -17,7 +18,7 @@ variable "domain_name" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name))
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name)) && try(length(var.domain_name) <= 251, false)
     error_message = "domain_name must be a lower-case domain name such as example.com, without a wildcard or a trailing dot."
   }
 }
@@ -35,6 +36,7 @@ variable "email" {
 variable "recursive_nameservers" {
   description = "Resolvers for the propagation check, as host:port. Empty uses the system's, which times out with a vague error when they cannot see the public records (split-horizon DNS): set public resolvers then."
   type        = list(string)
+  nullable    = false
   default     = []
 
   validation {
@@ -50,6 +52,7 @@ variable "recursive_nameservers" {
 variable "pre_check_delay" {
   description = "Seconds to wait after each DNS challenge record before the CA is asked to validate, for slow propagation. The delay applies per name (the certificate has two), so halve what you need."
   type        = number
+  nullable    = false
   default     = 0
 
   validation {
@@ -61,6 +64,7 @@ variable "pre_check_delay" {
 variable "min_days_remaining" {
   description = "Renew when fewer days than this remain before expiry. Renewal happens only when apply runs inside that window: nothing renews in the background, so schedule applies more often than this."
   type        = number
+  nullable    = false
   default     = 30
 
   validation {
@@ -108,7 +112,14 @@ variable "dns_server" {
 variable "tsig_key_name" {
   description = "Name of the TSIG key BIND grants the update to. It must match a key of the bind module's tsig_grants; the default is the bind module's TXT-only certmanager key, which is enough for ACME."
   type        = string
+  nullable    = false
   default     = "certmanager"
+
+  # lego sends an unsigned update when the key name is empty.
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,62}$", var.tsig_key_name))
+    error_message = "tsig_key_name must be lower-case letters, digits and hyphens, starting with a letter."
+  }
 }
 
 variable "tsig_secret" {
@@ -121,6 +132,7 @@ variable "tsig_secret" {
 variable "tsig_algorithm" {
   description = "TSIG algorithm of the key, as BIND names it. tsig-keygen makes hmac-sha256 keys unless asked otherwise."
   type        = string
+  nullable    = false
   default     = "hmac-sha256"
 
   validation {

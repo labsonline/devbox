@@ -73,11 +73,11 @@ module "acme" {
 
 ## Outputs
 
-| Name          | Description                                                                       |
-| ------------- | --------------------------------------------------------------------------------- |
-| `certificate` | Map with `cert` (certificate plus issuer chain) and `key` PEM strings. Sensitive. |
-| `files`       | Paths of the certificate and key files written to output_dir, or an empty map.    |
-| `not_after`   | Expiry time of the current certificate.                                           |
+| Name          | Description                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `certificate` | Full chain (cert) and private key (key) in PEM, as the Traefik module's certificate input takes them. Sensitive. |
+| `files`       | Paths of the certificate and key files written to output_dir, or an empty map.                                   |
+| `not_after`   | Expiry time of the certificate.                                                                                  |
 
 ## Resources Created
 
@@ -91,9 +91,9 @@ module "acme" {
 
 - A precondition fails the plan when the chosen backend lacks its credentials: `cloudflare` needs `cloudflare_api_token`, `rfc2136` needs `dns_server` and `tsig_secret`.
 - Let's Encrypt validates from the public internet, so with `rfc2136` the zone must be delegated to your BIND server and port 53 (UDP and TCP) must be reachable.
-- The certificate key and the ACME account key are in the Terraform state. `output_dir` receives `<domain_name>.crt` (mode 0644) and `<domain_name>.key` (mode 0600); keep it out of git.
-- The `certificate` output feeds the `certificate` input of the [Traefik module](../../service/traefik/README.md).
-- Empty credentials fail the plan, before the CA is contacted. `dns_server` and `recursive_nameservers` must be `host:port`, and `domain_name` a lower-case name with no wildcard or trailing dot.
+- The certificate key, the ACME account key and the DNS credentials (`cloudflare_api_token` or `tsig_secret`) are in the Terraform state: protect the state backend. `output_dir` receives `<domain_name>.crt` (mode 0644) and `<domain_name>.key` (mode 0600); keep it out of git.
+- The `certificate` output feeds the `certificate` input of the Traefik module.
+- Empty or blank credentials fail the plan, before the CA is contacted. `dns_server` and `recursive_nameservers` must be `host:port`, and `domain_name` a lower-case name with no wildcard or trailing dot.
 - `tsig_algorithm` (default `hmac-sha256`) must match the algorithm of the BIND key. For BIND, `tsig_key_name` is a key of the bind module's `tsig_grants`, and the TXT-only `certmanager` key is enough for ACME.
 - Renewal happens only when `terraform apply` runs while fewer than `min_days_remaining` (default 30) days are left: nothing renews in the background, so apply at least that often, for example from a scheduled job.
 - With split-horizon DNS the propagation check can time out with a vague error. Set `recursive_nameservers` to public resolvers, and raise `pre_check_delay` when records are slow to appear.

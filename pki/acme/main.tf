@@ -27,10 +27,10 @@ resource "acme_certificate" "wildcard" {
 
   lifecycle {
     precondition {
-      # An empty string is not null, and would only fail in lego after the CA was contacted.
+      # An empty or blank string is not null, and would only fail in lego after the CA was contacted.
       condition = (var.dns_provider == "cloudflare"
-        ? try(length(var.cloudflare_api_token) > 0, false)
-      : try(length(var.dns_server) > 0 && length(var.tsig_secret) > 0, false))
+        ? try(length(trimspace(var.cloudflare_api_token)) > 0, false)
+      : try(length(var.dns_server) > 0 && length(trimspace(var.tsig_secret)) > 0, false))
       error_message = "cloudflare needs a cloudflare_api_token; rfc2136 needs a dns_server and a tsig_secret (not empty)."
     }
   }
