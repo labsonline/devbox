@@ -154,7 +154,14 @@ def env_file_for(spec: dict[str, Any]) -> Iterator[Path | None]:
         yield None
         return
     for key, value in env.items():
-        if "\n" in value or "\r" in value or "=" in key or not key:
+        if (
+            "\n" in value
+            or "\r" in value
+            or "\n" in key
+            or "\r" in key
+            or "=" in key
+            or not key
+        ):
             raise SystemExit(
                 f"{spec['name']}: environment variable {key!r} cannot be written to an env file"
             )
@@ -231,11 +238,27 @@ def cli(
     return result
 
 
+# Markers in the CLI's error output that mean "could not ask", not "does not exist".
+UNREACHABLE = (
+    "xpc connection",
+    "not running",
+    "permission denied",
+    "connection refused",
+)
+
+
 def inspect(kind: str, name: str) -> dict[str, Any] | None:
     """First inspect entry, or None when the object is missing."""
     command = ["inspect", name] if kind == "container" else [kind, "inspect", name]
     result = cli(*command, check=False, quiet=True)
     if result.returncode != 0:
+        # A missing object is absence; a daemon that is down or a refused connection is not,
+        # and treating it as absence would skip a delete and report success.
+        if any(m in result.stderr.lower() for m in UNREACHABLE):
+            LOG.error(
+                "cannot inspect %s %s: %s", kind, name, result.stderr.strip()[-300:]
+            )
+            raise SystemExit(1)
         return None
     try:
         data = json.loads(result.stdout)

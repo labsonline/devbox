@@ -10,6 +10,7 @@ locals {
     var.security_opts == null ? "" : "security_opts",
     var.sysctls == null ? "" : "sysctls",
     var.log_driver == null ? "" : "log_driver",
+    var.log_opts == null ? "" : "log_opts",
     var.group_add == null ? "" : "group_add",
     var.privileged == null ? "" : "privileged",
     length(var.hosts) == 0 ? "" : "hosts",

@@ -214,6 +214,31 @@ class EnvFile(unittest.TestCase):
             with driver.env_file_for({"name": "web", "env": {"A": "x\ny"}}):
                 pass
 
+    def test_newline_in_a_key_is_refused(self):
+        with self.assertRaises(SystemExit):
+            with driver.env_file_for({"name": "web", "env": {"A\nB": "x"}}):
+                pass
+
+
+def result(stdout, stderr, code):
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class InspectFailures(unittest.TestCase):
+    def inspect(self, result):
+        with mock.patch.object(driver, "cli", lambda *a, **k: result):
+            return driver.inspect("volume", "v")
+
+    def test_a_missing_object_is_absent(self):
+        self.assertIsNone(self.inspect(result("", "Error: notFound", 1)))
+
+    def test_an_unreachable_service_is_an_error_not_an_absence(self):
+        down = result(
+            "", 'Error: interrupted: "XPC connection error: Connection invalid"', 1
+        )
+        with self.assertRaises(SystemExit):
+            self.inspect(down)
+
 
 class Durations(unittest.TestCase):
     def test_bad_durations_raise_value_error(self):
