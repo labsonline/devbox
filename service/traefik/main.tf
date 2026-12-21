@@ -19,6 +19,10 @@ resource "terraform_data" "checks" {
       condition     = local.apple || var.docker_gid != null
       error_message = "docker_gid is required on the docker backend, so that Traefik can read the Docker socket."
     }
+    precondition {
+      condition     = local.apple || (var.netbird_network == null) == (var.netbird_address == null)
+      error_message = "on the docker backend set netbird_network and netbird_address together: NetBird trusts only that address as its proxy."
+    }
     # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
     precondition {
       condition     = !contains([var.http_port, var.https_port], 8443) && !contains([var.http_port, var.https_port], 9998) && !contains([var.http_port, var.https_port], 5696)
@@ -39,6 +43,13 @@ check "routes_only_on_apple" {
   assert {
     condition     = local.apple || length(var.routes) == 0
     error_message = "routes is only read on the apple backend; Docker discovers services from labels, so these are ignored."
+  }
+}
+
+check "apple_has_routes" {
+  assert {
+    condition     = !local.apple || length(var.routes) > 0
+    error_message = "routes is empty, so Traefik routes nothing on the apple backend: pass the traefik_routes outputs."
   }
 }
 

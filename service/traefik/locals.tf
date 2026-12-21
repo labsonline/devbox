@@ -66,7 +66,7 @@ locals {
         rest    = regex("^traefik\\.(?:http|tcp)\\.(?:routers|services)\\.[^.]+\\.(.+)$", key)[0]
       } if can(regex("^traefik\\.(http|tcp)\\.(routers|services)\\.[^.]+\\.", key))
       # Like the Docker provider, a service with traefik.enable=false is not exposed.
-    ] if lookup(route.labels, "traefik.enable", "true") != "false"
+    ] if lower(lookup(route.labels, "traefik.enable", "true")) != "false"
   ])
 
   # Keys that only the Docker provider understands; the file provider config below drops them.
@@ -74,7 +74,7 @@ locals {
   unsupported_labels = distinct(flatten([
     for owner, route in var.routes : [
       for key in keys(route.labels) : "${owner}: ${key}" if startswith(key, "traefik.") && !can(regex(local.supported_label, key))
-    ]
+    ] if lower(lookup(route.labels, "traefik.enable", "true")) != "false"
   ]))
   # The same router or service id from two services would silently use the first one.
   duplicate_ids = [
@@ -86,18 +86,24 @@ locals {
   route_attrs = { for id in local.route_ids : id => merge([for r in local.route_labels : { (r.rest) = r.value } if r.id == id]...) }
   route_owner = { for id in local.route_ids : id => [for r in local.route_labels : r.address if r.id == id][0] }
 
+  # Services that each address defines, for routers that name none.
+  owner_services = { for proto in ["http", "tcp"] : proto => {
+    for id in local.route_ids : local.route_owner[id] => split("/", id)[2]... if startswith(id, "${proto}/services/")
+  } }
+
   routers = { for proto in ["http", "tcp"] : proto => {
     for id in local.route_ids : split("/", id)[2] => merge(
       {
         rule        = local.route_attrs[id].rule
-        entryPoints = split(",", local.route_attrs[id].entrypoints)
-        # Like the Docker provider, a router without a service uses the one named like it
-        service = lookup(local.route_attrs[id], "service", split("/", id)[2])
+        entryPoints = [for e in split(",", local.route_attrs[id].entrypoints) : trimspace(e)]
+        # Like the Docker provider, a router without a service uses the only one its owner
+        # defines, else the one named like the router.
+        service = lookup(local.route_attrs[id], "service", try(one(local.owner_services[proto][local.route_owner[id]]), split("/", id)[2]))
       },
-      proto == "http" && lookup(local.route_attrs[id], "tls", "") == "true" ? { tls = {} } : {},
+      proto == "http" && lower(lookup(local.route_attrs[id], "tls", "")) == "true" ? { tls = {} } : {},
       # A TCP router that has tls without passthrough terminates TLS; passthrough wins when both are set.
-      proto == "tcp" && lookup(local.route_attrs[id], "tls.passthrough", "") == "true" ? { tls = { passthrough = true } } : {},
-      proto == "tcp" && lookup(local.route_attrs[id], "tls.passthrough", "") != "true" && lookup(local.route_attrs[id], "tls", "") == "true" ? { tls = {} } : {},
+      proto == "tcp" && lower(lookup(local.route_attrs[id], "tls.passthrough", "")) == "true" ? { tls = { passthrough = true } } : {},
+      proto == "tcp" && lower(lookup(local.route_attrs[id], "tls.passthrough", "")) != "true" && lower(lookup(local.route_attrs[id], "tls", "")) == "true" ? { tls = {} } : {},
       contains(keys(local.route_attrs[id]), "priority") ? { priority = tonumber(local.route_attrs[id].priority) } : {},
     ) if startswith(id, "${proto}/routers/")
   } }

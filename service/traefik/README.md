@@ -20,13 +20,13 @@ module "traefik" {
   certificate     = module.acme.certificate
   kms_ca          = module.certs.ca_bundle
   kms_network     = module.cosmian.network_name
-  netbird_network = one(module.optional[*].netbird_network)
-  netbird_address = one(module.optional[*].netbird_address)
+  netbird_network = module.netbird.network_name
+  netbird_address = module.netbird.trusted_proxy
   docker_gid      = "0" # Docker Desktop; on Linux: stat -c %g /var/run/docker.sock
 }
 ```
 
-On the Apple backend, set `container_backend = "apple"` and pass the Cosmian and NetBird `traefik_routes` outputs through `routes`:
+On the Apple backend, set `container_backend = "apple"`, leave out `netbird_address` and `docker_gid`, and pass the Cosmian and NetBird `traefik_routes` outputs through `routes`:
 
 ```hcl
 routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
@@ -53,9 +53,10 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 
 ## Outputs
 
-| Name             | Description                    |
-| ---------------- | ------------------------------ |
-| `container_name` | Name of the Traefik container. |
+| Name             | Description                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `container_name` | Name of the Traefik container.                                                            |
+| `unsupported`    | Settings the chosen container backend ignores, such as restart and log rotation on apple. |
 
 ## Resources Created
 
@@ -66,9 +67,10 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 ## Notes
 
 - `kms_ca` must be the CA that signed Cosmian's server certificate, which is the `ca_bundle` of [`pki/certs`](../../pki/certs/README.md). `kms_server_name` must be one of that certificate's SANs.
-- Ports below 1024 need root on macOS. Set `http_port` and `https_port` to higher values for an unprivileged run. The module redirects HTTP to the `https_port` host port (`to=:<https_port>`, not the entrypoint name, which would resolve to the container's internal 443). `http_port` and `https_port` must differ and must not be 8443, 9998 or 5696, which Traefik publishes for the Cosmian entrypoints.
-- `docker_gid` is a numeric group id, required on the Docker backend and ignored by the Apple backend, which mounts no socket. `netbird_address` is not applied there either, and setting it draws a warning.
-- On Docker, Traefik reads the Docker socket. A read-only mount still allows the whole Docker API, so a compromised Traefik controls the host's containers; put a docker-socket-proxy limited to containers and events in front of it where that matters.
-- `bind_address` (default loopback) publishes the Cosmian ports 9998 and 5696. The HTTP and HTTPS ports publish on every interface, and 8443 on loopback only. TLS is limited to 1.2 and later for the terminated routes; passthrough routes keep the backend's own TLS.
-- On the Apple backend the certificate and its key are in the Terraform state (`terraform_data.apple`) and in a derived image `tf-traefik:<hash>`. The driver removes that image on destroy and when the files change, but the state still holds the key: protect it.
+- Ports below 1024 need root on macOS. Set `http_port` and `https_port` to higher values for an unprivileged run. The module redirects HTTP to the `https_port` host port (`to=:<https_port>`, not the entrypoint name, which would resolve to the container's internal 443). `http_port` and `https_port` must differ and must not be 8443, 9998 or 5696, which Traefik publishes for the Cosmian entrypoints. NetBird and Cosmian build their public URLs without a port, so NetBird login and the Cosmian public URL work only with `https_port = 443`.
+- `docker_gid` is a numeric group id, required on the Docker backend and ignored by the Apple backend, which mounts no socket. `netbird_address` is not applied there either, and setting it draws a warning. On Docker, set `netbird_network` and `netbird_address` together, or neither.
+- On Docker, Traefik reads the Docker socket. A read-only mount still allows the whole Docker API, so a compromised Traefik controls the host's containers. The module always mounts the socket and has no option for a docker-socket-proxy.
+- `bind_address` (default loopback) publishes the Cosmian ports 9998 and 5696. The HTTP and HTTPS ports publish on every interface, and 8443 on loopback only. Containers on the networks Traefik joins, NetBird's included, can still reach all of these ports, 8443 among them. TLS is limited to 1.2 and later for the terminated routes; passthrough routes keep the backend's own TLS.
+- The certificate and its key are in the Terraform state on both backends: protect it. On Apple they are also baked into a derived image `tf-traefik:<hash>`, which the driver removes on destroy and when the files change.
+- Apple's `container` has no restart policy or log rotation here, so Traefik stays down after a crash or reboot until it is started again. The `unsupported` output lists what was dropped.
 - Apple routes come from the `routes` input and are rewritten into a file provider config. Only these labels are carried over: router `rule`, `entrypoints`, `service`, `tls` and `priority`, plus `tls.passthrough` on TCP routers; service `loadbalancer.server.port`, plus `.scheme` and `.serverstransport` on HTTP services. A service with `traefik.enable = "false"` is left out. Any other `traefik.*` label, such as `middlewares`, fails the plan, as does the same router or service id from two services. On Docker, `routes` is ignored and the plan warns.

@@ -73,6 +73,11 @@ class RunArgs(unittest.TestCase):
         args = driver.run_args(spec, "img:1", detach=True)
         self.assertIn("[::1]:9998:9998/tcp", args)
 
+    def test_already_bracketed_publish_address_is_kept(self):
+        spec = self.spec(ports=[{"internal": 53, "external": 53, "ip": "[::1]"}])
+        args = driver.run_args(spec, "img:1", detach=True)
+        self.assertIn("[::1]:53:53/tcp", args)
+
     def test_alias_equal_to_container_name_is_dropped(self):
         spec = self.spec(
             name="nethsm", networks=[{"name": "svc", "aliases": ["nethsm", "hsm"]}]

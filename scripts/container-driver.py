@@ -117,7 +117,8 @@ def run_args(
     for port in spec.get("ports", []):
         ip = port.get("ip") or ""
         # An IPv6 address needs brackets so its colons are not read as port separators.
-        host = f"[{ip}]:" if ":" in ip else f"{ip}:" if ip else ""
+        bare = ":" in ip and not ip.startswith("[")
+        host = f"[{ip}]:" if bare else f"{ip}:" if ip else ""
         args += [
             "-p",
             f"{host}{port['external']}:{port['internal']}/{port.get('protocol', 'tcp')}",

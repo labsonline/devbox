@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 
 variable "docker_gid" {
-  description = "Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock). The container joins it to read the socket, and a read-only mount still allows the full Docker API, so Traefik can start any container: use docker-socket-proxy limited to containers and events where that matters. Required on the docker backend, unused on the apple backend."
+  description = "Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock). The container joins it to read the socket, and a read-only mount still allows the full Docker API, so Traefik can start any container. The module always mounts the socket and has no option for a socket proxy. Required on the docker backend, unused on the apple backend."
   type        = string
   default     = null
 
@@ -15,12 +15,14 @@ variable "docker_gid" {
 variable "image_tag" {
   description = "Tag of the traefik image, pinned to the index digest (tag@sha256:...). The default is v3.6.25."
   type        = string
+  nullable    = false
   default     = "v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d"
 }
 
 variable "domain_name" {
   description = "Base domain: Traefik serves vpn.<domain_name> (NetBird) and kms.<domain_name> (Cosmian)."
   type        = string
+  nullable    = false
 
   validation {
     condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.domain_name))
@@ -31,22 +33,26 @@ variable "domain_name" {
 variable "certificate" {
   description = "Covers vpn. and kms.<domain_name>; pki/acme's certificate output."
   type        = object({ cert = string, key = string })
+  nullable    = false
   sensitive   = true
 }
 
 variable "kms_network" {
   description = "Name of the network Cosmian is on (its network_name output)."
   type        = string
+  nullable    = false
 }
 
 variable "kms_ca" {
   description = "PEM of the CA that signed Cosmian's server certificate."
   type        = string
+  nullable    = false
 }
 
 variable "kms_server_name" {
   description = "A SAN of Cosmian's server certificate."
   type        = string
+  nullable    = false
   default     = "cosmian"
 }
 
@@ -65,6 +71,7 @@ variable "netbird_address" {
 variable "container_backend" {
   description = "Container backend: docker (the Docker API) or apple (Apple's container CLI, macOS). Apple has no Docker socket: routes then come from the routes variable, and netbird_address is not applied."
   type        = string
+  nullable    = false
   default     = "docker"
 
   validation {
@@ -79,12 +86,14 @@ variable "routes" {
     address = string
     labels  = map(string)
   }))
-  default = {}
+  nullable = false
+  default  = {}
 }
 
 variable "http_port" {
   description = "Host port for HTTP. Below 1024 needs root on macOS."
   type        = number
+  nullable    = false
   default     = 80
 
   validation {
@@ -94,8 +103,9 @@ variable "http_port" {
 }
 
 variable "https_port" {
-  description = "Host port for HTTPS. Below 1024 needs root on macOS. HTTP requests are redirected to this port."
+  description = "Host port for HTTPS. Below 1024 needs root on macOS. HTTP requests are redirected to this port. NetBird and Cosmian build their public URLs without a port, so logins and public URLs work only on 443."
   type        = number
+  nullable    = false
   default     = 443
 
   validation {
@@ -107,6 +117,7 @@ variable "https_port" {
 variable "bind_address" {
   description = "Host address that publishes the Cosmian KMS ports (9998 and 5696). Loopback by default, so only this machine reaches the KMS; set 0.0.0.0 to open it to the network. The HTTP and HTTPS ports always publish on every interface, and 8443 on loopback only."
   type        = string
+  nullable    = false
   default     = "127.0.0.1"
 
   validation {
