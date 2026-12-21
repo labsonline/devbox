@@ -61,6 +61,9 @@ JSON
 ready=/tmp/provisioned
 rm -f "${ready}"
 
+# Installed first, so docker stop ends the waits below at once instead of timing out.
+trap 'exit 0' TERM INT
+
 while ! curl -f -k -s "${API}/health/alive"; do
   echo "Waiting for NetHSM to be alive..."
   sleep 1
@@ -96,7 +99,6 @@ touch "${ready}"
 
 # Stay up and unlock the NetHSM again whenever it restarts. An error here is
 # retried on the next round.
-trap 'exit 0' TERM INT
 while :; do
   sleep "${NETHSM_WATCH_INTERVAL:-5}" &
   wait $!

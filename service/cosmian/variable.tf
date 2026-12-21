@@ -120,9 +120,14 @@ variable "nethsm" {
   validation {
     condition = var.nethsm == null ? true : alltrue([
       for s in compact([var.nethsm.operator_passphrase, var.nethsm.administrator_passphrase, var.nethsm.unlock_passphrase]) :
-      can(regex("^[!#-&(-\\[\\]-~]{10,255}$", nonsensitive(s)))
+      can(regex("^[!#-&(-?A-\\[\\]-~]{10,255}$", nonsensitive(s)))
     ])
-    error_message = "NetHSM passphrases must be 10 to 255 printable characters without quotes, backslashes or spaces."
+    error_message = "NetHSM passphrases must be 10 to 255 printable characters without quotes, backslashes, spaces or @."
+  }
+
+  validation {
+    condition     = var.nethsm == null ? true : try(var.nethsm.kek, null) == null ? true : can(regex("^[A-Za-z0-9_.:-]+$", nonsensitive(var.nethsm.kek)))
+    error_message = "nethsm.kek must be a key name of letters, digits and _ . : -."
   }
 
   validation {
@@ -144,7 +149,8 @@ variable "network_name" {
 }
 
 variable "network_label" {
-  type = string
+  description = "Key of the label put on the Docker network (value \"managed\"), so Traefik can find it."
+  type        = string
 }
 
 variable "container_backend" {

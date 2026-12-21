@@ -19,7 +19,7 @@ locals {
   image_name      = "cosmian-kms-${local.is_nethsm ? "nethsm" : "softhsm"}:${var.cosmian_image_tag}"
   volume_prefix   = local.is_nethsm ? "cosmian-nethsm" : "cosmian"
   kek_enabled     = !local.is_nethsm || local.nethsm_kek != null
-  nethsm_pkcs11_conf = local.is_nethsm ? templatefile("${path.module}/files/p11nethsm.conf.tftpl", {
+  nethsm_pkcs11_conf = local.is_nethsm && local.nethsm_address != null ? templatefile("${path.module}/files/p11nethsm.conf.tftpl", {
     username     = local.nethsm_username
     address      = local.nethsm_address
     insecure     = local.nethsm_insecure

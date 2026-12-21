@@ -27,7 +27,10 @@ resource "terraform_data" "docker_owner" {
 resource "terraform_data" "apple" {
   count = var.backend == "apple" ? 1 : 0
 
-  triggers_replace = [local.spec]
+  # Only the name replaces the volume: the owner and chown image are applied when it is created,
+  # and changing them must never plan a replacement that prevent_destroy would block.
+  triggers_replace = [var.name]
+  input            = local.spec
 
   provisioner "local-exec" {
     command     = "${path.module}/../../scripts/container-driver.py up volume"
@@ -37,7 +40,7 @@ resource "terraform_data" "apple" {
   provisioner "local-exec" {
     when        = destroy
     command     = "${path.module}/../../scripts/container-driver.py down volume"
-    environment = { SPEC = jsonencode(self.triggers_replace[0]) }
+    environment = { SPEC = jsonencode(self.input) }
   }
 
   lifecycle {

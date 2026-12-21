@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 """Tests for create_kek.py against a fake KMS on a loopback port."""
 
+import io
 import json
 import threading
 import unittest
@@ -86,6 +87,13 @@ class CreateKekTest(unittest.TestCase):
         FakeKms.reply = {"error": "not an HSM admin"}
         with self.assertRaisesRegex(create_kek.KekError, "403"):
             create_kek.create_kek(self.url, "hsm::1::kek", None, 1)
+
+    def test_a_reply_that_is_not_json_is_a_kek_error(self) -> None:
+        reply = mock.MagicMock()
+        reply.__enter__.return_value = io.BytesIO(b"<html>proxy</html>")
+        with mock.patch("urllib.request.urlopen", return_value=reply):
+            with self.assertRaisesRegex(create_kek.KekError, "JSON"):
+                create_kek.post(self.url, {}, None)
 
     def test_a_starting_kms_is_retried_until_it_answers(self) -> None:
         remaining = [2]

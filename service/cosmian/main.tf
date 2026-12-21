@@ -51,7 +51,8 @@ module "kms_image" {
   }
 
   triggers = {
-    files = sha256(join("", [for f in fileset("${path.module}/files", "*") : filesha256("${path.module}/files/${f}")]))
+    # Only what the image uses: editing the tests or notes in files/ must not replace the KMS.
+    files = sha256(join("", [for f in ["Dockerfile", "cosmian-entrypoint.sh", "cosmian-provision.sh", "create_kek.py", "kms.toml.tftpl", "p11nethsm.conf.tftpl"] : filesha256("${path.module}/files/${f}")]))
   }
 }
 

@@ -112,6 +112,8 @@ def post(url: str, body: dict[str, Any], context: ssl.SSLContext | None) -> dict
             request, context=context, timeout=30
         ) as reply:
             return json.load(reply)
+    except ValueError as error:  # json.JSONDecodeError: a proxy page or an empty body
+        raise KekError(f"the KMS did not answer with JSON: {error}") from error
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")[:300]
         failure = KmsUnavailableError if error.code in UNAVAILABLE else KekError

@@ -170,11 +170,11 @@ module "run" {
 
 ### Apple backend limits
 
-Apple's `container` has no equivalent for some Docker settings. The `run` module drops these on the `apple` backend and lists them in its `unsupported` output: `restart`, `security_opts` (such as `no-new-privileges`), `sysctls`, `log_driver` and `log_opts`, `group_add`, `privileged`, `hosts` and fixed container IP addresses. It rejects `network_mode` (there is no host networking) and Docker socket mounts with an error. New volumes are root-owned; the `volume` module's `owner` input runs a `chown` through `chown_image`. On `apple` the driver does it on every apply, which also repairs a volume whose owner drifted; on `docker` a `docker run` does it once per volume, so the Docker CLI must reach the same daemon as the provider.
+Apple's `container` has no equivalent for some Docker settings. The `run` module drops these on the `apple` backend and lists them in its `unsupported` output: `restart`, `security_opts` (such as `no-new-privileges`), `sysctls`, `log_driver` and `log_opts`, `group_add`, `privileged`, `hosts` and fixed container IP addresses. It rejects `network_mode` (there is no host networking) and Docker socket mounts with an error. New volumes are root-owned; the `volume` module's `owner` input runs a `chown` through `chown_image`. On `apple` the driver does it when it creates the volume; on `docker` a `docker run` does it once per volume, so the Docker CLI must reach the same daemon as the provider. Changing `owner` or `chown_image` later does not replace the volume (it holds data) and is not applied to an existing one.
 
 ### Driver switches
 
-Two environment variables control the driver. `CONTAINER_DRIVER_LOG` sets the log file (default `${TMPDIR}/container-driver.log`), and `CONTAINER_DRIVER_KEEP=1` keeps the temporary specification files so a failed action can be replayed by hand.
+Two environment variables control the driver. `CONTAINER_DRIVER_LOG` sets the log file (default `${TMPDIR}/container-driver.log`), and `CONTAINER_DRIVER_KEEP=1` keeps a container that failed its health wait, instead of removing it, so you can inspect it.
 
 ### Uploads
 

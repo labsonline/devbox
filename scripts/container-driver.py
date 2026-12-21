@@ -542,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
             "CONTAINER_DRIVER_LOG", Path(tempfile.gettempdir()) / "container-driver.log"
         )
     )
+    # Created private: it can hold the last lines of a failed container's output.
+    os.close(os.open(log_file, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600))
     handler = logging.FileHandler(log_file)
     handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     LOG.addHandler(handler)

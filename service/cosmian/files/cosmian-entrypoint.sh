@@ -219,6 +219,8 @@ conf=${conf//@P12_PASSWORD@/"${PKI_P12_PASSWORD}"}
   umask 077
   printf '%s\n' "${conf}" >/tmp/kms.toml
 )
+# The KMS reads kms.toml, so the secrets need not stay in its environment.
+unset PKI_P12_PASSWORD TOKEN_PIN NETHSM_OPERATOR_PASSPHRASE COSMIAN_KEK pin kek conf
 # The authentication server's certificate comes from the same CA.
 export SSL_CERT_FILE=/pki/ca.pem
 # KMS_* variables are still read, and then demand their matching flags.
