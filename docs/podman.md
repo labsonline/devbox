@@ -9,6 +9,7 @@ Use [Podman](https://podman.io/) as the Docker-compatible engine for the `docker
 
 - Rootful Podman. FRR runs on the host network with added capabilities, and BIND publishes port 53: `podman machine set --rootful` on macOS, or rootful Podman on Linux.
 - IPv4 and IPv6 forwarding, so the host routes between the bridges and the routes that BGP learns.
+- `net.ipv4.ip_unprivileged_port_start=53`, because BIND runs as a non-root user even in rootful Podman. It lets every unprivileged user bind ports 53 and up.
 
 ### Linux
 
@@ -18,6 +19,7 @@ net.ipv4.ip_forward=1
 net.ipv6.conf.all.forwarding=1
 net.ipv6.conf.default.forwarding=1
 net.ipv6.conf.all.disable_ipv6=0
+net.ipv4.ip_unprivileged_port_start=53
 SYSCTL
 sudo sysctl --system
 ```
@@ -30,7 +32,7 @@ Create a rootful VM with enough headroom, then apply the sysctls inside it:
 podman machine init --cpus 4 --memory 8192 --rootful
 podman machine start
 
-podman machine ssh -- "printf 'net.ipv4.ip_forward=1\nnet.ipv6.conf.all.forwarding=1\nnet.ipv6.conf.default.forwarding=1\n' | sudo tee /etc/sysctl.d/99-sandbox.conf && sudo sysctl --system"
+podman machine ssh -- "printf 'net.ipv4.ip_forward=1\nnet.ipv6.conf.all.forwarding=1\nnet.ipv6.conf.default.forwarding=1\nnet.ipv4.ip_unprivileged_port_start=53\n' | sudo tee /etc/sysctl.d/99-sandbox.conf && sudo sysctl --system"
 ```
 
 Traffic from outside the Mac reaches the VM through gvproxy forwards. Forward DNS (`53/udp` and `53/tcp`) when Let's Encrypt validates against BIND. Bind the forward to one address of the Mac, such as `192.0.2.10:53`, because `:53` listens on every interface and exposes the name server to the whole network. The socket path varies by Podman version, and `192.168.127.2` is the VM:
@@ -80,7 +82,13 @@ On macOS, run the same inside the machine:
 podman machine ssh -- 'sudo mkdir -p /etc/containers/containers.conf.d && printf "[network]\ndns_bind_port = 10053\n" | sudo tee /etc/containers/containers.conf.d/50-dns-bind-port.conf'
 ```
 
-The long-running Podman API service reads `containers.conf` only at startup. Restart it, then recreate any network that failed:
+The long-running Podman API service reads `containers.conf` only at startup. Restart it, then recreate any network that failed. On Linux:
+
+```bash
+sudo systemctl restart podman.service podman.socket
+```
+
+On macOS:
 
 ```bash
 podman machine ssh -- sudo systemctl restart podman.service podman.socket

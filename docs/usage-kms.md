@@ -39,7 +39,7 @@ module "cosmian" {
 }
 ```
 
-The passphrases need at least 10 characters and no spaces, quotes or backslashes. The test instance always creates an operator user named `operator`.
+The passphrases need 10 to 255 printable characters, with no spaces, quotes, backslashes or `@`. The test instance always creates an operator user named `operator`.
 
 To run only the NetHSM, without a KMS, set `kms_enabled = false`:
 

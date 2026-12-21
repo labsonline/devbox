@@ -96,7 +96,7 @@ For anything the map cannot express, such as tunnels or dummy devices, pass raw 
 
 | Need                                  | Input                                                                    |
 | ------------------------------------- | ------------------------------------------------------------------------ |
-| Trust the sandbox CA on the host      | `ca_certificates = { ca = module.certs.ca_bundle }`                      |
+| Trust the sandbox CA on the host      | `ca_certificates`, one certificate per entry (below)                     |
 | Docker on the host                    | `install_docker = true`, which adds the admin user to the `docker` group |
 | SSH user certificates from the KMS CA | `ssh_ca_public_key`, see the [runbook](runbook.md#ssh-certificates)      |
 | Listen on one address, or a port      | `ssh_listen = { port = 22, addresses = ["10.0.10.2"] }`                  |
@@ -105,6 +105,15 @@ For anything the map cannot express, such as tunnels or dummy devices, pass raw 
 | More packages                         | `extra_packages`                                                         |
 
 `ca_certificates` takes PEM text keyed by name, and each entry becomes `/usr/local/share/ca-certificates/<name>.crt`. The module installs it with `update-ca-certificates`. An SSH CA given in `ssh_ca_public_key` lands in `/etc/ssh/ca.pem` and is trusted through `TrustedUserCAKeys`.
+
+Each entry must hold one certificate, and `module.certs.ca_bundle` holds two, so split it:
+
+```hcl
+ca_certificates = {
+  for i, pem in regexall("(?s)-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", module.certs.ca_bundle) :
+  "sandbox-ca-${i}" => pem
+}
+```
 
 For a VM on a Mac, `media_host` mounts the hypervisor's host share on `/media/host`, and `media_rosetta` mounts Rosetta on `/media/rosetta`.
 

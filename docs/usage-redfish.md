@@ -67,12 +67,15 @@ module "instance" {
   request_timeout = 90
 
   media_url           = "${var.media_url}/ubuntu.iso"
+  seed_url            = "${var.media_url}/seed.img" # the seed, built with seed_format = "img"
   phone_home_url      = local.phone_home # the seed's token URL, see the machine guide
   phone_home_hostname = local.name
 
   reinstall_token = "2026-12-19" # bump to reinstall
 }
 ```
+
+The seed has to reach the installer, so the example mounts it next to the ISO (see [below](#a-seed-image-next-to-the-iso)). A stock Ubuntu ISO reads an autoinstall seed but asks for confirmation unless its kernel command line has `autoinstall`, so an unattended install needs an ISO that sets it.
 
 `phone_home_url` and `phone_home_hostname` must match the seed's `phone_home_url` and `hostname`: the module listens on that URL while it waits, and counts only a call from that host (first label, case-insensitive). `phone_home_hostname` is required with `phone_home_url`, and the last segment of the URL should be an unguessable token (the [machine guide](usage-machine.md) creates one with `random_id`): the listener is not authenticated, so anything that knows the URL and the host name can end the wait and eject the media early. This example shares a root with the seed, so `local.phone_home` and `local.name` are the ones the machine guide defines.
 
@@ -112,7 +115,7 @@ Use the BMC's own address and account. Servers that report several systems need 
 export REDFISH_URL=https://192.0.2.5
 export REDFISH_USERNAME=admin
 read -rs REDFISH_PASSWORD && export REDFISH_PASSWORD   # not typed into the shell history
-export REDFISH_INSECURE=true                           # only for a BMC with a self-signed certificate, on a trusted network
+# export REDFISH_INSECURE=true                         # only for a BMC with a self-signed certificate, on a trusted network
 uv run --script machine/redfish/files/redfish.py discover
 ```
 

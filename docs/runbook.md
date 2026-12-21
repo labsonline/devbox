@@ -332,11 +332,13 @@ sudo security add-trusted-cert -d -r trustRoot \
 **Linux (Debian and Ubuntu)**:
 
 ```bash
-sudo cp pki/ca-bundle.pem /usr/local/share/ca-certificates/sandbox-ca.crt
+# One certificate per .crt file, so the bundle is split.
+awk '/BEGIN CERTIFICATE/ { n++ } n == 1' pki/ca-bundle.pem | sudo tee /usr/local/share/ca-certificates/sandbox-intermediate.crt >/dev/null
+awk '/BEGIN CERTIFICATE/ { n++ } n == 2' pki/ca-bundle.pem | sudo tee /usr/local/share/ca-certificates/sandbox-root.crt >/dev/null
 sudo update-ca-certificates
 ```
 
-To remove the trust again, on macOS run `sudo security delete-certificate -c "<common name of the root>" /Library/Keychains/System.keychain`, and on Linux delete `/usr/local/share/ca-certificates/sandbox-ca.crt` and run `sudo update-ca-certificates --fresh`.
+To remove the trust again, on macOS run `sudo security delete-certificate -c "<common name of the root>" /Library/Keychains/System.keychain`, and on Linux delete `sandbox-intermediate.crt` and `sandbox-root.crt` from `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates --fresh`.
 
 The public wildcard certificate from Let's Encrypt needs no import.
 
