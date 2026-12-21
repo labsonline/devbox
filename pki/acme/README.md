@@ -49,8 +49,8 @@ module "acme" {
   domain_name   = "sandbox.example.com"
   email         = "admin@example.com"
   dns_server    = "127.0.0.1:53"
-  tsig_key_name = "terraform"
-  tsig_secret   = var.tsig_secrets["terraform"]
+  tsig_key_name = "certmanager" # TXT updates only
+  tsig_secret   = var.tsig_secrets["certmanager"]
 }
 ```
 
