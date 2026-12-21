@@ -1,0 +1,28 @@
+---
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
+server:
+  listenAddress: :80
+  exposedAddress: ${url}:443
+  stunPorts:
+    - ${stun_port}
+  metricsPort: 9090
+  healthcheckAddress: :9000
+  logLevel: info
+  logFile: console
+  authSecret: ${jsonencode(auth_secret)}
+  dataDir: /var/lib/netbird
+  auth:
+    issuer: ${url}/oauth2
+    signKeyRefreshEnabled: true
+    dashboardRedirectURIs:
+      - ${url}/nb-auth
+      - ${url}/nb-silent-auth
+    cliRedirectURIs:
+      - http://localhost:53000/
+  reverseProxy:
+    trustedHTTPProxies:
+      - ${trusted_proxy}/32
+  store:
+    engine: sqlite
+    encryptionKey: ${jsonencode(encryption_key)}
