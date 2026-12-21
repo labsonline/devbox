@@ -53,11 +53,14 @@ locals {
       "--ping=true",
   ])
 
+  # routes is ignored on docker, so it is not parsed there: a malformed label cannot fail the plan.
+  routes = { for owner, route in var.routes : owner => route if local.apple }
+
   # Docker labels of the services behind Traefik, as the file provider reads them: the labels
   # this repository's modules set are routers (rule, entrypoints, tls, tls.passthrough, service,
   # priority) and services (loadbalancer.server.port and scheme, serverstransport).
   route_labels = flatten([
-    for owner, route in var.routes : [
+    for owner, route in local.routes : [
       for key, value in route.labels : {
         owner   = owner
         address = route.address
@@ -72,7 +75,7 @@ locals {
   # Keys that only the Docker provider understands; the file provider config below drops them.
   supported_label = "^traefik\\.(enable|docker\\.network|http\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|priority)|tcp\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|tls\\.passthrough|priority)|http\\.services\\.[^.]+\\.loadbalancer\\.(server\\.(port|scheme)|serverstransport)|tcp\\.services\\.[^.]+\\.loadbalancer\\.server\\.port)$"
   unsupported_labels = distinct(flatten([
-    for owner, route in var.routes : [
+    for owner, route in local.routes : [
       for key in keys(route.labels) : "${owner}: ${key}" if startswith(key, "traefik.") && !can(regex(local.supported_label, key))
     ] if lower(lookup(route.labels, "traefik.enable", "true")) != "false"
   ]))
