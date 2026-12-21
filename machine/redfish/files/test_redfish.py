@@ -478,6 +478,15 @@ class EjectTests(MarkerBase):
         with self.assertRaises(redfish.RedfishError):
             self.run_eject(client)
         self.assertTrue(redfish.mounted_marker().exists())
+        self.assertTrue(redfish.signal_marker().exists())
+
+    def test_an_unreadable_marker_ejects_nothing(self) -> None:
+        client = FakeClient("On")
+        client.resources[ISO_SLOT]["Inserted"] = True
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text('["/x"')
+        self.assertEqual(self.run_eject(client), 1)
+        self.assertEqual(client.writes, [])
 
 
 class InstallTests(MarkerBase):
@@ -539,6 +548,28 @@ class InstallTests(MarkerBase):
         self.assertEqual(self.run_install(FakeClient("Off")), 0)
         slots = json.loads(redfish.mounted_marker().read_text("utf-8"))
         self.assertEqual(slots, [ISO_SLOT, SEED_SLOT])
+
+    def test_a_powering_on_host_is_left_alone(self) -> None:
+        for state in ("PoweringOn", "PoweringOff"):
+            client = FakeClient(state)
+            self.assertEqual(self.run_install(client), 0)
+            self.assertEqual(client.writes, [])
+
+    def test_a_failed_seed_mount_still_records_the_iso(self) -> None:
+        client = FakeClient("Off")
+        real = redfish.mount
+
+        def mount(c: Any, path: str, slot: Any, url: str) -> None:
+            if path == SEED_SLOT:
+                raise redfish.RedfishError("seed refused")
+            real(c, path, slot, url)
+
+        with mock.patch.object(redfish, "mount", side_effect=mount):
+            with self.assertRaises(redfish.RedfishError):
+                self.run_install(client)
+        self.assertEqual(
+            json.loads(redfish.mounted_marker().read_text("utf-8")), [ISO_SLOT]
+        )
 
     def test_a_stale_marker_does_not_survive_a_skipped_install(self) -> None:
         redfish.mounted_marker().touch()

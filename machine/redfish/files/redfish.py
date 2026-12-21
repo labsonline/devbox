@@ -321,9 +321,9 @@ def restart(
         preferred == "PowerCycle"
         and allowed
         and "PowerCycle" not in allowed
-        and "ForceOff" in allowed
+        and any(r in allowed for r in POWER_OFF_RESETS)
     ):
-        post("ForceOff", verified=True)
+        post(next(r for r in POWER_OFF_RESETS if r in allowed), verified=True)
         wait_until(
             lambda: client.call("GET", system_path).get("PowerState") == "Off",
             "power off",
@@ -401,9 +401,11 @@ def cmd_install() -> int:
     client = connect()
     system_path, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
     timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    # Markers from an earlier run are stale: this run decides again whether it mounts.
     mounted_marker().unlink(missing_ok=True)
     signal_marker().unlink(missing_ok=True)
-    powered_on = system.get("PowerState") == "On"
+    # PoweringOn and PoweringOff are as unsafe as On: the host is running or about to.
+    powered_on = system.get("PowerState") in ("On", "PoweringOn", "PoweringOff")
     if powered_on and env.get("REDFISH_POWER_OFF") != "true":
         # An installed disk must win and nothing here sets the boot order, so a running
         # host would just be rebooted into whatever it already runs. This comes before the
@@ -446,13 +448,13 @@ def cmd_install() -> int:
             timeout,
         )
         system = client.call("GET", system_path)
+    # The slots are recorded as each mount succeeds, so that a failure halfway still lets
+    # eject empty exactly what was mounted, not whatever is free by then.
     mount(client, iso_path, iso_slot, env["MEDIA_URL"])
+    mounted_marker().write_text(json.dumps([iso_path]), encoding="utf-8")
     if seed:
         mount(client, *seed, seed_url)
-    # The slots are recorded so that eject empties exactly these, not whatever is free by then.
-    mounted_marker().write_text(
-        json.dumps([iso_path, *([seed[0]] if seed else [])]), encoding="utf-8"
-    )
+        mounted_marker().write_text(json.dumps([iso_path, seed[0]]), encoding="utf-8")
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -484,6 +486,9 @@ def wait_phone_home(url: str, hostname: str, timeout: float) -> None:
             nonlocal done
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:
+                    # read() treats a negative size as "everything", which would defeat the bound.
+                    raise ValueError("negative Content-Length")
                 body = self.rfile.read(min(length, 65536)).decode(errors="replace")
             except (ValueError, OSError):
                 self.send_response(400)
@@ -613,16 +618,20 @@ def cmd_eject() -> int:
     if not marker.exists():
         LOG.info("not ejecting: no install-finished signal was received")
         return 0
-    marker.unlink(missing_ok=True)
     # A signal from a host this apply never installed (it was already running, or its SSH
     # port was already open) says nothing about media that someone else may have mounted.
     if not mounted_marker().exists():
+        marker.unlink(missing_ok=True)
         LOG.info("not ejecting: this apply mounted nothing")
         return 0
     try:
         wanted = [p for p in json.loads(mounted_marker().read_text("utf-8")) if p]
     except ValueError:
-        wanted = []
+        # Fail closed: guessing a slot could eject media that someone else mounted.
+        LOG.error(
+            "not ejecting: the mounted-media marker is unreadable; eject the media by hand"
+        )
+        return 1
     client = connect()
     if not wanted:
         # A marker without slots comes from an older run: find the slots again.
@@ -642,8 +651,9 @@ def cmd_eject() -> int:
         if slot.get("Inserted"):
             LOG.info("ejecting %s", path)
             eject(client, path, slot)
-    # Only now: a failed eject leaves the marker so that the next run tries again.
+    # Only now: a failed eject leaves both markers so that the next run tries again.
     mounted_marker().unlink(missing_ok=True)
+    marker.unlink(missing_ok=True)
     return 0
 
 
