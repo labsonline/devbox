@@ -550,7 +550,7 @@ class InstallTests(MarkerBase):
         self.assertEqual(slots, [ISO_SLOT, SEED_SLOT])
 
     def test_a_powering_on_host_is_left_alone(self) -> None:
-        for state in ("PoweringOn", "PoweringOff"):
+        for state in ("PoweringOn", "PoweringOff", "Paused", "Unknown"):
             client = FakeClient(state)
             self.assertEqual(self.run_install(client), 0)
             self.assertEqual(client.writes, [])

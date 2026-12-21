@@ -404,8 +404,9 @@ def cmd_install() -> int:
     # Markers from an earlier run are stale: this run decides again whether it mounts.
     mounted_marker().unlink(missing_ok=True)
     signal_marker().unlink(missing_ok=True)
-    # PoweringOn and PoweringOff are as unsafe as On: the host is running or about to.
-    powered_on = system.get("PowerState") in ("On", "PoweringOn", "PoweringOff")
+    # Only an explicit Off (or no power state at all, as some emulators report) is safe: On,
+    # PoweringOn, PoweringOff, Paused, Unknown and the like all mean the host may be running.
+    powered_on = system.get("PowerState") not in (None, "", "Off")
     if powered_on and env.get("REDFISH_POWER_OFF") != "true":
         # An installed disk must win and nothing here sets the boot order, so a running
         # host would just be rebooted into whatever it already runs. This comes before the
