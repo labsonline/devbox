@@ -1,8 +1,9 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 schubert@anselm.es
+# SPDX-License-Identifier: GPL-3.0
+# Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 #
 # FRR daemon selection for ephemeral BGP-to-Cilium peering.
-# zebra is always started; only bgpd and bfdd are needed here.
+# zebra, mgmtd and staticd are always started; of the others only bgpd and bfdd are needed.
+# Each running daemon needs -A, or its vty listens on every address of the host network.
 
 bgpd=yes
 ospfd=no
@@ -25,5 +26,7 @@ pathd=no
 
 vtysh_enable=yes
 zebra_options="  -A 127.0.0.1 -s 90000000"
+mgmtd_options="  -A 127.0.0.1"
+staticd_options="-A 127.0.0.1"
 bgpd_options="   -A 127.0.0.1"
 bfdd_options="   -A 127.0.0.1"

@@ -24,7 +24,7 @@ variable "router_id" {
 
   validation {
     condition     = can(cidrnetmask("${var.router_id}/32"))
-    error_message = "router_id must be an IPv4 address"
+    error_message = "router_id must be an IPv4 address."
   }
 }
 
@@ -53,10 +53,31 @@ variable "peer_asn" {
 variable "listen_ranges" {
   description = "IPv4 and IPv6 CIDRs that may open a BGP session."
   type        = list(string)
+  nullable    = false
 
   validation {
     condition     = length(var.listen_ranges) > 0 && alltrue([for r in var.listen_ranges : can(cidrhost(r, 0))])
-    error_message = "give at least one valid CIDR"
+    error_message = "listen_ranges must be a non-empty list of CIDR prefixes."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.listen_ranges : try(tonumber(split("/", r)[1]) > 0, true)])
+    error_message = "listen_ranges must not contain a /0 prefix, which lets any address open a session."
+  }
+
+  # bgpd rejects a range that overlaps another one and carries on without it. Exact repeats are
+  # fine (locals.tf drops them). Invalid entries are left to the first validation.
+  validation {
+    condition = try(alltrue(flatten([
+      for a in var.listen_ranges : [
+        for b in var.listen_ranges :
+        # Whether a contains b without being the same prefix.
+        tonumber(split("/", a)[1]) < tonumber(split("/", b)[1])
+        ? cidrhost("${split("/", b)[0]}/${split("/", a)[1]}", 0) != cidrhost(a, 0)
+        : true
+      ]
+    ])), true)
+    error_message = "listen_ranges must not overlap each other."
   }
 }
 
@@ -64,6 +85,7 @@ variable "advertise_networks" {
   description = "IPv4 and IPv6 prefixes to advertise to peers."
   type        = list(string)
   default     = []
+  nullable    = false
 
   validation {
     condition     = alltrue([for n in var.advertise_networks : can(cidrhost(n, 0))])
@@ -75,6 +97,7 @@ variable "accept_networks" {
   description = "IPv4 and IPv6 prefixes that peers may announce to FRR, each also matching its more specific prefixes. Rendered as an inbound prefix list on the peer group, so nothing else is installed in the host's routing table. Empty accepts every prefix a peer announces: set it, and keep listen_ranges narrow."
   type        = list(string)
   default     = []
+  nullable    = false
 
   validation {
     condition     = alltrue([for n in var.accept_networks : can(cidrhost(n, 0))])

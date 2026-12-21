@@ -1,8 +1,9 @@
-! SPDX-License-Identifier: GPL-3.0-or-later
-! Copyright (C) 2026 schubert@anselm.es
+! SPDX-License-Identifier: GPL-3.0
+! Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 frr defaults datacenter
 hostname ${hostname}
-log syslog informational
+! The image runs no syslog daemon; stdout is what "docker logs" shows.
+log stdout informational
 !
 router bgp ${local_asn}
   bgp router-id ${router_id}
