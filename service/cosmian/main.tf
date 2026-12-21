@@ -142,9 +142,13 @@ module "auth" {
   volumes        = [{ volume_name = module.auth_volume[0].name, container_path = "/data" }]
   labels         = local.auth_labels
 
+  # Private keys: 0600 and owned by the server user. Only the Apple backend honours mode and owner;
+  # the Docker provider's upload block has neither, so the files stay 0644 there.
   uploads = [for f in nonsensitive(keys(local.auth_files)) : {
     file    = "/etc/cosmian/${f}"
     content = local.auth_files[f]
+    mode    = endswith(f, ".key") ? "0600" : null
+    owner   = endswith(f, ".key") ? "1000:1000" : null
   }]
 
   log_driver = "json-file"
@@ -188,9 +192,12 @@ module "kms" {
   }]
 
   uploads = concat(
+    # Private keys: 0600 and owned by the KMS user (Apple backend; Docker uploads are 0644).
     [for f in nonsensitive(keys(local.certs)) : {
       file    = "/certs/${f}"
       content = local.certs[f]
+      mode    = endswith(f, ".key") ? "0600" : null
+      owner   = endswith(f, ".key") ? "65532:65532" : null
     }],
     [{ file = "/opt/kms.toml", content = local.kms_config }],
     local.is_nethsm ? [{ file = "/etc/nitrokey/p11nethsm.conf", content = local.nethsm_pkcs11_conf }] : [],

@@ -114,6 +114,7 @@ module "cosmian" {
 
 - Preconditions fail the plan early: `tls` and `p12_password` are required with the KMS, `token_pin` with SoftHSM2, `nethsm` with the NetHSM backend or test instance, and the test instance needs `nethsm.insecure` or `nethsm.sha256_fingerprints` because its certificate is self-signed.
 - `token_pin`, `p12_password` and the NetHSM passphrases are written into the KMS configuration, so they must be printable characters without quotes, backslashes or spaces; the module checks this at plan time.
+- The private keys (`server.key`, `client.key`, and the authentication server keys) are uploaded with mode 0600 and owned by the service user on the Apple backend. The Docker provider cannot set a mode or owner on an upload, so there they are root-owned 0644 inside the container. On Apple the keys are also part of the derived image layers, and every secret passed through this module is kept in the Terraform state: protect the state backend and the local image store like the keys themselves.
 - The SoftHSM2 token PIN is fixed once the token exists. Changing `token_pin` later does not re-initialise the token.
 - The KMS, authentication and NetHSM data live in named volumes with `prevent_destroy`. `terraform destroy` stops at them on purpose; see the runbook's teardown section.
 - Password login comes from the authentication server, not from Traefik: Traefik passes the TLS through unchanged. The server's own certificate is `tls.auth_cert`.
