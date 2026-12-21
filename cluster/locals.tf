@@ -34,16 +34,24 @@ locals {
     { name = "audit-logs", hostPath = local.audit_log_dir, mountPath = local.audit_log_dir, readOnly = false, pathType = "DirectoryOrCreate" },
   ] : []
 
-  # Keys with nothing to set are dropped, so no patch is emitted when all of it is off.
-  api_server = {
-    for key, value in {
-      extraArgs    = local.api_server_extra_args
-      extraVolumes = local.api_server_extra_volumes
-    } : key => value if length(value) > 0
+  # kubeadm v1beta3 (Kubernetes before 1.36) takes extraArgs as a map and v1beta4 as a list. kind
+  # applies a patch only to the config of its apiVersion, so both are emitted.
+  api_server_by_version = {
+    "kubeadm.k8s.io/v1beta3" = { for a in local.api_server_extra_args : a.name => a.value }
+    "kubeadm.k8s.io/v1beta4" = local.api_server_extra_args
   }
 
+  # Nothing to set means no patch, and an empty extraVolumes is left out.
   kubeadm_config_patches = concat(
-    length(local.api_server) == 0 ? [] : [yamlencode({ kind = "ClusterConfiguration", apiServer = local.api_server })],
+    length(local.api_server_extra_args) == 0 ? [] : [
+      for version, extra_args in local.api_server_by_version : join("\n", concat(
+        ["apiVersion: ${version}", "kind: ClusterConfiguration"],
+        [yamlencode({ apiServer = merge(
+          { extraArgs = extra_args },
+          { for key, value in { extraVolumes = local.api_server_extra_volumes } : key => value if length(value) > 0 },
+        ) })],
+      ))
+    ],
     var.kubeadm_config_patches,
   )
 

@@ -3,6 +3,7 @@
 
 variable "name" {
   description = "Cluster name. The control-plane container is <name>-control-plane."
+  nullable    = false
   type        = string
   default     = "kind"
 
@@ -20,6 +21,7 @@ variable "node_image" {
 
 variable "kubeconfig_path" {
   description = "Where kind writes the cluster's kubeconfig. It holds admin credentials: keep it out of git."
+  nullable    = false
   type        = string
 
   validation {
@@ -30,12 +32,14 @@ variable "kubeconfig_path" {
 
 variable "disable_default_cni" {
   description = "Leave the node NotReady until a CNI (Cilium) is installed."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "kube_proxy_mode" {
   description = "kube-proxy mode: iptables (kind's default), ipvs or none when Cilium replaces kube-proxy."
+  nullable    = false
   type        = string
   default     = "iptables"
 
@@ -47,6 +51,7 @@ variable "kube_proxy_mode" {
 
 variable "api_server_port" {
   description = "Host port of the Kubernetes API, bound to 127.0.0.1. Two clusters on one host need different ports."
+  nullable    = false
   type        = number
   default     = 6443
 
@@ -58,18 +63,21 @@ variable "api_server_port" {
 
 variable "enable_audit" {
   description = "API server audit logging, all or nothing: mounts files/policy.yaml, adds audit-log-path and audit-policy-file, and mounts the policy and log volumes."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "enable_dnsmasq" {
   description = "Run dnsmasq in the node so dnsmasq_domain and its subdomains resolve to the node's address. Installs the package with apt, so the node needs internet access."
+  nullable    = false
   type        = bool
   default     = false
 }
 
 variable "dnsmasq_domain" {
   description = "Domain dnsmasq answers for, with all its subdomains."
+  nullable    = false
   type        = string
   default     = "svc.local"
 
@@ -81,6 +89,7 @@ variable "dnsmasq_domain" {
 
 variable "mount_docker_socket" {
   description = "Mount the host's /var/run/docker.sock into the node. Pods that reach it control the host's Docker."
+  nullable    = false
   type        = bool
   default     = false
 }
@@ -107,7 +116,13 @@ variable "service_node_port_range" {
 
 variable "network_label" {
   description = "Docker label key set on the network this module creates. It tells a module-made network from one to reuse."
+  nullable    = false
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9._/-]*[A-Za-z0-9])?$", var.network_label))
+    error_message = "network_label must be a label key such as com.example.kind."
+  }
 }
 
 variable "create_network" {
@@ -118,6 +133,7 @@ variable "create_network" {
 
 variable "subnet" {
   description = "CIDR and gateway of the network this module creates. The gateway is the host's address on the bridge, which FRR uses as its router id."
+  nullable    = false
   type        = object({ cidr = string, gateway = string })
   default     = { cidr = "10.20.0.0/16", gateway = "10.20.0.1" }
 }
@@ -130,18 +146,21 @@ variable "subnet_v6" {
 
 variable "port_mappings" {
   description = "Node ports published on the host. Leave empty if Traefik already holds 80/443."
+  nullable    = false
   type        = list(object({ container_port = number, host_port = number }))
   default     = []
 }
 
 variable "containerd_config_patches" {
   description = "TOML patches merged into containerd's config, e.g. a registry mirror."
+  nullable    = false
   type        = list(string)
   default     = []
 }
 
 variable "extra_mounts" {
   description = "Host paths mounted into the control-plane node. A relative host_path resolves against the directory Terraform runs in, so pass absolute paths."
+  nullable    = false
   type = list(object({
     host_path      = string
     container_path = string
@@ -152,12 +171,14 @@ variable "extra_mounts" {
 
 variable "kubeadm_config_patches" {
   description = "YAML kubeadm patches for the control-plane node, e.g. API audit flags. Mount what they reference with extra_mounts."
+  nullable    = false
   type        = list(string)
   default     = []
 }
 
 variable "node_labels" {
   description = "Labels set on the control-plane node."
+  nullable    = false
   type        = map(string)
   default     = {}
 }
