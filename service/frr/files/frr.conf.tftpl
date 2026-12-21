@@ -1,0 +1,59 @@
+! SPDX-License-Identifier: GPL-3.0-or-later
+! Copyright (C) 2026 schubert@anselm.es
+frr defaults datacenter
+hostname ${hostname}
+log syslog informational
+!
+router bgp ${local_asn}
+  bgp router-id ${router_id}
+  no bgp ebgp-requires-policy
+  ! Without this a "network" statement is advertised only if the prefix is already in the routing
+  ! table, and nothing here installs a route for advertise_networks.
+  no bgp network import-check
+  bgp bestpath as-path multipath-relax
+  neighbor FABRIC peer-group
+  neighbor FABRIC remote-as ${peer_asn}
+  neighbor FABRIC bfd
+%{ if bgp_password != null ~}
+  neighbor FABRIC password ${bgp_password}
+%{ endif ~}
+  neighbor FABRIC timers 15 45
+%{ for range in listen_ranges ~}
+  bgp listen range ${range} peer-group FABRIC
+%{ endfor ~}
+  !
+  address-family ipv4 unicast
+    neighbor FABRIC activate
+%{ if accept_set ~}
+    neighbor FABRIC prefix-list ACCEPT-V4 in
+%{ endif ~}
+%{ for net in advertise_v4 ~}
+    network ${net}
+%{ endfor ~}
+    maximum-paths 8
+  exit-address-family
+  !
+  address-family ipv6 unicast
+    neighbor FABRIC activate
+%{ if accept_set ~}
+    neighbor FABRIC prefix-list ACCEPT-V6 in
+%{ endif ~}
+%{ for net in advertise_v6 ~}
+    network ${net}
+%{ endfor ~}
+    maximum-paths 8
+  exit-address-family
+!
+%{ if accept_set ~}
+%{ for index, net in accept_v4 ~}
+ip prefix-list ACCEPT-V4 seq ${(index + 1) * 5} permit ${net} le 32
+%{ endfor ~}
+ip prefix-list ACCEPT-V4 seq 9999 deny any
+%{ for index, net in accept_v6 ~}
+ipv6 prefix-list ACCEPT-V6 seq ${(index + 1) * 5} permit ${net} le 128
+%{ endfor ~}
+ipv6 prefix-list ACCEPT-V6 seq 9999 deny any
+!
+%{ endif ~}
+line vty
+!
