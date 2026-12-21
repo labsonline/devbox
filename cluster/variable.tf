@@ -263,7 +263,7 @@ variable "admission_breakglass_group" {
 }
 
 variable "admission_gitops_user" {
-  description = "k0s only, with enable_admission: user allowed to change the objects protect.yaml locks, e.g. system:serviceaccount:projectsveltos:sveltos-applier. null (default) locks everyone out. Anyone with system:masters can impersonate it."
+  description = "k0s only, with enable_admission: user allowed to change the protected admission objects that protect.yaml locks (not namespaces or their PSA labels), e.g. system:serviceaccount:projectsveltos:sveltos-applier. null (default) locks everyone out. Anyone with system:masters can impersonate it."
   type        = string
   default     = null
 
@@ -288,7 +288,7 @@ variable "k0s" {
   description = <<-EOT
     Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.
     - hosts[].address is the SSH address, also the default external address of a single controller. private_address, when set, is what the cluster itself uses: the API and etcd address, node IPs and Cilium.
-    - only_bind_to_address: bind the API server to the controller's address only.
+    - only_bind_to_address: bind the API server to the controller's address only. With one controller whose private_address differs from address, external_address is then required.
     - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
     - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement, and can only be true with network_provider "custom". Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
     - vrrp: k0s control plane load balancing with keepalived (multicast VRRP; needs vrrp_auth_pass and at least two controllers). Required with more than one controller. Cilium talks to the first virtual IP.
@@ -358,7 +358,7 @@ variable "vrrp_auth_pass" {
 }
 
 variable "enable_bgp" {
-  description = "k0s only, needs network_provider = \"custom\": Cilium BGP control plane peering with bgp.peer_ipv4 (and peer_ipv6 when dual stack), an IP pool, and the advertise=bgp node label."
+  description = "k0s only, needs network_provider = \"custom\": Cilium BGP control plane peering with bgp.peer_ipv4 (and peer_ipv6 when dual stack), an IP pool, and the advertise=bgp node label. Needs k0sctl 0.34.0 or later."
   nullable    = false
   type        = bool
   default     = false
