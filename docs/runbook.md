@@ -72,7 +72,7 @@ openssl passwd -6         # rescue_password_hash
 
 The local sandbox runs on one workstation. It is the fastest way to try a change.
 
-1. **Certificates.** Create the internal CA and the leaf certificates, then the public wildcard certificate. See the [certificates guide](usage-certs.md).
+1. **Certificates.** Create the internal CA and the leaf certificates, then the public wildcard certificate. See the [certificates guide](usage-certs.md). If the public certificate is validated through BIND (RFC2136), BIND must already answer: apply the BIND service on its own first, or use the Cloudflare backend for this first run.
 2. **Infrastructure.** Apply the infra root: Cosmian and Traefik, and with `TF_VAR_enable_optional=true` also BIND, NetBird and FRR. See the [infrastructure guide](usage-infra.md).
 
    ```bash
@@ -84,7 +84,7 @@ The local sandbox runs on one workstation. It is the fastest way to try a change
    Check that Traefik and the KMS answer:
 
    ```bash
-   docker logs traefik --tail 20     # no router conflicts
+   docker logs traefik --tail 20     # no router conflicts (on the Apple backend: container logs traefik)
    curl --cacert ../pki/ca-bundle.pem -sS -o /dev/null -w '%{http_code}\n' "$(terraform output -json kms | yq -p json '.url')"
    ```
 

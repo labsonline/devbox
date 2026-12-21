@@ -42,7 +42,7 @@ module "certs" {
 }
 ```
 
-The module writes PEM files to `output_dir`: `ca-bundle.pem` (the intermediate followed by the root), `<leaf>.pem` and `<leaf>-key.pem` (mode 0600). It also returns them:
+The module writes PEM files to `output_dir`: `ca-bundle.pem` (the intermediate followed by the root), `<leaf>.pem` (mode 0644) and `<leaf>-key.pem` (mode 0600). It also returns them:
 
 | Output         | Use                                                                     |
 | -------------- | ----------------------------------------------------------------------- |

@@ -18,7 +18,7 @@ Render the host's seed first, with the [machine seed guide](usage-machine.md).
 
 ## Credentials
 
-The BMC endpoint and login come in through variables. `.example.env` has the same three names for every kind of BMC, so keep one block uncommented:
+The BMC endpoint and login come in through variables. `.example.env` has the same five names for every kind of BMC (the login, and the two URLs the BMC and the host use), so keep one block uncommented:
 
 ```bash
 export TF_VAR_endpoint=    # base URL of the BMC, such as https://192.0.2.5
@@ -59,7 +59,8 @@ module "instance" {
   endpoint     = var.endpoint
   username     = var.username
   password     = var.password
-  insecure_tls = true # self-signed BMC certificate: the login is not protected against a man in the middle
+  # insecure_tls = true # only for an isolated BMC with a self-signed certificate: it turns off certificate and host name checks,
+  #                      # so the login is open to a man in the middle. Prefer trusting the BMC certificate.
 
   system_id       = "0c2c8df9-44b0-45de-b87c-e2702972ccb3"
   reset_type      = "PowerCycle"

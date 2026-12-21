@@ -70,6 +70,13 @@ Error starting server failed to bind udp listener on 172.30.0.1:53: IO error: Ad
 Move aardvark-dns to another port. netavark installs firewall redirects, so containers still query `<gateway>:53` transparently, container name resolution keeps working, and BIND keeps port 53. On macOS the setting belongs inside the machine VM. On Linux, put it in `/etc/containers/containers.conf.d/` on the host:
 
 ```bash
+sudo mkdir -p /etc/containers/containers.conf.d
+printf '[network]\ndns_bind_port = 10053\n' | sudo tee /etc/containers/containers.conf.d/50-dns-bind-port.conf
+```
+
+On macOS, run the same inside the machine:
+
+```bash
 podman machine ssh -- 'sudo mkdir -p /etc/containers/containers.conf.d && printf "[network]\ndns_bind_port = 10053\n" | sudo tee /etc/containers/containers.conf.d/50-dns-bind-port.conf'
 ```
 

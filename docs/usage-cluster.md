@@ -210,7 +210,7 @@ bgp = {
 }
 ```
 
-On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` defaults to 64512 and its `peer_asn` to 64513, because each module names the ASNs from its own side. Change them on both sides together. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions: `bgp_password_b64` is the base64 of FRR's `bgp_password`, for example `echo -n "$password" | base64`. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack. When both modules live in one root, `bgp = module.frr.bgp` passes FRR's side (its `peer_asn` as `local_asn`, its `local_asn` as `peer_asn` and its router id as `peer_ipv4`), and you only add `pool_blocks`.
+On the FRR side, the ASNs mirror these: [FRR](../service/frr/README.md)'s `local_asn` defaults to 64512 and its `peer_asn` to 64513, because each module names the ASNs from its own side. Change them on both sides together. `router_id` must be an address the nodes can reach. Set `bgp_password_b64` here and `bgp_password` on FRR to authenticate the sessions: `bgp_password_b64` is the base64 of FRR's `bgp_password`, for example `echo -n "$password" | base64`. `pool_blocks` are the pools Cilium hands out; IPv6 blocks apply only with dual stack. When both modules live in one root, `bgp = merge(module.frr.bgp, { pool_blocks = ["172.30.255.0/24"] })` passes FRR's side (its `peer_asn` as `local_asn`, its `local_asn` as `peer_asn` and its router id as `peer_ipv4`) and adds `pool_blocks`.
 
 ## Outputs
 
