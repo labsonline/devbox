@@ -208,6 +208,9 @@ The seeded zone holds only the name server record, so create `kms` and `vpn` her
 
 Create the root from the [key management guide](usage-kms.md#an-issuing-ca) and apply it. That makes an EC P-256 key pair in the KMS, activates it, and issues a self-signed CA certificate valid for five years. The CA key pair and certificate have `prevent_destroy`:
 
+> [!WARNING]
+> Provider 0.1.1 accepts `is_ca` but never sends it to the KMS, so the CA certificate carries no CA basic constraint, and clients, `openssl verify` included, reject the certificates issued from it. Use this root to try out keys that stay in the KMS, not as a CA that anything trusts.
+
 ```bash
 cd ondemand/ca
 terraform init
@@ -221,12 +224,11 @@ terraform apply -var 'leaves={web={cn="web.sandbox.example.com"}}'
 terraform output leaf_certificate_ids
 ```
 
-The provider returns IDs and no certificate text, so use Cosmian's `ckms` to read the certificates. Export the CA and the leaf as PEM, and verify the chain with OpenSSL. Give clients the chain that reaches your trust anchor:
+The provider returns IDs and no certificate text, so use Cosmian's `ckms` to read the certificates. Export the CA and the leaf as PEM:
 
 ```bash
 ckms certificates export --certificate-id "$(terraform output -raw ca_certificate_id)" --format pem issuing-ca.pem
 ckms certificates export --certificate-id "<leaf certificate id>" --format pem leaf.pem
-openssl verify -CAfile issuing-ca.pem leaf.pem
 ```
 
 Cosmian's page covers other algorithms too, including post-quantum ones. ML-KEM certificates cannot be self-signed and must be issued from a CA.

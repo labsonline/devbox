@@ -166,7 +166,10 @@ The same provider creates a CA whose private key stays in the KMS, and the signi
 
 ### An issuing CA
 
-`ondemand/ca` creates an EC P-256 key pair and a self-signed CA certificate that is valid for five years. The provider leaves a new key pre-active and needs the signing key active when it certifies, so a `terraform_data` resource activates both keys of each pair first, as for the vault key above. A certificate without `issuer_private_key_uid` is self-signed; one with it is signed by that key, so `leaves` issues certificates from the CA: each leaf gets its own key pair in the KMS and a certificate that the CA signs.
+`ondemand/ca` creates an EC P-256 key pair and a self-signed CA certificate that is valid for five years. The provider leaves a new key pair pre-active. It activates the private key itself before it certifies, and the KMS refuses to activate a key that is already active, so a `terraform_data` resource activates only the public key of each pair. A certificate without `issuer_private_key_uid` is self-signed; one with it is signed by that key, so `leaves` issues certificates from the CA: each leaf gets its own key pair in the KMS and a certificate that the CA signs.
+
+> [!WARNING]
+> Provider 0.1.1 accepts `is_ca` but never sends it to the KMS, so the CA certificate carries no CA basic constraint, and clients, `openssl verify` included, reject the certificates issued from it. Use this root to try out keys that stay in the KMS, not as a CA that anything trusts.
 
 ```hcl
 variable "leaves" {
@@ -189,7 +192,8 @@ resource "kms_key_pair" "ca" {
   }
 }
 
-# The provider creates keys as PreActive and cannot activate them, and it needs the signing key active.
+# The provider activates the private key before it certifies, and the KMS rejects a second Activate:
+# only the public key is activated here.
 resource "terraform_data" "activate_ca" {
   triggers_replace = [kms_key_pair.ca.private_key_uid, kms_key_pair.ca.public_key_uid]
 
@@ -199,7 +203,7 @@ resource "terraform_data" "activate_ca" {
       CA      = local.kms.ca
       CERT    = local.kms.cert # CN=admin
       KEY     = local.kms.key
-      KEY_IDS = "${kms_key_pair.ca.private_key_uid} ${kms_key_pair.ca.public_key_uid}"
+      KEY_IDS = kms_key_pair.ca.public_key_uid
     }
     command = <<-EOT
       set -e
@@ -249,7 +253,7 @@ resource "terraform_data" "activate_leaf" {
       CA      = local.kms.ca
       CERT    = local.kms.cert
       KEY     = local.kms.key
-      KEY_IDS = "${kms_key_pair.leaf[each.key].private_key_uid} ${kms_key_pair.leaf[each.key].public_key_uid}"
+      KEY_IDS = kms_key_pair.leaf[each.key].public_key_uid
     }
     command = <<-EOT
       set -e
@@ -297,7 +301,9 @@ terraform apply
 terraform apply -var 'leaves={web={cn="web.sandbox.example.com"}}'
 ```
 
-The CA key pair and certificate have `prevent_destroy`, so `terraform destroy` stops with an error until you remove that block. Export a certificate and verify the chain with `ckms certificates export` and `openssl verify`, as in the [runbook](runbook.md#a-ca-held-in-the-kms), because the provider returns IDs and no certificate text.
+The CA key pair and certificate have `prevent_destroy`, so `terraform destroy` stops with an error until you remove that block. The provider returns IDs and no certificate text, so export a certificate with `ckms certificates export`, as in the [runbook](runbook.md#a-ca-held-in-the-kms).
+
+Changing the arguments of a certificate replaces it, and the provider then fails to activate the private key that is already active. Replace the key pair with it, for example `terraform apply -replace='kms_key_pair.leaf["web"]'`.
 
 ### A GPG signing key
 
@@ -347,7 +353,8 @@ resource "kms_key_pair" "gpg" {
   }
 }
 
-# The provider creates keys as PreActive and cannot activate them, and it needs the signing key active.
+# The provider activates the private key before it certifies, and the KMS rejects a second Activate:
+# only the public key is activated here.
 resource "terraform_data" "activate_gpg" {
   triggers_replace = [kms_key_pair.gpg.private_key_uid, kms_key_pair.gpg.public_key_uid]
 
@@ -357,7 +364,7 @@ resource "terraform_data" "activate_gpg" {
       CA      = local.kms.ca
       CERT    = local.kms.cert # CN=admin
       KEY     = local.kms.key
-      KEY_IDS = "${kms_key_pair.gpg.private_key_uid} ${kms_key_pair.gpg.public_key_uid}"
+      KEY_IDS = kms_key_pair.gpg.public_key_uid
     }
     command = <<-EOT
       set -e
