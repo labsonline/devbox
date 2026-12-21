@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 #
 # Terraform external data source: says whether this module should own the network.
-# It should when the network is missing, or carries the label the module sets.
+# It should when the network is missing, or carries the label the module sets (value "managed").
 set -Eeuo pipefail
 
 if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
@@ -20,6 +20,7 @@ else
   list=$(docker network ls --format "{{.Name}} {{.Label \"$2\"}}")
 fi
 while read -r name owner; do
-  [[ ${name} == "$1" && -z ${owner} ]] && create=false
+  # Ours only when the label carries the value the module sets: anything else is a foreign network.
+  [[ ${name} == "$1" && ${owner} != managed ]] && create=false
 done <<<"${list}"
 printf '{"create":"%s"}\n' "${create}"
