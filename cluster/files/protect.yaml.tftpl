@@ -20,15 +20,16 @@ spec:
       operations: ["CREATE", "UPDATE"]
       resources: ["namespaces"]
 %{~ if gitops_user != null }
-  # Opt-in (admission_gitops_user): this user may change protected objects. Anyone with
-  # system:masters can impersonate it, so this also opens the lock to them.
-  matchConditions:
-  - name: not-gitops-agent
-    expression: "request.userInfo.username != '${gitops_user}'"
+  # Opt-in (admission_gitops_user): this user may change protected admission objects, not
+  # namespaces. Anyone with system:masters can impersonate it, so this opens those objects to them.
 %{~ endif }
   validations:
   - expression: >-
       request.operation == 'CREATE' ||
+%{~ if gitops_user != null }
+      (request.userInfo.username == '${gitops_user}' && request.resource.resource != 'namespaces' &&
+        oldObject.metadata.?labels[?'${label_prefix}/protected'].orValue('') == 'true') ||
+%{~ endif }
       (request.resource.resource == 'namespaces'
         ? object.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('') ==
           oldObject.metadata.?labels[?'pod-security.kubernetes.io/enforce'].orValue('')

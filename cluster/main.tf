@@ -144,6 +144,11 @@ resource "local_file" "k0sctl" {
       error_message = "More than one controller needs k0s.vrrp, a virtual IP in front of them."
     }
     precondition {
+      # With one controller the API then listens on private_address only, but clients default to the SSH address.
+      condition     = try(!var.k0s.only_bind_to_address || local.k0s_ha || (var.k0s.external_address != null && var.k0s.external_address != "") || local.k0s_api_address == local.k0s_controllers[0].address, true)
+      error_message = "k0s.only_bind_to_address binds the API to the controller's private_address: set k0s.external_address to the address clients reach it on (private_address itself, or what forwards to it)."
+    }
+    precondition {
       condition     = local.k0s_vrrp == null ? true : (local.k0s_ha && local.k0s_vrrp_has_key && length(local.k0s_vrrp.virtual_ips) >= 1)
       error_message = "k0s.vrrp needs at least two controllers, vrrp_auth_pass and one virtual IP; k0s does not support control plane load balancing on a single node."
     }

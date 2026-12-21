@@ -241,6 +241,8 @@ locals {
         role           = h.role
         noTaints       = h.no_taints ? true : null
         privateAddress = h.private_address
+        # k0s applies --labels only when a node registers; k0sctl sets these on every apply, so existing nodes get them.
+        labels = var.enable_bgp && h.role != "controller" ? { apply = ["advertise=bgp"] } : null
         ssh = {
           for k, v in {
             address = h.address
@@ -321,7 +323,12 @@ locals {
         # The VIP (always set with several controllers) or the only controller's address, never a name, so the CNI needs no DNS at start-up.
         k8sServiceHost = try(coalesce(local.k0s_vip, local.k0s_api_address), "")
         k8sServicePort = 6443
-        operator       = { replicas = 1 }
+        operator       = { for k, v in { replicas = 1, rollOutPods = var.enable_bgp ? true : null } : k => v if v != null }
+
+        # Without this Cilium ignores the BGP resources below. The agents and operator read it at start-up only,
+        # so their pods are rolled when the configuration changes.
+        bgpControlPlane   = var.enable_bgp ? { enabled = true } : null
+        rollOutCiliumPods = var.enable_bgp ? true : null
 
         ipv6 = local.k0s_is_dual ? { enabled = true } : null
         nodePort = local.k0s_is_dual ? {
