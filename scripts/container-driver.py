@@ -620,6 +620,9 @@ def find_cluster(name: str) -> dict[str, Any] | None:
         ) from err
     if not isinstance(entries, list):
         raise DriverError("container cluster list did not print a list")
+    if not all(isinstance(e, dict) and isinstance(e.get("id"), str) for e in entries):
+        # An entry we cannot read could be the cluster itself: do not treat it as absent.
+        raise DriverError("container cluster list has an entry without an id")
     return next(
         (
             entry
@@ -965,9 +968,12 @@ def patch_node_apiserver(spec: dict[str, Any]) -> None:
                 spec,
                 "sh",
                 "-c",
-                f"mv {APISERVER_MANIFEST} /etc/kubernetes/kube-apiserver.yaml.off && "
-                f"sleep {STATIC_POD_PAUSE} && "
-                f"mv /etc/kubernetes/kube-apiserver.yaml.off {APISERVER_MANIFEST}",
+                # The trap puts the manifest back on any exit, so an interrupted run or a failed
+                # step cannot leave the node without its API server.
+                "off=/etc/kubernetes/kube-apiserver.yaml.off; "
+                f'restore() {{ [ ! -e "$off" ] || mv "$off" {APISERVER_MANIFEST}; }}; '
+                "trap restore EXIT HUP INT TERM; "
+                f'mv {APISERVER_MANIFEST} "$off" && sleep {STATIC_POD_PAUSE}',
             )
         wait_api_restart(spec, apiserver_flags(spec))
         return

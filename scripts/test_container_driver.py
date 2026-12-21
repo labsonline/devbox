@@ -630,6 +630,11 @@ class ClusterLookup(unittest.TestCase):
         with self.assertRaises(driver.DriverError):
             self.find(listing(raw="{}"))
 
+    def test_an_entry_without_an_id_is_an_error_not_an_absence(self):
+        for raw in ("[null]", '[{"name": "dev"}]', '[{"id": 3}]'):
+            with self.subTest(raw=raw), self.assertRaises(driver.DriverError):
+                self.find(listing(raw=raw))
+
 
 class EnsureCluster(unittest.TestCase):
     def setUp(self):
