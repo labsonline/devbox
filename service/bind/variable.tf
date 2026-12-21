@@ -180,6 +180,18 @@ variable "dnssec_hsm" {
   })
   default   = null
   sensitive = true
+
+  validation {
+    condition     = var.dnssec_hsm == null ? true : contains(["rsasha256", "rsasha512", "ecdsap256sha256", "ecdsap384sha384", "ed25519", "ed448"], var.dnssec_hsm.algorithm)
+    error_message = "dnssec_hsm.algorithm must be rsasha256, rsasha512, ecdsap256sha256, ecdsap384sha384, ed25519 or ed448."
+  }
+
+  validation {
+    condition = var.dnssec_hsm == null ? true : alltrue([
+      for l in [var.dnssec_hsm.ksk_lifetime, var.dnssec_hsm.zsk_lifetime] : can(regex("^(unlimited|P[0-9YMWDTHS.]+|[0-9]+[smhdwy]?)$", l))
+    ])
+    error_message = "dnssec_hsm lifetimes must be \"unlimited\", an ISO 8601 duration such as P1Y, or a number with a unit such as 30d."
+  }
 }
 
 variable "hsm_ubuntu_tag" {
