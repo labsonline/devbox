@@ -13,13 +13,17 @@ resource "terraform_data" "checks" {
   lifecycle {
     precondition {
       condition     = !local.apple || length(local.unsupported_labels) == 0
-      error_message = "routes use Traefik labels the apple backend does not carry over: ${join(", ", local.unsupported_labels)}. Supported: router rule, entrypoints, service, tls, tls.passthrough and priority; service loadbalancer.server.port, .scheme and .serverstransport."
+      error_message = "routes use Traefik labels the apple backend does not carry over: ${join(", ", local.unsupported_labels)}. Supported: router rule, entrypoints, service, tls and priority, plus tls.passthrough on TCP routers; service loadbalancer.server.port, plus .scheme and .serverstransport on HTTP services."
     }
     precondition {
       condition     = local.apple || var.docker_gid != null
       error_message = "docker_gid is required on the docker backend, so that Traefik can read the Docker socket."
     }
     # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
+    precondition {
+      condition     = !contains([var.http_port, var.https_port], 8443) && !contains([var.http_port, var.https_port], 9998) && !contains([var.http_port, var.https_port], 5696)
+      error_message = "http_port and https_port must not be 8443, 9998 or 5696: Traefik publishes the authentication and KMS entrypoints there."
+    }
     precondition {
       condition     = var.https_port != var.http_port
       error_message = "https_port must differ from http_port."

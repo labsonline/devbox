@@ -65,11 +65,12 @@ locals {
         id      = join("/", regex("^traefik\\.(http|tcp)\\.(routers|services)\\.([^.]+)\\.", key))
         rest    = regex("^traefik\\.(?:http|tcp)\\.(?:routers|services)\\.[^.]+\\.(.+)$", key)[0]
       } if can(regex("^traefik\\.(http|tcp)\\.(routers|services)\\.[^.]+\\.", key))
-    ]
+      # Like the Docker provider, a service with traefik.enable=false is not exposed.
+    ] if lookup(route.labels, "traefik.enable", "true") != "false"
   ])
 
   # Keys that only the Docker provider understands; the file provider config below drops them.
-  supported_label = "^traefik\\.(enable|docker\\.network|(http|tcp)\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|tls\\.passthrough|priority)|(http|tcp)\\.services\\.[^.]+\\.(loadbalancer\\.server\\.(port|scheme)|loadbalancer\\.serverstransport))$"
+  supported_label = "^traefik\\.(enable|docker\\.network|http\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|priority)|tcp\\.routers\\.[^.]+\\.(rule|entrypoints|service|tls|tls\\.passthrough|priority)|http\\.services\\.[^.]+\\.loadbalancer\\.(server\\.(port|scheme)|serverstransport)|tcp\\.services\\.[^.]+\\.loadbalancer\\.server\\.port)$"
   unsupported_labels = distinct(flatten([
     for owner, route in var.routes : [
       for key in keys(route.labels) : "${owner}: ${key}" if startswith(key, "traefik.") && !can(regex(local.supported_label, key))
