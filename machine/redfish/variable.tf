@@ -12,8 +12,13 @@ variable "endpoint" {
   type        = string
 
   validation {
-    condition     = can(regex("^https?://[^/?#]+$", var.endpoint))
-    error_message = "endpoint must be http(s)://host[:port] with no path, query or fragment."
+    # The port is optional; a missing one counts as valid.
+    condition = try(
+      tonumber(coalesce(regex("^https?://(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#:@\\[\\]]+)(?::([0-9]+))?$", var.endpoint)[0], "443")) >= 1 &&
+      tonumber(coalesce(regex("^https?://(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#:@\\[\\]]+)(?::([0-9]+))?$", var.endpoint)[0], "443")) <= 65535,
+      false,
+    )
+    error_message = "endpoint must be http(s)://host[:port] with a port of 1-65535 and no user, path, query or fragment."
   }
 }
 

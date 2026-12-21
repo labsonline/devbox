@@ -129,7 +129,7 @@ class Client:
                 if method != "GET":
                     raise
                 if attempt == attempts:
-                    raise RedfishError(str(err)) from err
+                    raise
                 LOG.warning("%s; retrying in %.0fs", err, delay)
                 time.sleep(delay)
                 delay *= 2
@@ -245,9 +245,10 @@ def pick_slot(
         for inserted in (False, True):
             for media_type in types:
                 for path, slot in free:
+                    # A slot that does not report Inserted may hold a medium.
                     if (
                         media_type in slot.get("MediaTypes", [])
-                        and bool(slot.get("Inserted")) == inserted
+                        and (slot.get("Inserted") is not False) == inserted
                     ):
                         return path, slot
     raise RedfishError(f"no free virtual media slot for {wanted or '/'.join(types)!r}")
@@ -281,9 +282,17 @@ def wait_inserted(client: Client, path: str) -> None:
 
 def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
     """Prefer InsertMedia. Some BMCs reject Inserted/WriteProtected, so retry with Image only."""
-    if slot.get("Inserted"):
+    if slot.get("Inserted") is not False:
         LOG.info("ejecting current media from %s", path)
-        eject(client, path, slot)
+        try:
+            eject(client, path, slot)
+        except (RedfishTimeout, RedfishTransient):
+            raise
+        except RedfishError as err:
+            # Without Inserted the slot may simply be empty, which some BMCs refuse to eject.
+            if slot.get("Inserted"):
+                raise
+            LOG.info("nothing ejected from %s: %s", path, err)
     target = slot.get("Actions", {}).get(INSERT, {}).get("target")
     if not target:
         LOG.info("no InsertMedia action on %s, patching Image", path)
@@ -372,8 +381,9 @@ def wait_until(
         try:
             if check():
                 return
-        except RedfishError as err:
+        except (RedfishTimeout, RedfishTransient) as err:
             # A BMC that restarts or drops a request must not fail the apply while time is left.
+            # A refused request (401, 404, ...) will not get better, so it fails at once.
             LOG.warning("waiting for %s: %s", what, err)
         time.sleep(POLL_INTERVAL)
     raise error(f"timed out after {timeout:.0f}s waiting for {what}")
@@ -421,6 +431,19 @@ def cmd_discover() -> int:
     return 0
 
 
+def recorded_slots() -> list[str]:
+    """Slots the mounted marker names; empty without a marker."""
+    try:
+        text = mounted_marker().read_text("utf-8")
+        return [p for p in json.loads(text) if p] if text else []
+    except FileNotFoundError:
+        return []
+    except ValueError as err:
+        raise RedfishError(
+            f"the mounted-media marker is unreadable: eject the media by hand, then remove {mounted_marker()}"
+        ) from err
+
+
 def cmd_install() -> int:
     env = os.environ
     client = connect()
@@ -450,6 +473,13 @@ def cmd_install() -> int:
         if finished:
             mounted_marker().unlink(missing_ok=True)
         return 0
+    # Empty what an earlier run left mounted first: otherwise another empty slot would be
+    # picked, and the firmware could boot the old installer.
+    for path in recorded_slots():
+        slot = client.call("GET", path)
+        if slot.get("Inserted") is not False:
+            LOG.info("ejecting media left by an earlier run from %s", path)
+            eject(client, path, slot)
     # This run decides again what is mounted.
     mounted_marker().unlink(missing_ok=True)
     slots = media_slots(client, system)
@@ -584,9 +614,10 @@ def marker_dir() -> Path:
 
 
 def marker(kind: str) -> Path:
+    # Keyed by the machine, not the media: a changed MEDIA_URL must still find what an earlier
+    # run left mounted.
     key = "|".join(
-        os.environ.get(name, "")
-        for name in ("REDFISH_URL", "REDFISH_SYSTEM", "MEDIA_URL")
+        os.environ.get(name, "") for name in ("REDFISH_URL", "REDFISH_SYSTEM")
     )
     digest = hashlib.sha256(key.encode()).hexdigest()[:16]
     return marker_dir() / f"{kind}-{digest}"

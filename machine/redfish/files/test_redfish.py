@@ -150,6 +150,13 @@ class PickTests(unittest.TestCase):
         ]
         self.assertEqual(redfish.pick_slot(slots, "", redfish.FLOPPY_TYPES)[0], "/f2")
 
+    def test_pick_slot_treats_an_unknown_state_as_occupied(self) -> None:
+        slots = [
+            ("/f1", {"Id": "F1", "MediaTypes": ["Floppy"]}),
+            ("/f2", {"Id": "F2", "MediaTypes": ["Floppy"], "Inserted": False}),
+        ]
+        self.assertEqual(redfish.pick_slot(slots, "", redfish.FLOPPY_TYPES)[0], "/f2")
+
     def test_pick_slot_reuses_a_populated_slot_when_none_is_empty(self) -> None:
         slots = [("/f1", {"Id": "F1", "MediaTypes": ["Floppy"], "Inserted": True})]
         self.assertEqual(redfish.pick_slot(slots, "", redfish.FLOPPY_TYPES)[0], "/f1")
@@ -262,7 +269,7 @@ class RestartTests(unittest.TestCase):
 
 class WaitUntilTests(unittest.TestCase):
     def test_transient_errors_do_not_fail_the_wait(self) -> None:
-        answers = iter([redfish.RedfishError("503"), False, True])
+        answers = iter([redfish.RedfishTransient("503"), False, True])
 
         def check() -> bool:
             value = next(answers)
@@ -272,6 +279,12 @@ class WaitUntilTests(unittest.TestCase):
 
         with mock.patch.object(redfish, "POLL_INTERVAL", 0.01):
             redfish.wait_until(check, "thing", 5)
+
+    def test_a_refused_request_fails_at_once(self) -> None:
+        check = mock.Mock(side_effect=redfish.RedfishError("HTTP 401"))
+        with self.assertRaises(redfish.RedfishError):
+            redfish.wait_until(check, "thing", 5)
+        check.assert_called_once()
 
     def test_times_out(self) -> None:
         with mock.patch.object(redfish, "POLL_INTERVAL", 0.01):
@@ -630,6 +643,14 @@ class InstallTests(MarkerBase):
         client.call = call  # type: ignore[method-assign]
         self.assertEqual(self.run_install(client, "true"), 0)
         self.assertEqual(client.power, "On")
+
+    def test_media_left_by_an_earlier_run_is_ejected_first(self) -> None:
+        client = FakeClient("Off")
+        client.resources[SEED_SLOT]["Inserted"] = True
+        redfish.mounted_marker().write_text(json.dumps([SEED_SLOT]))
+        with mock.patch.dict(os.environ, {"MEDIA_URL": "http://x/new.iso"}):
+            self.assertEqual(self.run_install(client), 0)
+        self.assertEqual(client.writes[0][1], SEED_SLOT + "/Eject")
 
     def test_a_failed_seed_mount_still_records_the_iso(self) -> None:
         client = FakeClient("Off")
