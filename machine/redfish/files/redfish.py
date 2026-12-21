@@ -116,13 +116,18 @@ class Client:
         body: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        """One request. A GET is retried on a 5xx or a dropped connection; a write never is."""
+        """One request. A GET is retried on a 5xx or a dropped connection; a write never is.
+
+        A write that hit one raises RedfishTransient: it may still have taken effect.
+        """
         attempts = RETRIES if method == "GET" else 1
         delay = RETRY_DELAY
         for attempt in range(1, attempts + 1):
             try:
                 return self._once(method, path, body, timeout)
             except RedfishTransient as err:
+                if method != "GET":
+                    raise
                 if attempt == attempts:
                     raise RedfishError(str(err)) from err
                 LOG.warning("%s; retrying in %.0fs", err, delay)
@@ -256,6 +261,18 @@ def eject(client: Client, path: str, slot: dict[str, Any]) -> None:
         client.call("PATCH", path, {"Inserted": False})
 
 
+def wait_inserted(client: Client, path: str) -> None:
+    """InsertMedia may only accept the request (202), so wait until the slot holds the medium.
+
+    A BMC that does not report Inserted at all is taken at its word.
+    """
+    wait_until(
+        lambda: client.call("GET", path).get("Inserted") is not False,
+        f"media in {path}",
+        float(os.environ.get("REDFISH_TIMEOUT", "900")),
+    )
+
+
 def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
     """Prefer InsertMedia. Some BMCs reject Inserted/WriteProtected, so retry with Image only."""
     if slot.get("Inserted"):
@@ -273,13 +290,15 @@ def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
     ):
         try:
             client.call("POST", target, payload)
-            return
-        except RedfishTimeout:
+        except (RedfishTimeout, RedfishTransient):
             # The BMC may still be inserting: a second request would race the first.
             raise
         except RedfishError as err:
             LOG.warning("InsertMedia with %s failed: %s", sorted(payload), err)
             last = err
+            continue
+        wait_inserted(client, path)
+        return
     raise RedfishError(f"InsertMedia failed on {path}") from last
 
 
@@ -401,18 +420,22 @@ def cmd_install() -> int:
     client = connect()
     system_path, system = pick_system(client, env.get("REDFISH_SYSTEM", ""))
     timeout = float(env.get("REDFISH_TIMEOUT", "900"))
+    # Both markers together mean the install finished but its media may not have been ejected,
+    # for example because the eject failed. Retry it before the markers are reset.
+    if mounted_marker().exists() and signal_marker().exists():
+        cmd_eject()
     # Markers from an earlier run are stale: this run decides again whether it mounts.
     mounted_marker().unlink(missing_ok=True)
     signal_marker().unlink(missing_ok=True)
-    # Only an explicit Off (or no power state at all, as some emulators report) is safe: On,
-    # PoweringOn, PoweringOff, Paused, Unknown and the like all mean the host may be running.
-    powered_on = system.get("PowerState") not in (None, "", "Off")
+    # Only an explicit Off is safe: On, PoweringOn, Paused, Unknown, a missing state and the
+    # like all mean the host may be running.
+    powered_on = system.get("PowerState") != "Off"
     if powered_on and env.get("REDFISH_POWER_OFF") != "true":
         # An installed disk must win and nothing here sets the boot order, so a running
         # host would just be rebooted into whatever it already runs. This comes before the
         # slot lookup so a BMC without virtual media does not fail a run that mounts nothing.
         LOG.warning(
-            "host is already on: nothing mounted and not restarted. Power it off "
+            "host is not reported as Off: nothing mounted and not restarted. Power it off "
             "first, or set power_off_before_install, to reinstall it"
         )
         return 0
@@ -437,12 +460,16 @@ def cmd_install() -> int:
         reset_target = action.get(
             "target", f"{system_path}/Actions/ComputerSystem.Reset"
         )
-        client.call(
-            "POST",
-            reset_target,
-            {"ResetType": off},
-            timeout=max(RESET_TIMEOUT, client.timeout),
-        )
+        try:
+            client.call(
+                "POST",
+                reset_target,
+                {"ResetType": off},
+                timeout=max(RESET_TIMEOUT, client.timeout),
+            )
+        except (RedfishTimeout, RedfishTransient):
+            # A slow BMC may have done it: the power state below decides.
+            LOG.warning("%s gave no answer; checking the power state instead", off)
         wait_until(
             lambda: client.call("GET", system_path).get("PowerState") == "Off",
             "power off",

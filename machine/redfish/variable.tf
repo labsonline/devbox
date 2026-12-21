@@ -133,8 +133,12 @@ variable "phone_home_url" {
   default     = null
 
   validation {
-    condition     = var.phone_home_url == null ? true : can(regex("^http://[A-Za-z0-9.-]+:[0-9]+/[^?#]*$", var.phone_home_url))
-    error_message = "phone_home_url must look like http://192.168.2.1:8123/node-1 (http, explicit port, path)."
+    condition = var.phone_home_url == null ? true : try(
+      tonumber(regex("^http://[A-Za-z0-9.-]+:([0-9]+)/[^?#]*$", var.phone_home_url)[0]) >= 1 &&
+      tonumber(regex("^http://[A-Za-z0-9.-]+:([0-9]+)/[^?#]*$", var.phone_home_url)[0]) <= 65535,
+      false,
+    )
+    error_message = "phone_home_url must look like http://192.168.2.1:8123/node-1 (http, explicit port 1-65535, path)."
   }
 }
 

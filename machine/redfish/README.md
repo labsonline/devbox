@@ -77,7 +77,7 @@ module "instance" {
 
 ## Notes
 
-- A host that is already on is left alone, with a warning: nothing here changes the boot order, so a restart would only boot the installed disk. Changing `reinstall_token` therefore reinstalls a host only if it is off. Power it off first, or set `power_off_before_install`, which forces a running host off before the media are mounted.
+- A host that is not reported as `Off` is left alone, with a warning: nothing here changes the boot order, so a restart would only boot the installed disk. Changing `reinstall_token` therefore reinstalls a host only if it is off. Power it off first, or set `power_off_before_install`, which forces a running host off before the media are mounted.
 - When this apply mounted media and the install-finished signal does not arrive within `wait_timeout`, the apply fails and the media stay mounted for inspection. Terraform then taints the resource, and the next apply runs the install again. When the host was left alone, the same timeout is only a warning, because an installed host never signals.
 - The phone-home listener is not authenticated. `phone_home_hostname` is required with `phone_home_url` (first label, case-insensitive), and the last segment of the URL should be an unguessable token of at least 16 characters; a check warns about a shorter one. Anything that can reach the listener and knows both values can end the wait early, which ejects the media mid-install.
 - Use an `https://` endpoint. The credentials go in a basic-auth header, so a check warns about plain `http://`. The helper follows redirects only within the BMC's own origin and retries a GET (not a write) on a 5xx or a dropped connection. Its markers live in a private per-user directory under the system temp directory.

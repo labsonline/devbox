@@ -104,6 +104,10 @@ class FakeClient:
         if path.endswith("/Eject") and self.fail_ejects > 0:
             self.fail_ejects -= 1
             raise redfish.RedfishError("rejected")
+        if path.endswith(("/Insert", "/Eject")):
+            self.resources[path.rsplit("/", 1)[0]]["Inserted"] = path.endswith(
+                "/Insert"
+            )
         if path.endswith("/Reset") and body:
             self.power = "Off" if body["ResetType"] == "ForceOff" else "On"
         return {}
@@ -185,6 +189,25 @@ class MountTests(unittest.TestCase):
             redfish.mount(client, ISO_SLOT, client.resources[ISO_SLOT], "http://x/i.iso")  # type: ignore[arg-type]
         posts = [w for w in client.writes if w[1].endswith("/Insert")]
         self.assertEqual(len(posts), 1)
+
+    def test_a_dropped_insert_is_not_repeated(self) -> None:
+        client = FakeClient()
+        client.fail_inserts = 1
+        client.insert_error = redfish.RedfishTransient
+        with self.assertRaises(redfish.RedfishTransient):
+            redfish.mount(client, ISO_SLOT, client.resources[ISO_SLOT], "http://x/i.iso")  # type: ignore[arg-type]
+        posts = [w for w in client.writes if w[1].endswith("/Insert")]
+        self.assertEqual(len(posts), 1)
+
+    def test_an_accepted_insert_is_awaited(self) -> None:
+        client = FakeClient()
+        states = iter([False, False, True])
+        client.call = lambda method, path, *_, **__: (  # type: ignore[method-assign]
+            {"Inserted": next(states)} if method == "GET" else {}
+        )
+        with mock.patch.object(redfish, "POLL_INTERVAL", 0.01):
+            redfish.mount(client, ISO_SLOT, client.resources[ISO_SLOT], "http://x/i.iso")  # type: ignore[arg-type]
+        self.assertIsNone(next(states, None))
 
     def test_fails_when_both_payloads_fail(self) -> None:
         client = FakeClient()
@@ -550,10 +573,33 @@ class InstallTests(MarkerBase):
         self.assertEqual(slots, [ISO_SLOT, SEED_SLOT])
 
     def test_a_powering_on_host_is_left_alone(self) -> None:
-        for state in ("PoweringOn", "PoweringOff", "Paused", "Unknown"):
+        for state in ("PoweringOn", "PoweringOff", "Paused", "Unknown", "", None):
             client = FakeClient(state)
             self.assertEqual(self.run_install(client), 0)
             self.assertEqual(client.writes, [])
+
+    def test_a_pending_eject_is_retried_before_a_skipped_install(self) -> None:
+        client = FakeClient("On")
+        client.resources[ISO_SLOT]["Inserted"] = True
+        redfish.signal_marker().touch()
+        redfish.mounted_marker().write_text(json.dumps([ISO_SLOT]))
+        with mock.patch.dict(os.environ, {"REDFISH_EJECT": "true"}):
+            self.assertEqual(self.run_install(client), 0)
+        self.assertEqual([w[1] for w in client.writes], [ISO_SLOT + "/Eject"])
+
+    def test_a_power_off_that_times_out_is_verified(self) -> None:
+        client = FakeClient("On")
+        real = client.call
+
+        def call(method: str, path: str, body: Any = None, timeout: Any = None) -> Any:
+            result = real(method, path, body, timeout)
+            if body and body.get("ResetType") == "ForceOff":
+                raise redfish.RedfishTimeout("no answer")
+            return result
+
+        client.call = call  # type: ignore[method-assign]
+        self.assertEqual(self.run_install(client, "true"), 0)
+        self.assertEqual(client.power, "On")
 
     def test_a_failed_seed_mount_still_records_the_iso(self) -> None:
         client = FakeClient("Off")
