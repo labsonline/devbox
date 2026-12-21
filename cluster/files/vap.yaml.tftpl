@@ -35,18 +35,22 @@ spec:
     expression: "${namespaces_cel}"
   - name: exempt
     expression: "namespaceObject.metadata.name in variables.infraNS"
+  # Containers and ephemeral containers are different CEL types, so they stay separate lists.
   - name: ctrs
-    expression: >-
-      object.spec.containers + object.spec.?initContainers.orValue([]) +
-      object.spec.?ephemeralContainers.orValue([])
+    expression: "object.spec.containers + object.spec.?initContainers.orValue([])"
+  - name: ephemeral
+    expression: "object.spec.?ephemeralContainers.orValue([])"
   - name: hostAccess
     expression: >-
       object.spec.?hostPID.orValue(false) || object.spec.?hostIPC.orValue(false) ||
       object.spec.?hostNetwork.orValue(false) ||
       object.spec.?volumes.orValue([]).exists(v, has(v.hostPath)) ||
-      variables.ctrs.exists(c, c.?securityContext.?privileged.orValue(false))
+      variables.ctrs.exists(c, c.?securityContext.?privileged.orValue(false)) ||
+      variables.ephemeral.exists(c, c.?securityContext.?privileged.orValue(false))
   - name: interactive
-    expression: "variables.ctrs.exists(c, c.?stdin.orValue(false) || c.?tty.orValue(false))"
+    expression: >-
+      variables.ctrs.exists(c, c.?stdin.orValue(false) || c.?tty.orValue(false)) ||
+      variables.ephemeral.exists(c, c.?stdin.orValue(false) || c.?tty.orValue(false))
   - name: isHuman
     expression: "!request.userInfo.username.startsWith('system:')"
   validations:

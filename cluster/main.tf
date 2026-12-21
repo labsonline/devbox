@@ -216,6 +216,8 @@ resource "terraform_data" "k0s_kubeconfig" {
       K0SCTL_CONFIG   = local_file.k0sctl[0].filename
       KUBECONFIG_PATH = var.kubeconfig_path
     }
-    command = "set -Eeuo pipefail; umask 077; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$KUBECONFIG_PATH\"; chmod 0600 \"$KUBECONFIG_PATH\""
+    # Written to a private temporary file next to the target and renamed once k0sctl succeeded,
+    # so a failure leaves any existing kubeconfig untouched and never exposes credentials.
+    command = "set -Eeuo pipefail; tmp=$(mktemp \"$KUBECONFIG_PATH.XXXXXX\"); trap 'rm -f \"$tmp\"' EXIT; k0sctl kubeconfig --config \"$K0SCTL_CONFIG\" > \"$tmp\"; chmod 0600 \"$tmp\"; mv -f \"$tmp\" \"$KUBECONFIG_PATH\""
   }
 }

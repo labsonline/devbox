@@ -242,8 +242,8 @@ variable "admission_label_prefix" {
   default     = null
 
   validation {
-    condition     = var.admission_label_prefix == null || can(regex("^([a-z0-9]([-a-z0-9]*[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", coalesce(var.admission_label_prefix, "")))
-    error_message = "admission_label_prefix must be a DNS subdomain such as example.com."
+    condition     = var.admission_label_prefix == null || (can(regex("^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$", coalesce(var.admission_label_prefix, ""))) && length(coalesce(var.admission_label_prefix, "")) <= 253)
+    error_message = "admission_label_prefix must be a DNS subdomain such as example.com (labels up to 63 characters, 253 in total)."
   }
 }
 
