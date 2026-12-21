@@ -24,11 +24,12 @@ done
   echo "error: no IPv4 address on ${IFACE}" >&2; exit 1
 }
 
-# Fail early, before touching any config, if another DNS server already owns the address: dnsmasq cannot share it.
-# ss prints: State Recv-Q Send-Q Local Peer Process. A wildcard listener also blocks a per-address bind.
-holder=$(ss -H -lnup 'sport = :53' | awk -v addr="${IPv4_ADDR}:53" '($4 == addr || $4 == "*:53" || $4 == "0.0.0.0:53") && $6 !~ /dnsmasq/ { print $6; exit }')
+# Fail early, before touching any config, if another DNS server already owns an address dnsmasq binds (the node
+# address and loopback), over UDP or TCP: dnsmasq cannot share it. A wildcard listener also blocks a per-address bind.
+# ss prints: Netid State Recv-Q Send-Q Local Peer Process.
+holder=$(ss -H -lntup 'sport = :53' | awk -v node="${IPv4_ADDR}:53" '($5 == node || $5 == "127.0.0.1:53" || $5 == "*:53" || $5 == "0.0.0.0:53") && $7 !~ /dnsmasq/ { print $7; exit }')
 [[ -z ${holder} ]] || {
-  echo "error: ${IPv4_ADDR}:53 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
+  echo "error: port 53 on ${IPv4_ADDR} or 127.0.0.1 is already used by ${holder}; free it or leave enable_dnsmasq off" >&2; exit 1
 }
 
 # Upstream: the IPv4 DNS server resolved learned on this link (e.g. via DHCP), unless overridden.
