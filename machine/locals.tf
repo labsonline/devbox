@@ -297,9 +297,12 @@ locals {
   )
 
   admin_user = {
-    name                = "admin"
-    shell               = "/bin/bash"
-    groups              = var.user_groups
+    name  = "admin"
+    shell = "/bin/bash"
+    # Ubuntu images already have an admin group, so useradd fails unless it is named as
+    # the primary group. cloud-init creates a missing one only when groups is not empty.
+    primary_group       = "admin"
+    groups              = length(var.user_groups) > 0 ? var.user_groups : ["admin"]
     sudo                = "ALL=(ALL) NOPASSWD:ALL"
     lock_passwd         = true
     ssh_authorized_keys = var.ssh_authorized_keys

@@ -125,7 +125,7 @@ For a VM on a Mac, `media_host` mounts the hypervisor's host share on `/media/ho
 
 ## What the seed does
 
-Beyond the install, the seed creates the admin user with your SSH keys, turns SSH password logins off, locks `ubuntu` and `rescue` out of SSH (the `rescue` account works on the console only), restarts sshd on the first boot, and sets the timezone, locale and keyboard. `sysctls` is empty by default: a host that runs BIND in host network mode needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up. In `autoinstall` mode `data_disk` is wiped during the install, so check the device path.
+Beyond the install, the seed creates the admin user (primary group `admin`) with your SSH keys, turns SSH password logins off, locks `ubuntu` and `rescue` out of SSH (the `rescue` account works on the console only), restarts sshd on the first boot, and sets the timezone, locale and keyboard. `sysctls` is empty by default: a host that runs BIND in host network mode needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up. In `autoinstall` mode `data_disk` is wiped during the install, so check the device path.
 
 ## Outputs
 

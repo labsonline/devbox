@@ -115,6 +115,7 @@ network_devices = {
 - `seed_format = "iso"` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil` on the machine that runs Terraform.
 - `seed_format = "img"` builds a 1.44 MB FAT12 floppy image for a BMC's virtual floppy, such as iLO. It needs `mformat` and `mcopy` from mtools (`brew install mtools`), or `hdiutil` on macOS, and the build fails when `user-data`, `meta-data` and `network-config` do not fit in 1440 KiB. BMCs pick the device type from the `.img` extension, so keep the extension when you serve it and mount it with `seed_url` in [`machine/redfish`](redfish/README.md).
 - If you run Terraform with `sudo`, give the output directory back to your own user afterwards with `chown -R`, so you can serve and clean it.
+- The `admin` user's primary group is `admin`. Ubuntu cloud images already ship that group, and creating the user fails there without it.
 - Password logins over SSH are off (`ssh_pwauth: false` and `PasswordAuthentication no`), `ubuntu` and `rescue` are denied, and sshd restarts on first boot to read the drop-ins. The `rescue` account only works on the console.
 - `sysctls` is empty by default. A host that runs `service/bind` with `network_mode = "host"` needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up.
 - In `autoinstall` mode `data_disk` is wiped (`wipefs --all`, `pvcreate --yes`) during the install, so double-check the device path. It must differ from `install_disk`.
