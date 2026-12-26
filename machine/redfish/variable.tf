@@ -44,13 +44,13 @@ variable "password" {
 }
 
 variable "seed_url" {
-  description = "Optional cloud-init NoCloud image (FAT, volume label cidata) mounted as a floppy or USB stick next to the ISO. It must end in .img: BMCs choose the device type from the extension. The seed module builds one with seed_format = \"img\" (a 1.44 MB floppy). null mounts nothing."
+  description = "Optional cloud-init NoCloud image (FAT, volume label cidata) mounted as a floppy or USB stick next to the ISO. It must end in .img: BMCs choose the device type from the extension. The seed module builds one with seed_format = \"img\" (a 1.44 MB floppy). null or \"\" mounts nothing."
   type        = string
   default     = null
 
   validation {
-    condition     = var.seed_url == null ? true : can(regex("^https?://[^/]+/.+\\.img$", var.seed_url))
-    error_message = "seed_url must be null or an http(s) URL that ends in .img."
+    condition     = var.seed_url == null ? true : var.seed_url == "" || can(regex("^https?://[^/]+/.+\\.img$", var.seed_url))
+    error_message = "seed_url must be null, empty or an http(s) URL that ends in .img."
   }
 }
 
@@ -66,12 +66,13 @@ variable "seed_slot" {
 }
 
 variable "media_url" {
-  description = "Installer ISO the BMC fetches itself. Redfish cannot pass kernel arguments, so the module does not change how the ISO boots; use the ISO as is, or one repackaged with its own GRUB arguments."
+  description = "Installer ISO the BMC fetches itself. null or \"\" mounts no ISO: the host is still restarted, with the seed image when seed_url is set. A file path is not accepted. Redfish cannot pass kernel arguments, so the module does not change how the ISO boots; use the ISO as is, or one repackaged with its own GRUB arguments."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("^https?://[^/]+/.+", var.media_url))
-    error_message = "media_url must be an http(s) URL that includes a path, such as http://seed.lan/installer.iso."
+    condition     = var.media_url == null ? true : var.media_url == "" || can(regex("^https?://[^/]+/.+", var.media_url))
+    error_message = "media_url must be null, empty or an http(s) URL that includes a path, such as http://seed.lan/installer.iso."
   }
 }
 

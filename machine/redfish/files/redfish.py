@@ -9,9 +9,9 @@
 
 Commands (configuration comes from REDFISH_* environment variables):
   discover  print systems and CD/DVD-capable virtual media slots as JSON
-  install   mount MEDIA_URL (and SEED_URL as floppy/USB when set), never touch the boot
-            order, restart the host, wait for power on. A host that is already on is left alone,
-            unless REDFISH_POWER_OFF is "true": then it is forced off first
+  install   mount MEDIA_URL as CD and SEED_URL as floppy/USB (each only when set), never
+            touch the boot order, restart the host, wait for power on. A host that is already on
+            is left alone, unless REDFISH_POWER_OFF is "true": then it is forced off first
   wait      wait for the install to finish: a POST to REDFISH_PHONE_HOME (cloud-init phone_home),
             else TCP 22 on REDFISH_WAIT_HOST; no-op when neither is set. A timeout fails the run
             when this apply mounted media (the install never finished) and is only a warning
@@ -482,15 +482,18 @@ def cmd_install() -> int:
             eject(client, path, slot)
     # This run decides again what is mounted.
     mounted_marker().unlink(missing_ok=True)
-    slots = media_slots(client, system)
-    # Pick both slots before any write, so a missing floppy slot fails before media is ejected.
-    iso_path, iso_slot = pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES)
+    media_url = env.get("MEDIA_URL", "")
     seed_url = env.get("SEED_URL", "")
-    seed = None
+    # With nothing to mount the host is only restarted, so virtual media is not needed.
+    slots = media_slots(client, system) if media_url or seed_url else []
+    # Pick both slots before any write, so a missing floppy slot fails before media is ejected.
+    mounts = []
+    if media_url:
+        mounts.append((*pick_slot(slots, env.get("MEDIA_SLOT", ""), CD_TYPES), media_url))
     if seed_url:
-        seed = pick_slot(
-            slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, frozenset({iso_path})
-        )
+        taken = frozenset(path for path, _, _ in mounts)
+        seed = pick_slot(slots, env.get("SEED_SLOT", ""), FLOPPY_TYPES, taken)
+        mounts.append((*seed, seed_url))
     if powered_on:
         LOG.warning("host is on and power_off_before_install is set: powering it off")
         action = system.get("Actions", {}).get(RESET, {})
@@ -521,11 +524,11 @@ def cmd_install() -> int:
         system = client.call("GET", system_path)
     # The slots are recorded as each mount succeeds, so that a failure halfway still lets
     # eject empty exactly what was mounted, not whatever is free by then.
-    mount(client, iso_path, iso_slot, env["MEDIA_URL"])
-    mounted_marker().write_text(json.dumps([iso_path]), encoding="utf-8")
-    if seed:
-        mount(client, *seed, seed_url)
-        mounted_marker().write_text(json.dumps([iso_path, seed[0]]), encoding="utf-8")
+    mounted: list[str] = []
+    for path, slot, url in mounts:
+        mount(client, path, slot, url)
+        mounted.append(path)
+        mounted_marker().write_text(json.dumps(mounted), encoding="utf-8")
     restart(
         client, system_path, system, env.get("REDFISH_RESET", "ForceRestart"), timeout
     )
@@ -675,7 +678,7 @@ def cmd_wait() -> int:
             return 1
         # A host that was already installed never sends the signal.
         LOG.warning(
-            "%s; assuming the host is already installed, leaving its media mounted", err
+            "%s; this apply mounted no media, so this is not a failure", err
         )
     return 0
 

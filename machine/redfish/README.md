@@ -51,7 +51,7 @@ module "instance" {
 | `password`                 | `string` | -                | Yes      | Password of the BMC account. Passed to the helper through the environment only. Sensitive.                                                                       |
 | `seed_url`                 | `string` | `null`           | No       | Optional cloud-init NoCloud image (FAT, volume label cidata) mounted as a floppy or USB stick next to the ISO.                                                   |
 | `seed_slot`                | `string` | `null`           | No       | VirtualMedia member Id for the seed image. null picks the first empty Floppy slot, then the first empty USBStick slot (an occupied one only when none is empty). |
-| `media_url`                | `string` | -                | Yes      | Installer ISO the BMC fetches itself.                                                                                                                            |
+| `media_url`                | `string` | `null`           | No       | Installer ISO the BMC fetches itself. `null` or `""` mounts no ISO.                                                                                              |
 | `media_slot`               | `string` | `null`           | No       | VirtualMedia member Id. null picks the first slot that supports CD or DVD.                                                                                       |
 | `reinstall_token`          | `string` | `"1"`            | No       | Changing it runs the install again on the next apply, and nothing else does.                                                                                     |
 | `system_id`                | `string` | `null`           | No       | Redfish system Id or Name (for example the libvirt domain name). null uses the only system and fails if there are several.                                       |
@@ -84,6 +84,7 @@ module "instance" {
 - Run the helper's tests with `uv run python -m unittest discover -s machine/redfish/files`.
 - Set `phone_home_url` or `wait_for_host`, never both. A precondition rejects both, because the module does not race two signals.
 - The BMC fetches `media_url` and `seed_url` itself, so both must be reachable from the BMC, not only from your workstation. Serve them over HTTP.
+- `media_url` and `seed_url` take `http(s)` URLs, not file paths. Without `media_url` the module restarts the host with only the seed image, if any. With neither, it mounts nothing and only restarts the host, so a missing install-finished signal is a warning, not a failure.
 - Build `seed_url`'s image with the seed module: `seed_format = "img"` writes `seed.img`, a 1.44 MB FAT12 floppy that iLO and other BMCs mount, and its `seed_path` output is the file to serve. The ISO that `seed_format = "iso"` writes is not a floppy and cannot be mounted this way.
 - `phone_home_url` is an `http://host:port/path` URL on an address the installed host can reach. The module listens there while it waits.
 - Run `uv run --script machine/redfish/files/redfish.py discover` with `REDFISH_URL`, `REDFISH_USERNAME` and `REDFISH_PASSWORD` set (and `REDFISH_INSECURE=true` for a self-signed BMC) to list systems and virtual media slots when you need `system_id`, `media_slot` or `seed_slot`.

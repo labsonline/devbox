@@ -99,6 +99,12 @@ module "machine" {
 
 Serve `seed.img` next to the ISO. How the installer finds its seed depends on your ISO: bake the seed into the ISO, mount it with `seed_url`, or serve the files in the seed's `output_dir` over HTTP and point the installer at them.
 
+### Without an installer ISO
+
+`media_url` is optional. Leave it unset, or empty as in `TF_VAR_media_url=`, to mount no ISO: the module still mounts `seed_url` when set, restarts the host and waits for the signal. With neither URL it only restarts the host, and a missing signal is a warning. Both take `http(s)` URLs; a file path such as `/var/lib/libvirt/boot/seed.iso` is rejected.
+
+Examples that build a URL as `"${var.media_url}/ubuntu.iso"` need `var.media_url` to be set.
+
 ### Waiting by SSH
 
 For a host without cloud-init, or with a static address, wait for TCP port 22 instead of a phone-home. Set one signal, never both:

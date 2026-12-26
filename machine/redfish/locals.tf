@@ -19,7 +19,7 @@ locals {
     REDFISH_EJECT               = tostring(var.eject_after_install)
     REDFISH_POWER_OFF           = tostring(var.power_off_before_install)
     REDFISH_SCRIPT              = local.script
-    MEDIA_URL                   = var.media_url
+    MEDIA_URL                   = var.media_url == null ? "" : var.media_url
     MEDIA_SLOT                  = var.media_slot == null ? "" : var.media_slot
     SEED_URL                    = var.seed_url == null ? "" : var.seed_url
     SEED_SLOT                   = var.seed_slot == null ? "" : var.seed_slot
