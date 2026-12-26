@@ -23,13 +23,24 @@ variable "output_dir" {
 }
 
 variable "seed_dir" {
-  description = "Directory that receives seed.iso or seed.img. null puts it in the parent of output_dir, so serving output_dir does not publish the seed. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
+  description = "Directory that receives the built seed (<seed_name>.iso or <seed_name>.img). null puts it in the parent of output_dir, so serving output_dir does not publish the seed. user-data still holds the rescue hash and the SSH keys, so serve it only on a network you trust."
   type        = string
   default     = null
 
   validation {
     condition     = var.seed_dir == null ? true : trimspace(var.seed_dir) != ""
     error_message = "seed_dir must be a directory path, or null for the default."
+  }
+}
+
+variable "seed_name" {
+  description = "File name of the built seed without its extension, which follows seed_format: <seed_name>.iso or <seed_name>.img."
+  type        = string
+  default     = "seed"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*$", var.seed_name))
+    error_message = "seed_name must be a file name of letters, digits, . _ and -, starting with a letter or digit."
   }
 }
 
@@ -372,9 +383,9 @@ variable "keyboard_layout" {
 
 variable "seed_format" {
   description = <<-EOT
-    Also build the seed as one file (volume label cidata) in seed_dir: iso (seed.iso, ISO 9660) or img (seed.img, a 1.44 MB FAT12 floppy). null builds nothing.
-      - iso: seed.iso, an ISO 9660 image for a VM or virtual CD. Needs xorriso, mkisofs, genisoimage or hdiutil.
-      - img: seed.img, a 1.44 MB FAT12 floppy image for a BMC's virtual floppy (for example iLO). Needs mformat and
+    Also build the seed as one file (volume label cidata) in seed_dir: iso (<seed_name>.iso, ISO 9660) or img (<seed_name>.img, a 1.44 MB FAT12 floppy). null builds nothing.
+      - iso: an ISO 9660 image for a VM or virtual CD. Needs xorriso, mkisofs, genisoimage or hdiutil.
+      - img: a 1.44 MB FAT12 floppy image for a BMC's virtual floppy (for example iLO). Needs mformat and
         mcopy from mtools, or hdiutil on macOS. The build fails when user-data, meta-data and network-config
         do not fit in 1440 KiB.
   EOT

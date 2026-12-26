@@ -49,7 +49,7 @@ module "machine" {
 }
 ```
 
-Create the hash once with `openssl passwd -6`, and keep it in `.env`. `phone_home_url` is where the finished host announces itself, so [`machine/redfish`](usage-redfish.md) knows the install is over. Without `seed_format` the module writes only the three files. `seed_format = "iso"` also builds `seed.iso` (volume label `cidata`) and `seed_format = "img"` builds `seed.img`, a 1.44 MB FAT12 floppy image for a BMC's virtual floppy such as iLO. Either file goes to `seed_dir`, by default one directory above `output_dir`, so serving `output_dir` over HTTP never publishes it. `iso` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil`. `img` needs `mformat` and `mcopy` from mtools (`brew install mtools`), or `hdiutil` on macOS, and the build fails when the files do not fit in 1440 KiB.
+Create the hash once with `openssl passwd -6`, and keep it in `.env`. `phone_home_url` is where the finished host announces itself, so [`machine/redfish`](usage-redfish.md) knows the install is over. Without `seed_format` the module writes only the three files. `seed_format = "iso"` also builds `seed.iso` (volume label `cidata`) and `seed_format = "img"` builds `seed.img`, a 1.44 MB FAT12 floppy image for a BMC's virtual floppy such as iLO. `seed_name` replaces the `seed` part of either name, for example `seed_name = "node-01"` gives `node-01.img`. Either file goes to `seed_dir`, by default one directory above `output_dir`, so serving `output_dir` over HTTP never publishes it. `iso` needs `xorriso`, `mkisofs`, `genisoimage` or `hdiutil`. `img` needs `mformat` and `mcopy` from mtools (`brew install mtools`), or `hdiutil` on macOS, and the build fails when the files do not fit in 1440 KiB.
 
 Apply it:
 
@@ -134,7 +134,7 @@ Beyond the install, the seed creates the admin user with your SSH keys, turns SS
 | `user_data_path`      | The written `user-data`                                                                 |
 | `meta_data_path`      | The written `meta-data`                                                                 |
 | `network_config_path` | The written `network-config`, or `null`                                                 |
-| `seed_path`           | `seed.iso` or `seed.img`, or `null`; attach the ISO to a VM, or serve either to the BMC |
+| `seed_path`           | `<seed_name>.iso` or `.img`, or `null`; attach the ISO to a VM, or serve either to the BMC |
 | `instance_id`         | Changes when the seed changes; use it as a trigger                                      |
 
 > [!CAUTION]

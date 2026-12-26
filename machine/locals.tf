@@ -405,5 +405,5 @@ locals {
     hostname    = var.hostname
   })
 
-  seed_path = var.seed_format == null ? null : "${coalesce(var.seed_dir, "${var.output_dir}/..")}/seed.${var.seed_format}"
+  seed_path = var.seed_format == null ? null : "${coalesce(var.seed_dir, "${var.output_dir}/..")}/${var.seed_name}.${var.seed_format}"
 }
