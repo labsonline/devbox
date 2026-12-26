@@ -52,6 +52,18 @@ The module writes PEM files to `output_dir`: `ca-bundle.pem` (the intermediate f
 
 Trust the CA on your workstation to open the services without warnings. The [runbook](runbook.md#trust-the-ca) has the macOS and Linux commands, a warning about what the trust covers, and the removal steps.
 
+### Signing an external CA
+
+To chain a CA whose key lives elsewhere to the sandbox root, pass its certificate request in `csrs`:
+
+```hcl
+csrs = {
+  issuing = { csr_pem = file("${path.root}/issuing.csr") }
+}
+```
+
+The module writes `issuing.pem` and `issuing-chain.pem` (the certificate followed by the root) to `output_dir`, and returns both in the `csr_certificates` output. The certificate is valid for two years and renews on the first apply in its last year. It may issue leaves but no further CAs unless you raise `max_path_length`. The [module README](../pki/certs/README.md#signing-an-external-ca) lists the fields.
+
 ### Post-quantum chain
 
 Set `mldsa_enabled = true` to also issue an ML-DSA chain with OpenSSL 3.5 or later, written to `<output_dir>/mldsa`. It is separate from the RSA chain.

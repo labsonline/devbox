@@ -62,6 +62,55 @@ variable "leaves" {
   }
 }
 
+variable "csrs" {
+  description = "External CA certificate signing requests to sign with the root CA, by name. The name is the file name stem of <name>.pem and <name>-chain.pem. Each result is a CA certificate."
+  type = map(object({
+    csr_pem               = string
+    validity_period_hours = optional(number, 17520)
+    early_renewal_hours   = optional(number, 8760)
+    max_path_length       = optional(number, 0)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.csrs) : can(regex("^[A-Za-z0-9_-]+$", name))])
+    error_message = "csrs names may contain only letters, digits, _ and -"
+  }
+
+  validation {
+    condition = alltrue([
+      for name in keys(var.csrs) :
+      !contains(["ca", "ca-bundle", "intermediate", "intermediate-full", "root"], lower(name)) &&
+      !endswith(lower(name), "-key") && !endswith(lower(name), "-chain")
+    ])
+    error_message = "csrs names must not be ca, ca-bundle, intermediate, intermediate-full or root, or end in -key or -chain (in any case)"
+  }
+
+  validation {
+    condition     = length(distinct([for name in keys(var.csrs) : lower(name)])) == length(var.csrs)
+    error_message = "csrs names must differ by more than case"
+  }
+
+  validation {
+    condition     = alltrue([for c in var.csrs : can(regex("^\\s*-----BEGIN (NEW )?CERTIFICATE REQUEST-----", c.csr_pem))])
+    error_message = "csr_pem must be a PEM certificate request"
+  }
+
+  validation {
+    condition = alltrue([
+      for c in var.csrs :
+      c.validity_period_hours >= 1 && c.validity_period_hours <= 43800 &&
+      c.early_renewal_hours >= 0 && c.early_renewal_hours < c.validity_period_hours
+    ])
+    error_message = "validity_period_hours must be 1 to 43800 (the life of the root), and early_renewal_hours 0 or more and below it"
+  }
+
+  validation {
+    condition     = alltrue([for c in var.csrs : c.max_path_length >= 0 && floor(c.max_path_length) == c.max_path_length])
+    error_message = "max_path_length must be a whole number, 0 or more"
+  }
+}
+
 variable "output_dir" {
   description = "Where PEM files are written. Keep it out of git."
   type        = string

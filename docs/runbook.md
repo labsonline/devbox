@@ -201,10 +201,10 @@ The seeded zone holds only the name server record, so create `kms` and `vpn` her
 
 ### A CA held in the KMS
 
-`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian with Terraform, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA created below is a standalone CA: chaining it up to that trust anchor is the part that is not verified.
+`pki/certs` keeps its CA keys in the Terraform state. When you want an issuing CA whose private key never leaves the KMS, create one in Cosmian with Terraform, and issue new certificates from it. The `pki/certs` CA stays the trust anchor of the sandbox: it is the `ca_bundle` that Cosmian, Traefik and the machines already trust, and a KMS-held CA created below is a standalone CA. `pki/certs` can sign an external CA's certificate request with its root ([`csrs`](usage-certs.md#signing-an-external-ca)), but getting such a request for a KMS-held key is the part that is not verified.
 
 > [!NOTE]
-> `ondemand/ca` passes `terraform validate` and `terraform plan` but was not applied against a live KMS in this repository's test environment. It follows Cosmian's [PKI documentation](https://docs.cosmian.com/key_management_system/use_cases/pki.html) and the `cosmian/kms` provider 0.1.1. Cosmian's page shows a CA created in the KMS and certificates issued from it. It does not show a certificate request that an external CA signs, so the KMS cannot be an intermediate under the `pki/certs` CA this way.
+> `ondemand/ca` passes `terraform validate` and `terraform plan` but was not applied against a live KMS in this repository's test environment. It follows Cosmian's [PKI documentation](https://docs.cosmian.com/key_management_system/use_cases/pki.html) and the `cosmian/kms` provider 0.1.1. Cosmian's page shows a CA created in the KMS and certificates issued from it. It does not show a certificate request that an external CA signs, so this repository cannot say how to make the KMS an intermediate under the `pki/certs` CA.
 
 Create the root from the [key management guide](usage-kms.md#an-issuing-ca) and apply it. That makes an EC P-256 key pair in the KMS, activates it, and issues a self-signed CA certificate valid for five years. The CA key pair and certificate have `prevent_destroy`:
 
