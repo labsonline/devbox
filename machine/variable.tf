@@ -110,7 +110,7 @@ variable "reset_partition" {
 }
 
 variable "data_disk" {
-  description = "Autoinstall only: a second disk claimed for the openebs-vg volume group. It is wiped (wipefs --all) during the install. Must differ from install_disk. null skips it."
+  description = "A second disk for the openebs-vg volume group. In autoinstall mode it is wiped (wipefs --all) during the install and must differ from install_disk. In cloud-init mode it is claimed on first boot only when blank, and never wiped: a disk that holds anything is left alone and cloud-init reports an error. null skips it."
   type        = string
   default     = null
 

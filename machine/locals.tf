@@ -10,10 +10,14 @@ locals {
   is_autoinstall = var.mode == "autoinstall"
   fqdn           = "${var.hostname}.${var.domain}"
 
+  # Autoinstall claims data_disk itself (late-commands); cloud-init does it on first boot.
+  claim_disks = !local.is_autoinstall && var.data_disk != null ? [var.data_disk] : []
+
   packages = distinct(concat(
     var.packages,
     var.install_docker ? ["docker-ce", "docker-ce-cli", "containerd.io"] : [],
     var.extra_packages,
+    [for d in local.claim_disks : "lvm2"],
   ))
 
   docker_apt = {
@@ -336,6 +340,14 @@ locals {
     users    = [local.rescue_user, local.admin_user]
     packages = local.packages
     apt      = var.install_docker ? local.docker_apt : null
+    write_files = concat(local.write_files, [for d in local.claim_disks : {
+      path        = "/usr/local/sbin/claim-data-disk"
+      permissions = "0755"
+      owner       = "root"
+      content     = file("${path.module}/files/claim-data-disk.sh")
+    }])
+    # Last on purpose: runcmd reports the status of its last command, so a refused disk shows.
+    runcmd = concat(local.runcmd, [for d in local.claim_disks : ["/usr/local/sbin/claim-data-disk", d]])
   }) : k => v if v != null }
 
   autoinstall_doc = {
@@ -368,7 +380,8 @@ locals {
       # wipefs clears an old signature that would make pvcreate prompt, which a
       # non-interactive install cannot answer. The disk is claimed on purpose. The first command
       # refuses a data_disk that is another name (a by-id link, say) for the install disk.
-      "late-commands" = var.data_disk == null ? [] : [
+      # Built in both modes, so it must not read install_disk (null) in cloud-init mode.
+      "late-commands" = !local.is_autoinstall || var.data_disk == null ? [] : [
         "test \"$(readlink -f '${var.install_disk}')\" != \"$(readlink -f '${var.data_disk}')\"",
         "wipefs --all --force '${var.data_disk}'",
         "pvcreate --yes '${var.data_disk}'",

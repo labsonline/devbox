@@ -6,7 +6,7 @@
 
 ## Description
 
-Renders the install seed for an Ubuntu host: `user-data`, `meta-data` and, when you describe the network, `network-config`, plus an optional `seed.iso` or floppy image `seed.img` with the volume label `cidata`. In `autoinstall` mode the output is a Subiquity autoinstall file for a bare-metal or installer-ISO install, with disk layout, reset partition and optional second data disk. In `cloud-init` mode it is plain cloud-config for a cloud image.
+Renders the install seed for an Ubuntu host: `user-data`, `meta-data` and, when you describe the network, `network-config`, plus an optional `seed.iso` or floppy image `seed.img` with the volume label `cidata`. In `autoinstall` mode the output is a Subiquity autoinstall file for a bare-metal or installer-ISO install, with disk layout and reset partition. In `cloud-init` mode it is plain cloud-config for a cloud image. Both modes take an optional second data disk.
 
 The seed also hardens and prepares the host. It creates an admin user with your SSH keys, locks the `ubuntu` and `rescue` accounts out of SSH, installs your CA certificates, writes sysctls, DNS, NTP and `systemd` manager settings, and can install Docker, trust an SSH user CA and send a phone-home when the first boot finishes. Pair it with [`machine/redfish`](redfish/README.md) to boot a host from the seed.
 
@@ -60,7 +60,7 @@ network_devices = {
 | `install_disk`         | `string`       | `null`         | No       | Autoinstall only: target disk, for example /dev/nvme0n1.                                                                                                              |
 | `storage_layout`       | `string`       | `"direct"`     | No       | Autoinstall only: "direct" (plain partitions), "lvm" (adds sizing-policy all) or "zfs" (ZFS on root, Subiquity's zfs layout).                                         |
 | `reset_partition`      | `string`       | `"8G"`         | No       | Autoinstall only: size of the reset partition.                                                                                                                        |
-| `data_disk`            | `string`       | `null`         | No       | Autoinstall only: a second disk claimed for the openebs-vg volume group. It is wiped (wipefs --all) during the install. Must differ from install_disk. null skips it. |
+| `data_disk`            | `string`       | `null`         | No       | A second disk for the openebs-vg volume group. autoinstall wipes it; cloud-init claims it only when blank.                                                            |
 | `kernel_flavor`        | `string`       | `null`         | No       | Autoinstall only: for example "hwe". null keeps the default kernel.                                                                                                   |
 | `ca_certificates`      | `map(string)`  | `{}`           | No       | Name to PEM. Each is installed as /usr/local/share/ca-certificates/<name>.crt. Empty skips the files and update-ca-certificates.                                      |
 | `packages`             | `list(string)` | see code       | No       | Packages installed at first boot.                                                                                                                                     |
@@ -116,4 +116,5 @@ network_devices = {
 - If you run Terraform with `sudo`, give the output directory back to your own user afterwards with `chown -R`, so you can serve and clean it.
 - Password logins over SSH are off (`ssh_pwauth: false` and `PasswordAuthentication no`), `ubuntu` and `rescue` are denied, and sshd restarts on first boot to read the drop-ins. The `rescue` account only works on the console.
 - `sysctls` is empty by default. A host that runs `service/bind` with `network_mode = "host"` needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up.
-- `data_disk` is wiped (`wipefs --all`, `pvcreate --yes`) during the install, so double-check the device path. It must differ from `install_disk`.
+- In `autoinstall` mode `data_disk` is wiped (`wipefs --all`, `pvcreate --yes`) during the install, so double-check the device path. It must differ from `install_disk`.
+- In `cloud-init` mode `data_disk` is claimed on first boot by `/usr/local/sbin/claim-data-disk`, which never wipes. It does nothing when `openebs-vg` already exists, and it refuses a disk that holds a filesystem, partition table, volume or partitions, which `cloud-init status` then reports as an error. Device names can change between boots, so prefer a `/dev/disk/by-id/` path.

@@ -62,13 +62,19 @@ ls ../cidata   # user-data  meta-data  network-config (when configured)
 
 ## Storage
 
-In `autoinstall` mode, `install_disk` is the target disk. `storage_layout` is `direct` (plain partitions, the default), `lvm` or `zfs`, and `reset_partition` (default `8G`) sizes a recovery partition. A second disk for OpenEBS volumes goes in `data_disk`, which claims it as the `openebs-vg` volume group. `kernel_flavor = "hwe"` selects the hardware-enablement kernel.
+In `autoinstall` mode, `install_disk` is the target disk. `storage_layout` is `direct` (plain partitions, the default), `lvm` or `zfs`, and `reset_partition` (default `8G`) sizes a recovery partition. A second disk for OpenEBS volumes goes in `data_disk`, which the install wipes and claims as the `openebs-vg` volume group. `kernel_flavor = "hwe"` selects the hardware-enablement kernel.
 
 ```hcl
 install_disk   = "/dev/nvme0n1"
 data_disk      = "/dev/nvme1n1"
 storage_layout = "lvm"
 kernel_flavor  = "hwe"
+```
+
+In `cloud-init` mode `data_disk` works too, without wiping: the first boot creates `openebs-vg` only on a blank disk, and leaves the disk alone when the volume group already exists. A disk that holds anything else is refused, and `cloud-init status` reports an error.
+
+```hcl
+data_disk = "/dev/vdb"
 ```
 
 ## Network
@@ -119,7 +125,7 @@ For a VM on a Mac, `media_host` mounts the hypervisor's host share on `/media/ho
 
 ## What the seed does
 
-Beyond the install, the seed creates the admin user with your SSH keys, turns SSH password logins off, locks `ubuntu` and `rescue` out of SSH (the `rescue` account works on the console only), restarts sshd on the first boot, and sets the timezone, locale and keyboard. `sysctls` is empty by default: a host that runs BIND in host network mode needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up. `data_disk` is wiped during the install, so check the device path.
+Beyond the install, the seed creates the admin user with your SSH keys, turns SSH password logins off, locks `ubuntu` and `rescue` out of SSH (the `rescue` account works on the console only), restarts sshd on the first boot, and sets the timezone, locale and keyboard. `sysctls` is empty by default: a host that runs BIND in host network mode needs `{ "net.ipv4.ip_unprivileged_port_start" = "53" }`, which lets every unprivileged user bind ports 53 and up. In `autoinstall` mode `data_disk` is wiped during the install, so check the device path.
 
 ## Outputs
 
