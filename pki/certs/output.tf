@@ -15,11 +15,23 @@ output "certificates" {
   sensitive = true
 }
 
+output "csr_certificates" {
+  description = "Signed external CA certificates by csrs name: cert, and chain (cert followed by the root)."
+  value = {
+    for k, v in tls_locally_signed_cert.csr : k => {
+      cert  = v.cert_pem
+      chain = local.csr_chains[k]
+    }
+  }
+}
+
 output "files" {
   value = {
-    ca    = local_file.ca.filename
-    certs = { for k, v in local_file.cert : k => v.filename }
-    keys  = { for k, v in local_sensitive_file.key : k => v.filename }
+    ca         = local_file.ca.filename
+    certs      = { for k, v in local_file.cert : k => v.filename }
+    keys       = { for k, v in local_sensitive_file.key : k => v.filename }
+    csrs       = { for k, v in local_file.csr_cert : k => v.filename }
+    csr_chains = { for k, v in local_file.csr_chain : k => v.filename }
   }
 }
 

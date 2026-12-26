@@ -62,6 +62,21 @@ resource "tls_locally_signed_cert" "leaf" {
   allowed_uses          = ["digital_signature", "key_encipherment", "${each.value.usage}_auth"]
 }
 
+# External CAs, for example one whose key stays in a KMS. Signed by the root, beside
+# the intermediate.
+resource "tls_locally_signed_cert" "csr" {
+  for_each              = var.csrs
+  cert_request_pem      = each.value.csr_pem
+  ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
+  ca_cert_pem           = tls_self_signed_cert.root.cert_pem
+  is_ca_certificate     = true
+  max_path_length       = each.value.max_path_length
+  set_subject_key_id    = true
+  validity_period_hours = each.value.validity_period_hours
+  early_renewal_hours   = each.value.early_renewal_hours
+  allowed_uses          = local.ca_uses
+}
+
 resource "local_file" "ca" {
   filename        = "${var.output_dir}/ca-bundle.pem"
   content         = local.ca_bundle
@@ -84,4 +99,33 @@ resource "local_sensitive_file" "key" {
   content              = tls_private_key.this[each.key].private_key_pem
   file_permission      = "0600"
   directory_permission = "0700"
+}
+
+resource "local_file" "csr_cert" {
+  for_each             = var.csrs
+  filename             = "${var.output_dir}/${each.key}.pem"
+  content              = tls_locally_signed_cert.csr[each.key].cert_pem
+  file_permission      = "0644"
+  directory_permission = "0700"
+
+  lifecycle {
+    # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
+    precondition {
+      condition = length(setintersection(
+        [lower(each.key), "${lower(each.key)}-chain"],
+        [for name in keys(var.leaves) : lower(name)],
+      )) == 0
+      error_message = "The csrs name ${each.key} collides with a leaf: neither <name> nor <name>-chain may be a leaf name."
+    }
+  }
+}
+
+resource "local_file" "csr_chain" {
+  for_each             = var.csrs
+  filename             = "${var.output_dir}/${each.key}-chain.pem"
+  content              = local.csr_chains[each.key]
+  file_permission      = "0644"
+  directory_permission = "0700"
+
+  depends_on = [local_file.csr_cert] # its precondition guards this file name too
 }
