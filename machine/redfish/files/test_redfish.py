@@ -564,6 +564,29 @@ class InstallTests(MarkerBase):
         ):
             return redfish.cmd_install()
 
+    def test_without_an_iso_only_the_seed_is_mounted(self) -> None:
+        client = FakeClient("Off")
+        with mock.patch.dict(os.environ, {"MEDIA_URL": ""}):
+            self.assertEqual(self.run_install(client), 0)
+        inserts = [w[1] for w in client.writes if w[1].endswith("/Insert")]
+        self.assertEqual(inserts, [SEED_SLOT + "/Insert"])
+        recorded = json.loads(redfish.mounted_marker().read_text())
+        self.assertEqual(recorded, [SEED_SLOT])
+
+    def test_with_nothing_to_mount_the_host_is_only_started(self) -> None:
+        client = FakeClient("Off")
+        # A BMC without virtual media must not fail a run that mounts nothing.
+        del client.resources["/redfish/v1/Managers"]
+        with mock.patch.dict(os.environ, {"MEDIA_URL": "", "SEED_URL": ""}):
+            with mock.patch.object(redfish, "connect", return_value=client):
+                self.assertEqual(redfish.cmd_install(), 0)
+        self.assertEqual([w[1] for w in client.writes], [SYSTEM + "/Reset"])
+        self.assertFalse(redfish.mounted_marker().exists())
+        with mock.patch.object(
+            redfish.socket, "create_connection", side_effect=OSError
+        ):
+            self.assertEqual(redfish.cmd_wait(), 0)
+
     def test_running_host_is_left_alone(self) -> None:
         client = FakeClient("On")
         self.assertEqual(self.run_install(client), 0)
