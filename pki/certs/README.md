@@ -55,7 +55,10 @@ module "certs" {
 | `csr_pem`               | -       | PEM certificate request. Its subject becomes the certificate's subject.            |
 | `validity_period_hours` | `17520` | Lifetime, at most 43800 (the life of the root).                                    |
 | `early_renewal_hours`   | `8760`  | Reissued by the first apply within this window. Must be below the validity period. |
-| `max_path_length`       | `0`     | CA certificates that may follow this one. `0` lets it issue leaves only.           |
+| `max_path_length`       | -       | CA certificates that may follow this one, `1` or more. Unset means no limit.       |
+
+> [!WARNING]
+> A signed CA has no path length limit by default, so it can issue further CAs under this root. Sign only CAs you trust that far. A leaf-only limit (`pathlen:0`) is not available: the `tls` provider drops `0` ([issue 827](https://github.com/hashicorp/terraform-provider-tls/issues/827)), so the module rejects it.
 
 Names follow the rules for leaf names, and must also not end in `-chain`. A name, or the name plus `-chain`, must not be a leaf name.
 

@@ -63,12 +63,12 @@ variable "leaves" {
 }
 
 variable "csrs" {
-  description = "External CA certificate signing requests to sign with the root CA, by name. The name is the file name stem of <name>.pem and <name>-chain.pem. Each result is a CA certificate."
+  description = "External CA certificate signing requests to sign with the root CA, by name. The name is the file name stem of <name>.pem and <name>-chain.pem. Each result is a CA certificate. max_path_length is unset (no limit) by default; the tls provider cannot write a limit of 0."
   type = map(object({
     csr_pem               = string
     validity_period_hours = optional(number, 17520)
     early_renewal_hours   = optional(number, 8760)
-    max_path_length       = optional(number, 0)
+    max_path_length       = optional(number)
   }))
   default = {}
 
@@ -106,8 +106,9 @@ variable "csrs" {
   }
 
   validation {
-    condition     = alltrue([for c in var.csrs : c.max_path_length >= 0 && floor(c.max_path_length) == c.max_path_length])
-    error_message = "max_path_length must be a whole number, 0 or more"
+    # 0 is rejected rather than accepted and lost: the tls provider drops it (hashicorp/terraform-provider-tls#827).
+    condition     = alltrue([for c in var.csrs : c.max_path_length == null ? true : c.max_path_length >= 1 && floor(c.max_path_length) == c.max_path_length])
+    error_message = "max_path_length must be null or a whole number, 1 or more: the tls provider cannot write 0"
   }
 }
 

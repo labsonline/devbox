@@ -62,7 +62,7 @@ csrs = {
 }
 ```
 
-The module writes `issuing.pem` and `issuing-chain.pem` (the certificate followed by the root) to `output_dir`, and returns both in the `csr_certificates` output. The certificate is valid for two years and renews on the first apply in its last year. It may issue leaves but no further CAs unless you raise `max_path_length`. The [module README](../pki/certs/README.md#signing-an-external-ca) lists the fields.
+The module writes `issuing.pem` and `issuing-chain.pem` (the certificate followed by the root) to `output_dir`, and returns both in the `csr_certificates` output. The certificate is valid for two years and renews on the first apply in its last year. It has no path length limit, so it can also issue further CAs under the root: sign only a CA you trust that far. `max_path_length` sets a limit of `1` or more; the `tls` provider cannot write `0`. The [module README](../pki/certs/README.md#signing-an-external-ca) lists the fields.
 
 ### Post-quantum chain
 
