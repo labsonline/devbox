@@ -74,9 +74,9 @@ variable "deploy_nethsm" {
 }
 
 variable "nethsm_image_tag" {
-  description = "Nitrokey publishes test images only."
+  description = "Tag of the nitrokey/nethsm image; Nitrokey publishes test images only. The default is the testing build of 2026-12-09, pinned by digest."
   type        = string
-  default     = "testing-v5.1"
+  default     = "testing@sha256:bec52964ca1e33efd16296c69e68ca1b2f8dbf58b8baa8aafb751416268ded90"
 }
 
 variable "nethsm_provisioner_image_tag" {
