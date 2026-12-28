@@ -22,6 +22,10 @@ locals {
           serverName = var.kms_server_name # default "cosmian"; must be a SAN of the KMS cert
           rootCAs    = ["${local.cert_dir}/kms-ca.crt"]
         }
+        # The NetHSM test instance makes its own self-signed certificate when provisioned.
+        nethsm = {
+          insecureSkipVerify = true
+        }
       }
     }
   })

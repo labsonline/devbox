@@ -6,7 +6,7 @@
 
 ## Description
 
-Runs [Traefik](https://traefik.io/) as the sandbox's edge proxy. It terminates TLS with the wildcard certificate from [`pki/acme`](../../pki/acme/README.md), redirects HTTP to HTTPS, and passes the Cosmian KMS ports through: mTLS on 9998, KMIP on 5696 and the authentication server on 8443. A server transport trusts the KMS CA, so Traefik can verify the KMS server certificate. Long-lived gRPC streams have their timeouts disabled.
+Runs [Traefik](https://traefik.io/) as the sandbox's edge proxy. It terminates TLS with the wildcard certificate from [`pki/acme`](../../pki/acme/README.md), redirects HTTP to HTTPS, and passes the Cosmian KMS ports through: mTLS on 9998, KMIP on 5696 and the authentication server on 8443. A server transport trusts the KMS CA, so Traefik can verify the KMS server certificate. With Cosmian's `expose_nethsm`, it also terminates TLS for `nethsm.<domain_name>` and forwards to the NetHSM test instance, whose self-signed certificate it does not verify. Long-lived gRPC streams have their timeouts disabled.
 
 On the `docker` backend Traefik discovers services from container labels through the Docker socket. Apple's `container` has no Docker socket, so on the `apple` backend the same labels arrive through `routes`, and Traefik reads them from its file provider.
 
@@ -38,8 +38,8 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 | ------------------- | ------------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `docker_gid`        | `string`      | `null`        | No       | Numeric id of the group that owns the Docker socket on the host (stat -c %g /var/run/docker.sock).                                                                   |
 | `image_tag`         | `string`      | see code      | No       | Tag of the traefik image, pinned to the index digest (tag@sha256:...). The default is v3.6.25.                                                                       |
-| `domain_name`       | `string`      | -             | Yes      | Base domain. Routes are `kms.<domain_name>` and `vpn.<domain_name>`.                                                                                                 |
-| `certificate`       | `object`      | -             | Yes      | Wildcard certificate and key, the `certificate` output of `pki/acme`. It must cover `kms.<domain_name>` and `vpn.<domain_name>`. Sensitive.                          |
+| `domain_name`       | `string`      | -             | Yes      | Base domain. Routes are `kms.<domain_name>`, `vpn.<domain_name>` and, when exposed, `nethsm.<domain_name>`.                                                                                                 |
+| `certificate`       | `object`      | -             | Yes      | Wildcard certificate and key, the `certificate` output of `pki/acme`. It must cover `kms.<domain_name>` and `vpn.<domain_name>`, and `nethsm.<domain_name>` when the NetHSM is exposed. Sensitive.                          |
 | `kms_network`       | `string`      | -             | Yes      | Name of the network Cosmian is on (its network_name output).                                                                                                         |
 | `kms_ca`            | `string`      | -             | Yes      | PEM of the CA that signed Cosmian's server certificate.                                                                                                              |
 | `kms_server_name`   | `string`      | `"cosmian"`   | No       | A SAN of Cosmian's server certificate.                                                                                                                               |

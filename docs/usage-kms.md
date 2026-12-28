@@ -60,6 +60,28 @@ module "nethsm" {
 }
 ```
 
+To reach the test instance through Traefik, add `expose_nethsm` and `domain_name` to that module, and run Traefik on its network:
+
+```hcl
+  # In module "nethsm":
+  expose_nethsm = true
+  domain_name   = "sandbox.example.com"
+```
+
+```hcl
+module "traefik" {
+  source = "git::https://github.com/labsonline/devbox.git//service/traefik?ref=main"
+
+  domain_name = "sandbox.example.com"
+  certificate = module.acme.certificate # must cover nethsm.<domain_name>
+  kms_ca      = module.certs.ca_bundle  # required, unused without the KMS
+  kms_network = module.nethsm.network_name
+  docker_gid  = "0" # Docker Desktop; on Linux: stat -c %g /var/run/docker.sock
+}
+```
+
+On the Apple backend, set `container_backend = "apple"` on both modules, leave out `docker_gid`, and pass `routes = module.nethsm.traefik_routes`. The instance is then on `https://nethsm.sandbox.example.com`. This puts its admin API on your network, protected only by the NetHSM passphrases.
+
 The `nethsm` output then gives the `address` that containers on the Cosmian network use, and the `host_address` for the Docker host. BIND (`dnssec_hsm`) and NetBird (`nethsm`) are not on the Cosmian network, so `address` (`nethsm:8443`) does not resolve from them: give them the host-reachable form, `host.docker.internal:<nethsm_port>`. Do not pass `host_address`: it is `127.0.0.1:<port>`, which is the other container's own loopback. The test instance publishes on the Docker host's loopback only, which Docker Desktop reaches through `host.docker.internal`; on a Linux host, BIND in its default host network mode can use `host_address`, and anything else needs a real NetHSM.
 
 > [!WARNING]

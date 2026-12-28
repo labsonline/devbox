@@ -90,6 +90,13 @@ variable "nethsm_port" {
   default     = 8444
 }
 
+variable "expose_nethsm" {
+  description = "Route nethsm.<domain_name> through Traefik to the test instance, which puts its admin API on Traefik's HTTPS port, published on every interface. Needs deploy_nethsm and domain_name."
+  type        = bool
+  nullable    = false
+  default     = false
+}
+
 variable "nethsm" {
   description = <<-EOT
     NetHSM connection and credentials. Required for hsm_backend nethsm and deploy_nethsm.
@@ -137,7 +144,7 @@ variable "nethsm" {
 }
 
 variable "domain_name" {
-  description = "Set to route kms.<domain> through Traefik."
+  description = "Set to route kms.<domain> through Traefik, and nethsm.<domain> with expose_nethsm."
   type        = string
   default     = null
 }

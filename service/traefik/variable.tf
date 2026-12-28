@@ -20,7 +20,7 @@ variable "image_tag" {
 }
 
 variable "domain_name" {
-  description = "Base domain: Traefik serves vpn.<domain_name> (NetBird) and kms.<domain_name> (Cosmian)."
+  description = "Base domain: Traefik serves vpn.<domain_name> (NetBird), kms.<domain_name> (Cosmian) and nethsm.<domain_name> (the NetHSM test instance, when exposed)."
   type        = string
   nullable    = false
 
@@ -31,7 +31,7 @@ variable "domain_name" {
 }
 
 variable "certificate" {
-  description = "Covers vpn. and kms.<domain_name>; pki/acme's certificate output."
+  description = "Covers vpn. and kms.<domain_name>, and nethsm.<domain_name> when the NetHSM is exposed; pki/acme's certificate output."
   type        = object({ cert = string, key = string })
   nullable    = false
   sensitive   = true

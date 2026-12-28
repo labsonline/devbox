@@ -29,6 +29,10 @@ resource "terraform_data" "checks" {
       error_message = "deploy_nethsm needs nethsm.administrator_passphrase and nethsm.unlock_passphrase, and the operator user is named operator."
     }
     precondition {
+      condition     = !var.expose_nethsm || (local.deploy_nethsm && var.domain_name != null)
+      error_message = "expose_nethsm needs deploy_nethsm and domain_name."
+    }
+    precondition {
       condition     = local.kms || local.deploy_nethsm
       error_message = "Nothing to deploy: set kms_enabled or deploy_nethsm."
     }
@@ -257,6 +261,7 @@ module "nethsm" {
   networks       = [{ name = local.network, aliases = ["nethsm"] }]
   ports          = [{ internal = 8443, external = var.nethsm_port, ip = "127.0.0.1" }]
   volumes        = [{ volume_name = module.nethsm_volume[0].name, container_path = "/data" }]
+  labels         = local.nethsm_labels
 
   log_driver = "json-file"
   log_opts   = { "max-size" = "500m", "max-file" = "2" }

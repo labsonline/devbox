@@ -95,6 +95,20 @@ locals {
     "traefik.http.services.cosmian.loadbalancer.serverstransport" = "cosmian@file"
   }
 
+  # Port 443: the NetHSM test instance, TLS terminated by Traefik. Its own certificate is
+  # self-signed, so the nethsm@file transport does not verify it.
+  nethsm_exposed = var.expose_nethsm && local.deploy_nethsm && var.domain_name != null
+  nethsm_labels = local.nethsm_exposed ? {
+    "traefik.enable"                                             = "true"
+    "traefik.docker.network"                                     = local.network
+    "traefik.http.routers.nethsm.rule"                           = "Host(`nethsm.${var.domain_name}`)"
+    "traefik.http.routers.nethsm.entrypoints"                    = "websecure"
+    "traefik.http.routers.nethsm.tls"                            = "true"
+    "traefik.http.services.nethsm.loadbalancer.server.port"      = "8443"
+    "traefik.http.services.nethsm.loadbalancer.server.scheme"    = "https"
+    "traefik.http.services.nethsm.loadbalancer.serverstransport" = "nethsm@file"
+  } : {}
+
   traefik_labels = merge(local.tcp_labels["cosmian-mtls"], local.tcp_labels["cosmian-kmip"], local.http_labels)
 
   # Cosmian authentication server
