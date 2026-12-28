@@ -90,8 +90,6 @@ admin "${API}/users/operator" >/dev/null 2>&1 ||
   admin "${API}/users/operator" -X PUT --data-binary @- <<JSON
 {"role": "Operator", "passphrase": "${NETHSM_OPERATOR_PASSPHRASE}", "realName": "Operator"}
 JSON
-# Seal key for OpenBao (docs/OPENBAO.md).
-generate_key bao-root-rsa
 # Key-encryption key for Cosmian KMS. Used only when COSMIAN_KEK is set.
 generate_key cosmian-kek
 echo "Finished provisioning!"
