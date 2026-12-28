@@ -37,11 +37,12 @@ output "auth_url" {
 }
 
 output "nethsm" {
-  description = "The test instance, for services that use a NetHSM (bind, netbird). null unless deploy_nethsm. address is reachable on the cosmian network, host_address from the Docker host; both serve a self-signed certificate."
+  description = "The test instance, for services that use a NetHSM (bind, netbird). null unless deploy_nethsm. address is reachable on the cosmian network, host_address from the Docker host; both serve a self-signed certificate. url is the Traefik route, null without expose_nethsm."
   value = local.deploy_nethsm ? {
     address           = local.nethsm_address
     host_address      = local.nethsm_hostport
     operator_username = local.nethsm_username
+    url               = local.nethsm_exposed ? "https://nethsm.${var.domain_name}" : null
   } : null
   depends_on = [module.nethsm_provisioner]
 }
@@ -52,6 +53,7 @@ output "traefik_routes" {
     for k, v in {
       cosmian      = { address = "cosmian", labels = local.traefik_labels, enabled = local.kms }
       cosmian-auth = { address = "cosmian-auth", labels = local.auth_labels, enabled = local.kms }
+      nethsm       = { address = "nethsm", labels = local.nethsm_labels, enabled = local.nethsm_exposed }
     } : k => { address = v.address, labels = v.labels } if v.enabled
   }
 }
