@@ -82,6 +82,10 @@ module "certs" {
 
 The root signs an intermediate for two years and signs it again in its last year, on its next apply. Copy the new chain to the CA when that happens: the CA warns, but cannot renew itself. Use a new `output_dir`; one that holds a root of its own is refused.
 
+### An intermediate signed on the root's host
+
+When the intermediate is on the same host as its root, it can be signed without moving requests around. Set `root_cert_pem` and `root_key_pem` from the root instance's outputs (for example through `terraform_remote_state`), and `root_mldsa_dir` to its `mldsa` directory. The module creates no root, signs the intermediate on apply, and writes `intermediate-key.pem` for `issuer_dir`. The root key then sits in both states, so use `external_root` when the two are on different hosts.
+
 ### Leaves in a separate state
 
 Set `issuer_dir` to the `output_dir` of an intermediate CA made with `external_root`, on the same host. The module then creates no CA and only issues `leaves`, so adding a certificate never touches the CA's state. It reads `ca-bundle.pem` and `intermediate-key.pem` from that directory (and `mldsa/`), so apply the CA with its signed chains first. The intermediate key also ends up in this instance's state.
@@ -103,6 +107,9 @@ module "certs" {
 | `csrs`          | `map(object)` | `{}`    | No       | External CA signing requests to sign with the root, by file name stem.                                                                     |
 | `external_root` | `object`      | `null`  | No       | Makes this an intermediate CA under a root held elsewhere: `chain_pem` and `mldsa_chain_pem`.              |
 | `issuer_dir`    | `string`      | `null`  | No       | Issue leaves only, under the intermediate CA in this directory.                                            |
+| `root_cert_pem` | `string`      | `null`  | No       | Sign this intermediate here with another instance's root. Needs `root_key_pem`.                            |
+| `root_key_pem`  | `string`      | `null`  | No       | Private key of that root. Sensitive.                                                                       |
+| `root_mldsa_dir` | `string`     | `null`  | No       | That root's `mldsa` directory. Needed with `mldsa_enabled`.                                                |
 | `mldsa_csrs`    | `map(string)` | `{}`    | No       | External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem.                       |
 | `output_dir`    | `string`      | -       | Yes      | Where PEM files are written. Keep it out of git.                                                                                           |
 | `mldsa_enabled` | `bool`        | `false` | No       | Also issue a post-quantum (ML-DSA) chain into <output_dir>/mldsa with the same leaves. Needs OpenSSL 3.5 or later and uv with Python 3.14. |

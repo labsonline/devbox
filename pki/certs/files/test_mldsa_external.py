@@ -114,6 +114,35 @@ class ExternalRootTests(unittest.TestCase):
         with self.assertRaisesRegex(mldsa.PkiError, "apply that CA first"):
             leaf.run("vision", self.leaves, issuer=self.site.output)
 
+    def test_an_intermediate_is_signed_with_another_root_directory(self) -> None:
+        self.root.run("testplay", [])
+        self.site.run("vision", [], root_dir=self.root.output)
+        self.assertFalse((self.site.output / "ca-key.pem").exists())
+        leaf = mldsa.Pki(self.site.output)
+        leaf.run("vision", self.leaves, issuer=self.site.output)
+        self.assertTrue(
+            leaf.verifies(
+                self.site.output / "web.pem",
+                "-CAfile", str(self.root.output / "ca.pem"),
+                "-untrusted", str(self.site.output / "intermediate.pem"),
+            )  # fmt: skip
+        )
+
+    def test_a_pending_request_becomes_a_locally_signed_intermediate(self) -> None:
+        self.request()
+        self.root.run("testplay", [])
+        self.site.run("vision", [], root_dir=self.root.output)
+        self.assertTrue(
+            self.site.verifies(
+                self.site.output / "intermediate.pem",
+                "-CAfile", str(self.root.output / "ca.pem"),
+            )  # fmt: skip
+        )
+
+    def test_a_root_directory_without_a_root_is_refused(self) -> None:
+        with self.assertRaisesRegex(mldsa.PkiError, "apply the root first"):
+            self.site.run("vision", [], root_dir=self.root.output)
+
     def test_an_external_ca_cannot_sign_requests(self) -> None:
         with self.assertRaises(mldsa.PkiError):
             self.site.run("vision", [], external_root=True, requests={"x": "pem"})

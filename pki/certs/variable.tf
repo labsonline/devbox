@@ -135,6 +135,25 @@ variable "issuer_dir" {
   default     = null
 }
 
+variable "root_cert_pem" {
+  description = "Set, with root_key_pem, to make an intermediate CA and sign it here with a root that another instance owns. No root is created. The root key ends up in this instance's state."
+  type        = string
+  default     = null
+}
+
+variable "root_key_pem" {
+  description = "Private key of root_cert_pem."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "root_mldsa_dir" {
+  description = "With root_cert_pem and mldsa_enabled: the mldsa directory of the root's output_dir."
+  type        = string
+  default     = null
+}
+
 variable "mldsa_csrs" {
   description = "External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem. Needs mldsa_enabled."
   type        = map(string)

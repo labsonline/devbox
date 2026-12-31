@@ -43,16 +43,26 @@ resource "tls_cert_request" "this" {
 }
 
 resource "tls_locally_signed_cert" "intermediate" {
-  count = local.has_ca ? 1 : 0
+  count = local.has_ca || local.signing ? 1 : 0
 
   cert_request_pem      = tls_cert_request.this["intermediate"].cert_request_pem
-  ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
-  ca_cert_pem           = tls_self_signed_cert.root[0].cert_pem
+  ca_private_key_pem    = local.signing ? var.root_key_pem : tls_private_key.this["root"].private_key_pem
+  ca_cert_pem           = local.root_cert_pem
   is_ca_certificate     = true
   set_subject_key_id    = true
   validity_period_hours = 17520
   early_renewal_hours   = 8760
   allowed_uses          = local.ca_uses
+
+  lifecycle {
+    precondition {
+      condition = !local.signing || (
+        nonsensitive(var.root_key_pem != null) && !local.external && !local.issuing &&
+        (!var.mldsa_enabled || var.root_mldsa_dir != null) && length(var.csrs) == 0 && length(var.mldsa_csrs) == 0
+      )
+      error_message = "root_cert_pem needs root_key_pem (and root_mldsa_dir with mldsa_enabled), and excludes external_root, issuer_dir, csrs and mldsa_csrs."
+    }
+  }
 }
 
 resource "tls_locally_signed_cert" "leaf" {
@@ -117,7 +127,7 @@ resource "local_file" "intermediate_csr" {
 
 # Lets another instance issue leaves under this intermediate, through issuer_dir.
 resource "local_sensitive_file" "intermediate_key" {
-  count = local.external ? 1 : 0
+  count = local.external || local.signing ? 1 : 0
 
   filename             = "${var.output_dir}/intermediate-key.pem"
   content              = tls_private_key.this["intermediate"].private_key_pem

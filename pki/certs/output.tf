@@ -15,6 +15,16 @@ output "ca_bundle" {
   }
 }
 
+output "root_cert_pem" {
+  value = local.root_cert_pem
+}
+
+output "root_key_pem" {
+  description = "The root's private key, for an instance that signs its intermediate here (root_key_pem). Null without an own root."
+  value       = try(tls_private_key.this["root"].private_key_pem, null)
+  sensitive   = true
+}
+
 output "certificates" {
   value = {
     for k, v in local.issued : k => {

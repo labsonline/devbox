@@ -20,6 +20,8 @@ Environment:
     CHAIN    optional, with EXTERNAL_ROOT: the signed intermediate, then the root
     ISSUER   optional directory of another intermediate CA: issue only leaves,
              signed by it
+    ROOT_DIR optional directory of another root CA: sign this intermediate with
+             its key
     CSRS     optional JSON object: name -> CA signing request for the root to sign
     OPENSSL  optional path to OpenSSL 3.5 or later (default: openssl)
 """
@@ -207,7 +209,10 @@ class Pki:
         chain: str = "",
         requests: dict[str, str] | None = None,
         issuer: Path | None = None,
+        root_dir: Path | None = None,
     ) -> None:
+        if root_dir and (external_root or issuer or requests):
+            raise PkiError("a root directory excludes the other modes and CA requests")
         if issuer and (external_root or requests):
             raise PkiError("an issuer excludes an external root and CA requests")
         if external_root and requests:
@@ -226,6 +231,9 @@ class Pki:
             elif external_root:
                 if not self.ensure_external(intermediate, chain):
                     return
+            elif root_dir:
+                self.use_root(root_dir)
+                self.ensure_intermediate(intermediate, root_dir / "ca-key.pem")
             else:
                 self.ensure_root(subject(organisation, f"{organisation} Root CA"))
                 self.ensure_intermediate(intermediate)
@@ -235,7 +243,7 @@ class Pki:
                 self.ensure_leaf(organisation, leaf)
 
         # Another instance may issue this CA's leaves into the same directory.
-        if external_root and not leaves:
+        if (external_root or root_dir) and not leaves:
             return
 
         stale = {p.name.removesuffix("-key.pem") for p in self.output.glob("*-key.pem")}
@@ -351,7 +359,18 @@ class Pki:
         )  # public material: other users (Traefik, containers) must read it
         self.record("ca", subj)
 
-    def ensure_intermediate(self, subj: str) -> None:
+    def use_root(self, root_dir: Path) -> None:
+        if (self.output / "ca-key.pem").exists():
+            raise PkiError(
+                f"{self.output} holds a root key of its own; "
+                "use another output directory"
+            )
+        missing = [n for n in (ROOT_CERT, "ca-key.pem") if not (root_dir / n).exists()]
+        if missing:
+            raise PkiError(f"{root_dir} has no {', '.join(missing)}; apply the root first")
+        self.publish(self.output / ROOT_CERT, (root_dir / ROOT_CERT).read_text())
+
+    def ensure_intermediate(self, subj: str, ca_key: Path | None = None) -> None:
         root = self.output / ROOT_CERT
         key = self.ca_key("intermediate")
         cert = self.output / "intermediate.pem"
@@ -369,7 +388,7 @@ class Pki:
                 raise PkiError("the root CA expires too soon; rotate it")
             LOG.info("issuing the intermediate CA for %d days", days)
             self.sign(
-                key, subj, root, self.output / "ca-key.pem", days, cert,
+                key, subj, root, ca_key or self.output / "ca-key.pem", days, cert,
                 [
                     "basicConstraints=critical,CA:TRUE,pathlen:0",
                     "keyUsage=critical,keyCertSign,cRLSign",
@@ -601,6 +620,7 @@ def main() -> int:
             chain=os.environ.get("CHAIN", ""),
             requests=parse_requests(os.environ.get("CSRS") or "{}", leaves),
             issuer=Path(os.environ["ISSUER"]) if os.environ.get("ISSUER") else None,
+            root_dir=Path(os.environ["ROOT_DIR"]) if os.environ.get("ROOT_DIR") else None,
         )
     except PkiError as error:
         LOG.error("%s", error)
