@@ -112,6 +112,34 @@ variable "csrs" {
   }
 }
 
+variable "external_root" {
+  description = "Set to make this an intermediate CA under a root held elsewhere: no root is created, and intermediate.csr is written for that root to sign. Pass back each signed chain (the intermediate, then the root). Leaves are issued on a chain only once it is signed."
+  type = object({
+    chain_pem       = optional(string)
+    mldsa_chain_pem = optional(string)
+  })
+  default = null
+
+  validation {
+    condition = alltrue([
+      for chain in [try(var.external_root.chain_pem, null), try(var.external_root.mldsa_chain_pem, null)] :
+      chain == null ? true : length(regexall("-----BEGIN CERTIFICATE-----", chain)) == 2
+    ])
+    error_message = "each chain must hold two certificates: the signed intermediate, then the root"
+  }
+}
+
+variable "mldsa_csrs" {
+  description = "External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem. Needs mldsa_enabled."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for csr in var.mldsa_csrs : can(regex("^\\s*-----BEGIN (NEW )?CERTIFICATE REQUEST-----", csr))])
+    error_message = "mldsa_csrs values must be PEM certificate requests"
+  }
+}
+
 variable "output_dir" {
   description = "Where PEM files are written. Keep it out of git."
   type        = string

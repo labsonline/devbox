@@ -8,6 +8,8 @@ resource "tls_private_key" "this" {
 }
 
 resource "tls_self_signed_cert" "root" {
+  count = local.external ? 0 : 1
+
   private_key_pem       = tls_private_key.this["root"].private_key_pem
   is_ca_certificate     = true
   set_subject_key_id    = true
@@ -41,9 +43,11 @@ resource "tls_cert_request" "this" {
 }
 
 resource "tls_locally_signed_cert" "intermediate" {
+  count = local.external ? 0 : 1
+
   cert_request_pem      = tls_cert_request.this["intermediate"].cert_request_pem
   ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
-  ca_cert_pem           = tls_self_signed_cert.root.cert_pem
+  ca_cert_pem           = tls_self_signed_cert.root[0].cert_pem
   is_ca_certificate     = true
   set_subject_key_id    = true
   validity_period_hours = 17520
@@ -52,10 +56,10 @@ resource "tls_locally_signed_cert" "intermediate" {
 }
 
 resource "tls_locally_signed_cert" "leaf" {
-  for_each              = var.leaves
+  for_each              = local.issued
   cert_request_pem      = tls_cert_request.this[each.key].cert_request_pem
   ca_private_key_pem    = tls_private_key.this["intermediate"].private_key_pem
-  ca_cert_pem           = tls_locally_signed_cert.intermediate.cert_pem
+  ca_cert_pem           = local.intermediate_cert_pem
   set_subject_key_id    = true
   validity_period_hours = 8664
   early_renewal_hours   = 720
@@ -65,10 +69,10 @@ resource "tls_locally_signed_cert" "leaf" {
 # External CAs, for example one whose key stays in a KMS. Signed by the root, beside
 # the intermediate.
 resource "tls_locally_signed_cert" "csr" {
-  for_each              = var.csrs
+  for_each              = local.signable_csrs
   cert_request_pem      = each.value.csr_pem
   ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
-  ca_cert_pem           = tls_self_signed_cert.root.cert_pem
+  ca_cert_pem           = tls_self_signed_cert.root[0].cert_pem
   is_ca_certificate     = true
   max_path_length       = each.value.max_path_length
   set_subject_key_id    = true
@@ -78,15 +82,41 @@ resource "tls_locally_signed_cert" "csr" {
 }
 
 resource "local_file" "ca" {
+  count = local.signed ? 1 : 0
+
   filename        = "${var.output_dir}/ca-bundle.pem"
   content         = local.ca_bundle
   file_permission = "0644"
   # The directory also holds private keys, so create it for the owner only.
   directory_permission = "0700"
+
+  lifecycle {
+    precondition {
+      condition     = var.mldsa_enabled || length(var.mldsa_csrs) == 0
+      error_message = "mldsa_csrs needs mldsa_enabled."
+    }
+  }
+}
+
+# The request the external root signs.
+resource "local_file" "intermediate_csr" {
+  count = local.external ? 1 : 0
+
+  filename             = "${var.output_dir}/intermediate.csr"
+  content              = tls_cert_request.this["intermediate"].cert_request_pem
+  file_permission      = "0644"
+  directory_permission = "0700"
+
+  lifecycle {
+    precondition {
+      condition     = length(var.csrs) == 0 && length(var.mldsa_csrs) == 0
+      error_message = "A CA with an external_root cannot sign csrs or mldsa_csrs."
+    }
+  }
 }
 
 resource "local_file" "cert" {
-  for_each             = var.leaves
+  for_each             = local.issued
   filename             = "${var.output_dir}/${each.key}.pem"
   content              = tls_locally_signed_cert.leaf[each.key].cert_pem
   file_permission      = "0644"
@@ -94,7 +124,7 @@ resource "local_file" "cert" {
 }
 
 resource "local_sensitive_file" "key" {
-  for_each             = var.leaves
+  for_each             = local.issued
   filename             = "${var.output_dir}/${each.key}-key.pem"
   content              = tls_private_key.this[each.key].private_key_pem
   file_permission      = "0600"
@@ -102,7 +132,7 @@ resource "local_sensitive_file" "key" {
 }
 
 resource "local_file" "csr_cert" {
-  for_each             = var.csrs
+  for_each             = local.signable_csrs
   filename             = "${var.output_dir}/${each.key}.pem"
   content              = tls_locally_signed_cert.csr[each.key].cert_pem
   file_permission      = "0644"
@@ -121,11 +151,27 @@ resource "local_file" "csr_cert" {
 }
 
 resource "local_file" "csr_chain" {
-  for_each             = var.csrs
+  for_each             = local.signable_csrs
   filename             = "${var.output_dir}/${each.key}-chain.pem"
   content              = local.csr_chains[each.key]
   file_permission      = "0644"
   directory_permission = "0700"
 
   depends_on = [local_file.csr_cert] # its precondition guards this file name too
+}
+
+# The root and intermediate became optional.
+moved {
+  from = tls_self_signed_cert.root
+  to   = tls_self_signed_cert.root[0]
+}
+
+moved {
+  from = tls_locally_signed_cert.intermediate
+  to   = tls_locally_signed_cert.intermediate[0]
+}
+
+moved {
+  from = local_file.ca
+  to   = local_file.ca[0]
 }

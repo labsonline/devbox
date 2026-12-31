@@ -12,6 +12,9 @@ resource "terraform_data" "mldsa" {
     var.name,
     var.leaves,
     var.output_dir,
+    local.external,
+    local.mldsa_chain,
+    var.mldsa_csrs,
     formatdate("YYYY-MM", plantimestamp()),
   ]
 
@@ -22,6 +25,10 @@ resource "terraform_data" "mldsa" {
       OUTPUT = "${var.output_dir}/mldsa"
       NAME   = var.name
       LEAVES = jsonencode(var.leaves)
+
+      EXTERNAL_ROOT = local.external ? "1" : ""
+      CHAIN         = local.mldsa_chain
+      CSRS          = jsonencode(var.mldsa_csrs)
     }
   }
 }

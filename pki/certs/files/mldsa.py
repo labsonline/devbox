@@ -15,11 +15,16 @@ Environment:
     OUTPUT   directory that receives the PEM files
     NAME     organisation name, also used in the CA common names
     LEAVES   JSON object: name -> {common_name, usage, dns_names, ip_addresses}
+    EXTERNAL_ROOT  optional; non-empty means the root lives elsewhere: write
+                   intermediate.csr and issue leaves once CHAIN is given
+    CHAIN    optional, with EXTERNAL_ROOT: the signed intermediate, then the root
+    CSRS     optional JSON object: name -> CA signing request for the root to sign
     OPENSSL  optional path to OpenSSL 3.5 or later (default: openssl)
 """
 
 import contextlib
 import fcntl
+import hashlib
 import ipaddress
 import json
 import logging
@@ -49,6 +54,9 @@ LEAF_RENEW_DAYS = 30
 INTERMEDIATE_RENEW_DAYS = LEAF_DAYS + 1
 
 RESERVED = {"ca", "ca-bundle", "intermediate", "intermediate-full", "root"}
+CERTIFICATE = re.compile(
+    r"-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----"
+)
 USAGES = {"server": "serverAuth", "client": "clientAuth"}
 # Store private keys as the 32-byte seed, the only ML-DSA form Go reads.
 SEED_ONLY = ["-provparam", "ml-dsa.output_formats=seed-only"]
@@ -143,6 +151,29 @@ def parse_leaf(name: str, spec: object) -> Leaf:
     return Leaf(name, common_name, USAGES[usage], san)
 
 
+def parse_requests(raw: str, leaves: list[Leaf]) -> dict[str, str]:
+    """Validate the CSRS JSON: names become file names beside the leaves."""
+    try:
+        items = sorted(json.loads(raw).items())
+    except (json.JSONDecodeError, AttributeError) as error:
+        raise PkiError(f"CSRS must be a JSON object: {error}") from error
+
+    taken = {leaf.name.lower() for leaf in leaves} | RESERVED
+    for name, request in items:
+        folded = name.lower()
+        files = {folded, f"{folded}-chain"}
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+            or folded.endswith(("-key", "-chain"))
+            or files & taken
+        ):
+            raise PkiError(f"CSR name {name!r} is reserved, taken or not a safe name")
+        if not isinstance(request, str):
+            raise PkiError(f"{name}: the signing request must be a PEM string")
+        taken |= files
+    return dict(items)
+
+
 def subject(organisation: str, common_name: str) -> str:
     fields = {
         "C": "CA",
@@ -163,7 +194,17 @@ class Pki:
         self.output = output
         self.openssl = openssl
 
-    def run(self, organisation: str, leaves: list[Leaf]) -> None:
+    def run(
+        self,
+        organisation: str,
+        leaves: list[Leaf],
+        *,
+        external_root: bool = False,
+        chain: str = "",
+        requests: dict[str, str] | None = None,
+    ) -> None:
+        if external_root and requests:
+            raise PkiError("a CA with an external root cannot sign requests")
         self.check_version()
         self.output.mkdir(mode=0o700, parents=True, exist_ok=True)
         # mkdir applies the mode only to a directory it creates; the keys live here.
@@ -171,11 +212,16 @@ class Pki:
         # Keep the private keys out of git, wherever this is run from.
         (self.output / ".gitignore").write_text("*\n")
 
+        intermediate = subject(organisation, f"{organisation} Intermediate CA")
         with self.locked():
-            self.ensure_root(subject(organisation, f"{organisation} Root CA"))
-            self.ensure_intermediate(
-                subject(organisation, f"{organisation} Intermediate CA")
-            )
+            if external_root:
+                if not self.ensure_external(intermediate, chain):
+                    return
+            else:
+                self.ensure_root(subject(organisation, f"{organisation} Root CA"))
+                self.ensure_intermediate(intermediate)
+                for name, request in (requests or {}).items():
+                    self.ensure_signed(name, request)
             for leaf in leaves:
                 self.ensure_leaf(organisation, leaf)
 
@@ -323,6 +369,96 @@ class Pki:
         full.write_text(chain)
         full.chmod(0o644)
 
+    def request_matches(self, request: Path, key: Path) -> bool:
+        from_request = self.ssl("req", "-in", str(request), "-noout", "-pubkey")
+        return from_request == self.ssl("pkey", "-in", str(key), "-pubout")
+
+    def publish(self, path: Path, content: str) -> None:
+        path.write_text(content)
+        path.chmod(0o644)
+
+    def ensure_external(self, subj: str, chain: str) -> bool:
+        """Write the intermediate's signing request and install the signed chain.
+
+        Returns False while the root has not signed the request yet.
+        """
+        if (self.output / "ca-key.pem").exists():
+            raise PkiError(
+                f"{self.output} holds a root key of its own; "
+                "use another output directory for an external root"
+            )
+        key = self.ca_key("intermediate")
+        request = self.output / "intermediate.csr"
+        # Kept as it is once written: a new signature would look like a new request.
+        if not (
+            request.exists()
+            and self.recorded("request") == subj
+            and self.request_matches(request, key)
+        ):
+            self.ssl(
+                "req", "-utf8", "-new", "-key", str(key), "-subj", subj,
+                "-out", str(request),
+            )  # fmt: skip
+            request.chmod(0o644)
+            self.record("request", subj)
+
+        if not chain.strip():
+            LOG.info("have the root sign %s, then pass the chain back", request)
+            return False
+
+        certs = CERTIFICATE.findall(chain)
+        if len(certs) != 2:
+            raise PkiError("CHAIN must be the signed intermediate, then the root")
+        with tempfile.TemporaryDirectory(dir=self.output) as tmp:
+            cert, root = Path(tmp) / "intermediate.pem", Path(tmp) / ROOT_CERT
+            self.publish(cert, certs[0] + "\n")
+            self.publish(root, certs[1] + "\n")
+            if not self.pair_matches(cert, key):
+                raise PkiError("the signed intermediate is not for this CA's key")
+            if not self.verifies(cert, "-CAfile", str(root)):
+                raise PkiError("the signed intermediate does not verify with the root")
+            days = self.days_left(cert)
+            if days < 2:
+                raise PkiError("the signed intermediate has expired; have it re-signed")
+            if days < INTERMEDIATE_RENEW_DAYS:
+                LOG.warning("the intermediate CA expires within a year; re-sign it")
+            os.replace(root, self.output / ROOT_CERT)
+            os.replace(cert, self.output / cert.name)
+        self.publish(self.output / "intermediate-full.pem", "\n".join(certs) + "\n")
+        return True
+
+    def ensure_signed(self, name: str, request: str) -> None:
+        """Sign another CA's request with the root, as <name>.pem and a chain."""
+        root = self.output / ROOT_CERT
+        cert = self.output / f"{name}.pem"
+        spec = hashlib.sha256(request.strip().encode()).hexdigest()
+
+        if not (
+            cert.exists()
+            and self.recorded(name) == spec
+            and self.verifies(cert, "-CAfile", str(root))
+            and self.days_left(cert) >= INTERMEDIATE_RENEW_DAYS
+        ):
+            days = min(INTERMEDIATE_DAYS, self.days_left(root) - 1)
+            if days < INTERMEDIATE_RENEW_DAYS:
+                raise PkiError("the root CA expires too soon; rotate it")
+            LOG.info("signing the CA request %s for %d days", name, days)
+            with tempfile.TemporaryDirectory(dir=self.output) as tmp:
+                csr = Path(tmp) / "request.csr"
+                csr.write_text(request)
+                self.sign_request(
+                    csr, root, self.output / "ca-key.pem", days, cert,
+                    [
+                        "basicConstraints=critical,CA:TRUE,pathlen:0",
+                        "keyUsage=critical,keyCertSign,cRLSign",
+                    ],
+                )  # fmt: skip
+            self.record(name, spec)
+
+        self.publish(
+            self.output / f"{name}-chain.pem", cert.read_text() + root.read_text()
+        )
+
     def ensure_leaf(self, organisation: str, leaf: Leaf) -> None:
         issuer = self.output / "intermediate.pem"
         cert = self.output / f"{leaf.name}.pem"
@@ -384,14 +520,8 @@ class Pki:
         out: Path,
         extensions: list[str],
     ) -> None:
-        extensions = [
-            *extensions,
-            "subjectKeyIdentifier=hash",
-            "authorityKeyIdentifier=keyid",
-        ]
         with tempfile.TemporaryDirectory(dir=self.output) as tmp:
-            csr, extfile = Path(tmp) / "request.csr", Path(tmp) / "extensions"
-            extfile.write_text("\n".join(extensions) + "\n")
+            csr = Path(tmp) / "request.csr"
             self.ssl(
                 "req",
                 "-utf8",
@@ -403,6 +533,25 @@ class Pki:
                 "-out",
                 str(csr),
             )
+            self.sign_request(csr, ca, ca_key, days, out, extensions)
+
+    def sign_request(
+        self,
+        csr: Path,
+        ca: Path,
+        ca_key: Path,
+        days: int,
+        out: Path,
+        extensions: list[str],
+    ) -> None:
+        extensions = [
+            *extensions,
+            "subjectKeyIdentifier=hash",
+            "authorityKeyIdentifier=keyid",
+        ]
+        with tempfile.TemporaryDirectory(dir=self.output) as tmp:
+            extfile = Path(tmp) / "extensions"
+            extfile.write_text("\n".join(extensions) + "\n")
             self.ssl(
                 "x509", "-req", "-in", str(csr), "-days", str(days),
                 "-CA", str(ca), "-CAkey", str(ca_key),
@@ -420,7 +569,13 @@ def main() -> int:
             raise PkiError(f"set {', '.join(missing)}")
         leaves = parse_leaves(os.environ["LEAVES"])
         pki = Pki(Path(os.environ["OUTPUT"]), os.environ.get("OPENSSL", "openssl"))
-        pki.run(os.environ["NAME"], leaves)
+        pki.run(
+            os.environ["NAME"],
+            leaves,
+            external_root=bool(os.environ.get("EXTERNAL_ROOT")),
+            chain=os.environ.get("CHAIN", ""),
+            requests=parse_requests(os.environ.get("CSRS") or "{}", leaves),
+        )
     except PkiError as error:
         LOG.error("%s", error)
         return 1

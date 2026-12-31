@@ -7,7 +7,7 @@ output "ca_bundle" {
 
 output "certificates" {
   value = {
-    for k, v in var.leaves : k => {
+    for k, v in local.issued : k => {
       cert = tls_locally_signed_cert.leaf[k].cert_pem
       key  = tls_private_key.this[k].private_key_pem
     }
@@ -27,7 +27,8 @@ output "csr_certificates" {
 
 output "files" {
   value = {
-    ca         = local_file.ca.filename
+    ca         = one(local_file.ca[*].filename)
+    csr        = one(local_file.intermediate_csr[*].filename)
     certs      = { for k, v in local_file.cert : k => v.filename }
     keys       = { for k, v in local_sensitive_file.key : k => v.filename }
     csrs       = { for k, v in local_file.csr_cert : k => v.filename }
@@ -38,10 +39,12 @@ output "files" {
 output "mldsa_files" {
   description = "Paths of the ML-DSA chain and leaves, or null when mldsa_enabled is false."
   value = var.mldsa_enabled ? {
-    ca           = "${var.output_dir}/mldsa/ca.pem"
-    intermediate = "${var.output_dir}/mldsa/intermediate-full.pem"
-    certs        = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}.pem" }
-    keys         = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}-key.pem" }
+    ca           = local.mldsa_ready ? "${var.output_dir}/mldsa/ca.pem" : null
+    intermediate = local.mldsa_ready ? "${var.output_dir}/mldsa/intermediate-full.pem" : null
+    certs        = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}.pem" if local.mldsa_ready }
+    keys         = { for k, v in var.leaves : k => "${var.output_dir}/mldsa/${k}-key.pem" if local.mldsa_ready }
+    csr          = local.external ? "${var.output_dir}/mldsa/intermediate.csr" : null
+    csr_chains   = { for k, v in var.mldsa_csrs : k => "${var.output_dir}/mldsa/${k}-chain.pem" }
   } : null
   depends_on = [terraform_data.mldsa]
 }

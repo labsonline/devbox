@@ -62,6 +62,26 @@ module "certs" {
 
 Names follow the rules for leaf names, and must also not end in `-chain`. A name, or the name plus `-chain`, must not be a leaf name.
 
+### An intermediate CA under a shared root
+
+Set `external_root` to make the module an intermediate CA: it creates no root, and writes `intermediate.csr` (and `mldsa/intermediate.csr`) for a root held elsewhere to sign. Only signing requests and certificates move between the two, never keys.
+
+1. Apply the CA. It writes the requests and issues no leaf.
+2. On the root, add the requests to `csrs` and `mldsa_csrs`, then apply. It writes `<name>-chain.pem` and `mldsa/<name>-chain.pem`.
+3. Pass each chain back as `chain_pem` and `mldsa_chain_pem`, then apply the CA again. Leaves are issued on each chain that is signed.
+
+```hcl
+module "certs" {
+  # ...
+  external_root = {
+    chain_pem       = fileexists("signed/rsa.pem") ? file("signed/rsa.pem") : null
+    mldsa_chain_pem = fileexists("signed/mldsa.pem") ? file("signed/mldsa.pem") : null
+  }
+}
+```
+
+The root signs an intermediate for two years and signs it again in its last year, on its next apply. Copy the new chain to the CA when that happens: the CA warns, but cannot renew itself. Use a new `output_dir`; one that holds a root of its own is refused.
+
 ## Inputs
 
 | Name            | Type          | Default | Required | Description                                                                                                                                |
@@ -69,6 +89,8 @@ Names follow the rules for leaf names, and must also not end in `-chain`. A name
 | `name`          | `string`      | -       | Yes      | Organization name, also used in the CA common names.                                                                                       |
 | `leaves`        | `map(object)` | -       | Yes      | Leaf certificates by name. The name is the file name stem, so it is checked without regard to case.                                        |
 | `csrs`          | `map(object)` | `{}`    | No       | External CA signing requests to sign with the root, by file name stem.                                                                     |
+| `external_root` | `object`      | `null`  | No       | Makes this an intermediate CA under a root held elsewhere: `chain_pem` and `mldsa_chain_pem`.              |
+| `mldsa_csrs`    | `map(string)` | `{}`    | No       | External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem.                       |
 | `output_dir`    | `string`      | -       | Yes      | Where PEM files are written. Keep it out of git.                                                                                           |
 | `mldsa_enabled` | `bool`        | `false` | No       | Also issue a post-quantum (ML-DSA) chain into <output_dir>/mldsa with the same leaves. Needs OpenSSL 3.5 or later and uv with Python 3.14. |
 
@@ -99,7 +121,7 @@ Names follow the rules for leaf names, and must also not end in `-chain`. A name
 
 ## Notes
 
-- `csrs` applies to the RSA chain only. The ML-DSA chain ignores it.
+- `csrs` applies to the RSA chain only; use `mldsa_csrs` for the ML-DSA chain. ML-DSA signed CAs have `pathlen:0`.
 - Version 4.2.1 of the `tls` provider is the minimum. An existing root that has an older version locked needs `terraform init -upgrade`.
 - The private keys of the root, the intermediate and every leaf are in the Terraform state, and the intermediate key signs every leaf. Keep the state private, and keep `output_dir` out of git.
 - `certificates` is sensitive. Pass `ca_bundle` and the leaf `cert` and `key` values straight into the modules that consume them, as the usage guide shows.
