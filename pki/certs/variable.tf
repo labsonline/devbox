@@ -129,6 +129,12 @@ variable "external_root" {
   }
 }
 
+variable "issuer_dir" {
+  description = "Set to issue leaves under an intermediate CA that another instance owns: its output_dir. No CA is created. Not with external_root, csrs or mldsa_csrs."
+  type        = string
+  default     = null
+}
+
 variable "mldsa_csrs" {
   description = "External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem. Needs mldsa_enabled."
   type        = map(string)

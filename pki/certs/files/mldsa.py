@@ -18,6 +18,8 @@ Environment:
     EXTERNAL_ROOT  optional; non-empty means the root lives elsewhere: write
                    intermediate.csr and issue leaves once CHAIN is given
     CHAIN    optional, with EXTERNAL_ROOT: the signed intermediate, then the root
+    ISSUER   optional directory of another intermediate CA: issue only leaves,
+             signed by it
     CSRS     optional JSON object: name -> CA signing request for the root to sign
     OPENSSL  optional path to OpenSSL 3.5 or later (default: openssl)
 """
@@ -193,6 +195,8 @@ class Pki:
     def __init__(self, output: Path, openssl: str = "openssl") -> None:
         self.output = output
         self.openssl = openssl
+        # Where the intermediate that signs leaves lives.
+        self.ca_dir = output
 
     def run(
         self,
@@ -202,7 +206,10 @@ class Pki:
         external_root: bool = False,
         chain: str = "",
         requests: dict[str, str] | None = None,
+        issuer: Path | None = None,
     ) -> None:
+        if issuer and (external_root or requests):
+            raise PkiError("an issuer excludes an external root and CA requests")
         if external_root and requests:
             raise PkiError("a CA with an external root cannot sign requests")
         self.check_version()
@@ -214,7 +221,9 @@ class Pki:
 
         intermediate = subject(organisation, f"{organisation} Intermediate CA")
         with self.locked():
-            if external_root:
+            if issuer:
+                self.use_issuer(issuer)
+            elif external_root:
                 if not self.ensure_external(intermediate, chain):
                     return
             else:
@@ -224,6 +233,10 @@ class Pki:
                     self.ensure_signed(name, request)
             for leaf in leaves:
                 self.ensure_leaf(organisation, leaf)
+
+        # Another instance may issue this CA's leaves into the same directory.
+        if external_root and not leaves:
+            return
 
         stale = {p.name.removesuffix("-key.pem") for p in self.output.glob("*-key.pem")}
         for name in sorted(stale - RESERVED - {leaf.name for leaf in leaves}):
@@ -459,14 +472,26 @@ class Pki:
             self.output / f"{name}-chain.pem", cert.read_text() + root.read_text()
         )
 
+    def use_issuer(self, issuer: Path) -> None:
+        missing = [
+            name
+            for name in (ROOT_CERT, "intermediate.pem", "intermediate-key.pem")
+            if not (issuer / name).exists()
+        ]
+        if missing:
+            raise PkiError(f"{issuer} has no {', '.join(missing)}; apply that CA first")
+        if self.days_left(issuer / "intermediate.pem") < 2:
+            raise PkiError("the issuing CA has expired; have it re-signed")
+        self.ca_dir = issuer
+
     def ensure_leaf(self, organisation: str, leaf: Leaf) -> None:
-        issuer = self.output / "intermediate.pem"
+        issuer = self.ca_dir / "intermediate.pem"
         cert = self.output / f"{leaf.name}.pem"
         key = self.output / f"{leaf.name}-key.pem"
         subj = subject(organisation, leaf.common_name)
         spec = json.dumps([subj, leaf.usage, leaf.san])
 
-        chain = ["-CAfile", str(self.output / ROOT_CERT), "-untrusted", str(issuer)]
+        chain = ["-CAfile", str(self.ca_dir / ROOT_CERT), "-untrusted", str(issuer)]
         if (
             cert.exists()
             and key.exists()
@@ -495,7 +520,7 @@ class Pki:
             new_key, new_cert = Path(tmp) / key.name, Path(tmp) / cert.name
             self.generate_key("ML-DSA-65", new_key)
             self.sign(
-                new_key, subj, issuer, self.output / "intermediate-key.pem",
+                new_key, subj, issuer, self.ca_dir / "intermediate-key.pem",
                 min(LEAF_DAYS, self.days_left(issuer) - 1), new_cert, extensions,
             )  # fmt: skip
             backup = Path(tmp) / "previous-key.pem"
@@ -575,6 +600,7 @@ def main() -> int:
             external_root=bool(os.environ.get("EXTERNAL_ROOT")),
             chain=os.environ.get("CHAIN", ""),
             requests=parse_requests(os.environ.get("CSRS") or "{}", leaves),
+            issuer=Path(os.environ["ISSUER"]) if os.environ.get("ISSUER") else None,
         )
     except PkiError as error:
         LOG.error("%s", error)

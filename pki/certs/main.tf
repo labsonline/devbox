@@ -8,7 +8,7 @@ resource "tls_private_key" "this" {
 }
 
 resource "tls_self_signed_cert" "root" {
-  count = local.external ? 0 : 1
+  count = local.has_ca ? 1 : 0
 
   private_key_pem       = tls_private_key.this["root"].private_key_pem
   is_ca_certificate     = true
@@ -43,7 +43,7 @@ resource "tls_cert_request" "this" {
 }
 
 resource "tls_locally_signed_cert" "intermediate" {
-  count = local.external ? 0 : 1
+  count = local.has_ca ? 1 : 0
 
   cert_request_pem      = tls_cert_request.this["intermediate"].cert_request_pem
   ca_private_key_pem    = tls_private_key.this["root"].private_key_pem
@@ -58,7 +58,7 @@ resource "tls_locally_signed_cert" "intermediate" {
 resource "tls_locally_signed_cert" "leaf" {
   for_each              = local.issued
   cert_request_pem      = tls_cert_request.this[each.key].cert_request_pem
-  ca_private_key_pem    = tls_private_key.this["intermediate"].private_key_pem
+  ca_private_key_pem    = local.intermediate_key_pem
   ca_cert_pem           = local.intermediate_cert_pem
   set_subject_key_id    = true
   validity_period_hours = 8664
@@ -82,7 +82,7 @@ resource "tls_locally_signed_cert" "csr" {
 }
 
 resource "local_file" "ca" {
-  count = local.signed ? 1 : 0
+  count = local.signed && !local.issuing ? 1 : 0
 
   filename        = "${var.output_dir}/ca-bundle.pem"
   content         = local.ca_bundle
@@ -113,6 +113,16 @@ resource "local_file" "intermediate_csr" {
       error_message = "A CA with an external_root cannot sign csrs or mldsa_csrs."
     }
   }
+}
+
+# Lets another instance issue leaves under this intermediate, through issuer_dir.
+resource "local_sensitive_file" "intermediate_key" {
+  count = local.external ? 1 : 0
+
+  filename             = "${var.output_dir}/intermediate-key.pem"
+  content              = tls_private_key.this["intermediate"].private_key_pem
+  file_permission      = "0600"
+  directory_permission = "0700"
 }
 
 resource "local_file" "cert" {

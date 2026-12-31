@@ -3,6 +3,16 @@
 
 output "ca_bundle" {
   value = local.ca_bundle
+
+  precondition {
+    condition     = !local.issuing || local.signed
+    error_message = "issuer_dir holds no signed intermediate (ca-bundle.pem): apply that CA first."
+  }
+
+  precondition {
+    condition     = !local.issuing || (!local.external && length(var.csrs) == 0 && length(var.mldsa_csrs) == 0)
+    error_message = "issuer_dir cannot be combined with external_root, csrs or mldsa_csrs."
+  }
 }
 
 output "certificates" {

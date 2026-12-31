@@ -13,6 +13,8 @@ resource "terraform_data" "mldsa" {
     var.leaves,
     var.output_dir,
     local.external,
+    var.issuer_dir,
+    try(filesha256("${var.issuer_dir}/mldsa/intermediate.pem"), ""),
     local.mldsa_chain,
     var.mldsa_csrs,
     formatdate("YYYY-MM", plantimestamp()),
@@ -27,6 +29,7 @@ resource "terraform_data" "mldsa" {
       LEAVES = jsonencode(var.leaves)
 
       EXTERNAL_ROOT = local.external ? "1" : ""
+      ISSUER        = local.issuing ? "${var.issuer_dir}/mldsa" : ""
       CHAIN         = local.mldsa_chain
       CSRS          = jsonencode(var.mldsa_csrs)
     }

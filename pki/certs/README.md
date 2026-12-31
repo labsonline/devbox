@@ -82,6 +82,18 @@ module "certs" {
 
 The root signs an intermediate for two years and signs it again in its last year, on its next apply. Copy the new chain to the CA when that happens: the CA warns, but cannot renew itself. Use a new `output_dir`; one that holds a root of its own is refused.
 
+### Leaves in a separate state
+
+Set `issuer_dir` to the `output_dir` of an intermediate CA made with `external_root`, on the same host. The module then creates no CA and only issues `leaves`, so adding a certificate never touches the CA's state. It reads `ca-bundle.pem` and `intermediate-key.pem` from that directory (and `mldsa/`), so apply the CA with its signed chains first. The intermediate key also ends up in this instance's state.
+
+```hcl
+module "certs" {
+  # ...
+  issuer_dir = "${path.root}/../pki/site"
+  output_dir = "${path.root}/../pki/site"
+}
+```
+
 ## Inputs
 
 | Name            | Type          | Default | Required | Description                                                                                                                                |
@@ -90,6 +102,7 @@ The root signs an intermediate for two years and signs it again in its last year
 | `leaves`        | `map(object)` | -       | Yes      | Leaf certificates by name. The name is the file name stem, so it is checked without regard to case.                                        |
 | `csrs`          | `map(object)` | `{}`    | No       | External CA signing requests to sign with the root, by file name stem.                                                                     |
 | `external_root` | `object`      | `null`  | No       | Makes this an intermediate CA under a root held elsewhere: `chain_pem` and `mldsa_chain_pem`.              |
+| `issuer_dir`    | `string`      | `null`  | No       | Issue leaves only, under the intermediate CA in this directory.                                            |
 | `mldsa_csrs`    | `map(string)` | `{}`    | No       | External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem.                       |
 | `output_dir`    | `string`      | -       | Yes      | Where PEM files are written. Keep it out of git.                                                                                           |
 | `mldsa_enabled` | `bool`        | `false` | No       | Also issue a post-quantum (ML-DSA) chain into <output_dir>/mldsa with the same leaves. Needs OpenSSL 3.5 or later and uv with Python 3.14. |

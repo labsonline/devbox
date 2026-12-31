@@ -94,6 +94,26 @@ class ExternalRootTests(unittest.TestCase):
         with self.assertRaisesRegex(mldsa.PkiError, "root key of its own"):
             self.site.run("vision", [], external_root=True)
 
+    def test_leaves_are_issued_by_another_directory(self) -> None:
+        chain = self.chain(self.request())
+        self.site.run("vision", [], external_root=True, chain=chain)
+        leaf = mldsa.Pki(self.site.output.with_name("leaves"))
+        leaf.run("vision", self.leaves, issuer=self.site.output)
+        self.assertFalse((leaf.output / "intermediate-key.pem").exists())
+        self.assertTrue(
+            leaf.verifies(
+                leaf.output / "web.pem",
+                "-CAfile", str(self.root.output / "ca.pem"),
+                "-untrusted", str(self.site.output / "intermediate.pem"),
+            )  # fmt: skip
+        )
+
+    def test_an_issuer_without_a_signed_intermediate_is_refused(self) -> None:
+        self.request()
+        leaf = mldsa.Pki(self.site.output.with_name("leaves"))
+        with self.assertRaisesRegex(mldsa.PkiError, "apply that CA first"):
+            leaf.run("vision", self.leaves, issuer=self.site.output)
+
     def test_an_external_ca_cannot_sign_requests(self) -> None:
         with self.assertRaises(mldsa.PkiError):
             self.site.run("vision", [], external_root=True, requests={"x": "pem"})
