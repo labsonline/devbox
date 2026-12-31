@@ -64,6 +64,10 @@ csrs = {
 
 The module writes `issuing.pem` and `issuing-chain.pem` (the certificate followed by the root) to `output_dir`, and returns both in the `csr_certificates` output. The certificate is valid for two years and renews on the first apply in its last year. It has no path length limit, so it can also issue further CAs under the root: sign only a CA you trust that far. `max_path_length` sets a limit of `1` or more; the `tls` provider cannot write `0`. The [module README](../pki/certs/README.md#signing-an-external-ca) lists the fields.
 
+### An intermediate CA for each host
+
+To give a host its own CA under one root, set `external_root` on that host's module. It creates no root and writes `intermediate.csr` and `mldsa/intermediate.csr`. Pass those to the root's `csrs` and `mldsa_csrs`, then pass each signed chain back as `external_root.chain_pem` and `external_root.mldsa_chain_pem`. Only requests and certificates move between the two, never keys. The [module README](../pki/certs/README.md#an-intermediate-ca-under-a-shared-root) has the steps and how renewal works.
+
 ### Post-quantum chain
 
 Set `mldsa_enabled = true` to also issue an ML-DSA chain with OpenSSL 3.5 or later, written to `<output_dir>/mldsa`. It is separate from the RSA chain.

@@ -112,6 +112,59 @@ variable "csrs" {
   }
 }
 
+variable "external_root" {
+  description = "Set to make this an intermediate CA under a root held elsewhere: no root is created, and intermediate.csr is written for that root to sign. Pass back each signed chain (the intermediate, then the root). Leaves are issued on a chain only once it is signed."
+  type = object({
+    chain_pem       = optional(string)
+    mldsa_chain_pem = optional(string)
+  })
+  default = null
+
+  validation {
+    condition = alltrue([
+      for chain in [try(var.external_root.chain_pem, null), try(var.external_root.mldsa_chain_pem, null)] :
+      chain == null ? true : length(regexall("-----BEGIN CERTIFICATE-----", chain)) == 2
+    ])
+    error_message = "each chain must hold two certificates: the signed intermediate, then the root"
+  }
+}
+
+variable "issuer_dir" {
+  description = "Set to issue leaves under an intermediate CA that another instance owns: its output_dir. No CA is created. Not with external_root, csrs or mldsa_csrs."
+  type        = string
+  default     = null
+}
+
+variable "root_cert_pem" {
+  description = "Set, with root_key_pem, to make an intermediate CA and sign it here with a root that another instance owns. No root is created. The root key ends up in this instance's state."
+  type        = string
+  default     = null
+}
+
+variable "root_key_pem" {
+  description = "Private key of root_cert_pem."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "root_mldsa_dir" {
+  description = "With root_cert_pem and mldsa_enabled: the mldsa directory of the root's output_dir."
+  type        = string
+  default     = null
+}
+
+variable "mldsa_csrs" {
+  description = "External ML-DSA CA signing requests to sign with the ML-DSA root, by file name stem. Needs mldsa_enabled."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for csr in var.mldsa_csrs : can(regex("^\\s*-----BEGIN (NEW )?CERTIFICATE REQUEST-----", csr))])
+    error_message = "mldsa_csrs values must be PEM certificate requests"
+  }
+}
+
 variable "output_dir" {
   description = "Where PEM files are written. Keep it out of git."
   type        = string
