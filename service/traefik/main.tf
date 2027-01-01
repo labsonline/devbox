@@ -25,8 +25,12 @@ resource "terraform_data" "checks" {
     }
     # Checked here, not in the variable: a validation may reference another variable only from Terraform 1.9.
     precondition {
-      condition     = !contains([var.http_port, var.https_port], 8443) && !contains([var.http_port, var.https_port], 9998) && !contains([var.http_port, var.https_port], 5696)
-      error_message = "http_port and https_port must not be 8443, 9998 or 5696: Traefik publishes the authentication and KMS entrypoints there."
+      condition     = length([for port in [var.http_port, var.https_port] : port if contains([9998, 5696], port) || port == var.kms_auth_port]) == 0
+      error_message = "http_port and https_port must not be 9998, 5696 or kms_auth_port: Traefik publishes the KMS and authentication entrypoints there."
+    }
+    precondition {
+      condition     = var.kms_auth_port == null ? true : !contains([9998, 5696], var.kms_auth_port)
+      error_message = "kms_auth_port must not be 9998 or 5696: Traefik publishes the KMS entrypoints there."
     }
     precondition {
       condition     = var.https_port != var.http_port
@@ -93,15 +97,16 @@ module "traefik" {
     }],
   )
 
-  ports = [
+  ports = concat([
     { internal = 80, external = var.http_port },
     { internal = 443, external = var.https_port },
     # Cosmian: REST with client certificate, and KMIP.
     { ip = var.bind_address, internal = 9998, external = 9998 },
     { ip = var.bind_address, internal = 5696, external = 5696 },
+    ],
     # Cosmian authentication server admin API: this host only.
-    { ip = "127.0.0.1", internal = 8443, external = 8443 },
-  ]
+    var.kms_auth_port == null ? [] : [{ ip = "127.0.0.1", internal = 8443, external = var.kms_auth_port }],
+  )
 
   volumes = local.apple ? [] : [{
     host_path      = "/var/run/docker.sock"
