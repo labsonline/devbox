@@ -10,6 +10,10 @@ resource "local_sensitive_file" "user_data" {
 
   lifecycle {
     precondition {
+      condition     = alltrue([for name in keys(var.network_policy) : contains(keys(var.network_devices), name)])
+      error_message = "network_policy keys must name devices in network_devices."
+    }
+    precondition {
       condition     = !local.is_autoinstall || var.install_disk != null
       error_message = "install_disk is required when mode is \"autoinstall\"."
     }

@@ -49,6 +49,7 @@ locals {
     dhcp4       = d.dhcp4
     dhcp6       = d.dhcp6
     "accept-ra" = d.accept_ra
+    optional    = d.optional
     mtu         = d.mtu
     addresses   = length(d.addresses) > 0 ? d.addresses : null
     routes      = length(local.routes[name]) > 0 ? local.routes[name] : null
@@ -141,6 +142,41 @@ locals {
 
   # Subiquity's autoinstall.network holds a complete netplan document, wrapper included.
   autoinstall_network = local.has_network ? { network = yamldecode(local.network_config) } : null
+
+  # MARK: - network policy
+
+  # Netplan merges files by section and device name, so each entry goes under its device's section.
+  # try() leaves an unknown name to the precondition on user_data instead of failing here.
+  policy_sections = { ethernet = "ethernets", wifi = "wifis", bond = "bonds", bridge = "bridges", vlan = "vlans" }
+
+  policy_devices = { for name, d in var.network_policy : name => {
+    section = try(local.policy_sections[local.devices[name].type], "unknown")
+    config = { for k, v in {
+      "routing-policy" = length(d.routing_policy) == 0 ? null : [for p in d.routing_policy : { for k2, v2 in {
+        from     = p.from
+        to       = p.to
+        table    = p.table
+        priority = p.priority
+      } : k2 => v2 if v2 != null }]
+      routes = length(d.routes) == 0 ? null : [for r in d.routes : { for k2, v2 in {
+        to        = r.to
+        via       = r.via
+        table     = r.table
+        metric    = r.metric
+        "on-link" = r.on_link
+        scope     = r.scope
+      } : k2 => v2 if v2 != null }]
+    } : k => v if v != null }
+  } }
+
+  has_policy = length(var.network_policy) > 0
+
+  network_policy = local.has_policy ? yamlencode({
+    network = merge({ version = 2 }, {
+      for section in distinct([for d in values(local.policy_devices) : d.section]) :
+      section => { for name, d in local.policy_devices : name => d.config if d.section == section }
+    })
+  }) : null
 
   # MARK: - ssh and systemd
 
@@ -273,6 +309,13 @@ locals {
       owner       = "root"
       content     = join("", [for k, v in var.sysctls : "${k} = ${v}\n"])
     }] : [],
+    # netplan wants its files readable by root only.
+    local.has_policy ? [{
+      path        = "/etc/netplan/90-policy.yaml"
+      permissions = "0600"
+      owner       = "root"
+      content     = local.network_policy
+    }] : [],
     local.systemd_files,
     local.ssh_files,
     [for name, pem in var.ca_certificates : {
@@ -284,6 +327,8 @@ locals {
   )
 
   runcmd = concat(
+    # First, so the later commands and phone_home see the final routes.
+    local.has_policy ? [["netplan", "apply"]] : [],
     length(var.sysctls) > 0 ? [["sysctl", "--system"]] : [],
     length(var.ca_certificates) > 0 ? [["update-ca-certificates"]] : [],
     length(local.media_dirs) > 0 ? [concat(["mkdir", "-p"], local.media_dirs)] : [],

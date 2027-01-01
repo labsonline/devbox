@@ -45,6 +45,20 @@ network_devices = {
 }
 ```
 
+Routing tables and routing policies go in `network_policy`, keyed by a device in `network_devices`. They are written to `/etc/netplan/90-policy.yaml` and applied on the first boot, so the installer does not use them:
+
+```hcl
+network_policy = {
+  oam = {
+    routing_policy = [{ from = "10.0.10.2", table = 10, priority = 100 }]
+    routes = [
+      { to = "0.0.0.0/0", via = "10.0.10.1", table = 10 },
+      { to = "10.0.10.0/24", scope = "link", table = 10 },
+    ]
+  }
+}
+```
+
 ## Inputs
 
 | Name                   | Type           | Default        | Required | Description                                                                                                                                                           |
@@ -71,6 +85,7 @@ network_devices = {
 | `sysctls`              | `map(string)`  | `{}`           | No       | Written to /etc/sysctl.d/99-seed.conf. Empty skips the file.                                                                                                          |
 | `network_devices`      | `map(object)`  | `{}`           | No       | Netplan devices keyed by device name, rendered to network-config (and to autoinstall.network in autoinstall mode).                                                    |
 | `network_config`       | `string`       | `null`         | No       | Raw netplan v2 YAML, for anything network_devices cannot express (tunnels, dummy devices, match rules). Overrides network_devices; set only one.                      |
+| `network_policy`       | `map(object)`  | `{}`           | No       | Routing tables and policies by device name, written to `/etc/netplan/90-policy.yaml`. Requires those devices in `network_devices`.                                     |
 | `phone_home_url`       | `string`       | `null`         | No       | URL the installed system POSTs to on its first boot (cloud-init phone_home: instance_id, hostname and fqdn).                                                          |
 | `ntp_pools`            | `list(string)` | see code       | No       | FallbackNTP of systemd-timesyncd, used when ntp_servers is empty or unreachable.                                                                                      |
 | `timezone`             | `string`       | `"Etc/UTC"`    | No       | Time zone.                                                                                                                                                            |
