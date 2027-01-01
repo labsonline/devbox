@@ -689,6 +689,20 @@ def cluster_info(name: str, kubeconfig: str = "") -> dict[str, str]:
     }
 
 
+def set_current_context(kubeconfig: str, context: str) -> None:
+    """Make `context` the `current-context` of a kubeconfig, edited as text.
+
+    `container cluster write-config` can leave it unset, and kubectl then asks localhost.
+    """
+    path = Path(kubeconfig)
+    try:
+        lines = path.read_text().splitlines()
+        kept = [line for line in lines if not line.startswith("current-context:")]
+        path.write_text("\n".join([*kept, f"current-context: {context}"]) + "\n")
+    except OSError as err:
+        raise DriverError(f"cannot set the context of {kubeconfig}: {err}") from err
+
+
 def write_config(spec: dict[str, Any]) -> None:
     """Write the kubeconfig of a running cluster, readable by this user only."""
     config = Path(spec["kubeconfig"])
@@ -710,6 +724,8 @@ def write_config(spec: dict[str, Any]) -> None:
     finally:
         os.umask(previous)
     config.chmod(0o600)
+    # The context the CLI writes is named like the cluster.
+    set_current_context(str(config), spec["name"])
 
 
 def ensure_cluster(spec: dict[str, Any]) -> None:

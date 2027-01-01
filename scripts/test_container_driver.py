@@ -824,6 +824,27 @@ class ClusterHygiene(unittest.TestCase):
             driver.ensure_cluster(self.spec)
         self.assertEqual(driver.current_context(str(self.config)), "dev")
 
+    def test_a_running_cluster_gets_a_current_context(self):
+        written = "apiVersion: v1\nkind: Config\n"
+        for before in ("", "current-context: other\n"):
+            with self.subTest(before=before):
+                fake = ClusterCli({("cluster", "list"): listing(RUNNING)})
+
+                def call(*args, **kwargs):
+                    if args[:2] == ("cluster", "write-config"):
+                        self.config.write_text(written + before)
+                    return fake(*args, **kwargs)
+
+                with mock.patch.object(driver, "cli", call):
+                    driver.ensure_cluster(self.spec)
+                self.assertEqual(
+                    self.config.read_text(), written + "current-context: dev\n"
+                )
+
+    def test_an_unwritable_context_is_an_error(self):
+        with self.assertRaises(driver.DriverError):
+            driver.set_current_context(str(self.config), "dev")
+
     def test_a_running_cluster_tightens_a_loose_kubeconfig(self):
         self.config.write_text("current-context: dev\n")
         self.config.chmod(0o644)
