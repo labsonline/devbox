@@ -223,6 +223,56 @@ class MountTests(unittest.TestCase):
             redfish.mount(client, ISO_SLOT, client.resources[ISO_SLOT], "http://x/i.iso")  # type: ignore[arg-type]
 
 
+class PatchOnlyBmc:
+    """A slot without actions that rejects Inserted, as on iLO 4."""
+
+    def __init__(self, inserted: bool) -> None:
+        self.inserted = inserted
+        self.writes: list[dict[str, Any] | None] = []
+        self.error: type[redfish.RedfishError] = redfish.RedfishError
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        if method == "GET":
+            return {"Inserted": self.inserted}
+        self.writes.append(body)
+        if body is None or "Inserted" in body:
+            raise self.error("PropertyUnknown: Inserted")
+        self.inserted = body["Image"] is not None
+        return {}
+
+
+class PatchMediaTests(unittest.TestCase):
+    URL = "http://x/i.iso"
+
+    def test_mount_retries_with_image_only(self) -> None:
+        bmc = PatchOnlyBmc(inserted=False)
+        redfish.mount(bmc, ISO_SLOT, {"Inserted": False}, self.URL)  # type: ignore[arg-type]
+        self.assertEqual(
+            bmc.writes,
+            [{"Image": self.URL, "Inserted": True}, {"Image": self.URL}],
+        )
+        self.assertTrue(bmc.inserted)
+
+    def test_eject_falls_back_to_a_null_image(self) -> None:
+        bmc = PatchOnlyBmc(inserted=True)
+        redfish.eject(bmc, ISO_SLOT, {"Inserted": True})  # type: ignore[arg-type]
+        self.assertEqual(bmc.writes, [{"Inserted": False}, {"Image": None}])
+        self.assertFalse(bmc.inserted)
+
+    def test_a_timed_out_patch_is_not_repeated(self) -> None:
+        bmc = PatchOnlyBmc(inserted=False)
+        bmc.error = redfish.RedfishTimeout
+        with self.assertRaises(redfish.RedfishTimeout):
+            redfish.mount(bmc, ISO_SLOT, {"Inserted": False}, self.URL)  # type: ignore[arg-type]
+        self.assertEqual(len(bmc.writes), 1)
+
+
 class RestartTests(unittest.TestCase):
     def resets(self, client: FakeClient) -> list[str]:
         return [w[2]["ResetType"] for w in client.writes if w[2]]  # type: ignore[index]

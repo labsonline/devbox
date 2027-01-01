@@ -254,12 +254,26 @@ def pick_slot(
     raise RedfishError(f"no free virtual media slot for {wanted or '/'.join(types)!r}")
 
 
+def patch_media(
+    client: Client, path: str, body: dict[str, Any], fallback: dict[str, Any]
+) -> None:
+    """PATCH a slot, retrying with `fallback` when rejected: iLO 4 knows Image, not Inserted."""
+    try:
+        client.call("PATCH", path, body)
+    except (RedfishTimeout, RedfishTransient):
+        # The BMC may still be acting on it: a second request would race the first.
+        raise
+    except RedfishError as err:
+        LOG.warning("PATCH with %s failed: %s", sorted(body), err)
+        client.call("PATCH", path, fallback)
+
+
 def eject(client: Client, path: str, slot: dict[str, Any]) -> None:
     target = slot.get("Actions", {}).get(EJECT, {}).get("target")
     if target:
         client.call("POST", target, {})
     else:
-        client.call("PATCH", path, {"Inserted": False})
+        patch_media(client, path, {"Inserted": False}, {"Image": None})
     # EjectMedia may only accept the request (202), so wait until the slot lets go of the medium.
     wait_until(
         lambda: client.call("GET", path).get("Inserted") is not True,
@@ -296,7 +310,8 @@ def mount(client: Client, path: str, slot: dict[str, Any], url: str) -> None:
     target = slot.get("Actions", {}).get(INSERT, {}).get("target")
     if not target:
         LOG.info("no InsertMedia action on %s, patching Image", path)
-        client.call("PATCH", path, {"Image": url, "Inserted": True})
+        patch_media(client, path, {"Image": url, "Inserted": True}, {"Image": url})
+        wait_inserted(client, path)
         return
     last: RedfishError | None = None
     for payload in (
