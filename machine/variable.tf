@@ -200,6 +200,8 @@ variable "network_devices" {
       - bond, bridge: interfaces lists member devices (keys of this map); bond and
         bridge carry the type-specific parameters.
       - vlan: id and link (a key of this map) are required.
+    optional marks a device that boot does not wait for. Routing tables and
+    routing policies go in network_policy.
     Addressing (dhcp4, dhcp6, addresses, gateway4, gateway6, routes, nameservers,
     search) is optional on every type and omitted from the output when unset.
     Empty means no network-config, unless network_config is set.
@@ -239,6 +241,7 @@ variable "network_devices" {
     dhcp4     = optional(bool)
     dhcp6     = optional(bool)
     accept_ra = optional(bool)
+    optional  = optional(bool)
     mtu       = optional(number)
     addresses = optional(list(string), [])
     gateway4  = optional(string)
@@ -318,6 +321,56 @@ variable "network_devices" {
       ]
     ]))
     error_message = "interfaces and link must name other devices in network_devices, and two devices must not name each other."
+  }
+}
+
+variable "network_policy" {
+  description = <<-EOT
+    Policy routing keyed by device name, which must be a key of network_devices.
+    It is written to /etc/netplan/90-policy.yaml on the installed system and
+    applied with netplan apply on the first boot, so the installer does not use
+    it: keep the routes the installer needs in network_devices.
+  EOT
+  type = map(object({
+    routing_policy = optional(list(object({
+      from     = optional(string)
+      to       = optional(string)
+      table    = number
+      priority = optional(number)
+    })), [])
+    routes = optional(list(object({
+      to      = string
+      via     = optional(string)
+      table   = optional(number)
+      metric  = optional(number)
+      on_link = optional(bool)
+      scope   = optional(string)
+    })), [])
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for d in values(var.network_policy) : length(d.routing_policy) + length(d.routes) > 0
+    ])
+    error_message = "Each network_policy entry needs routing_policy or routes."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for d in values(var.network_policy) : [for p in d.routing_policy : p.from != null || p.to != null]
+    ]))
+    error_message = "Each routing_policy rule needs from or to."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for d in values(var.network_policy) : [
+        for r in d.routes : r.scope == null ? true : contains(["global", "link", "host"], r.scope)
+      ]
+    ]))
+    error_message = "A route scope must be global, link or host."
   }
 }
 

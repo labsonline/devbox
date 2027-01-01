@@ -96,6 +96,8 @@ network_devices = {
 }
 ```
 
+For routing tables and source routing, set `network_policy`, keyed by a device in `network_devices`. The installed system gets it as `/etc/netplan/90-policy.yaml` and applies it on the first boot; the installer does not use it.
+
 For anything the map cannot express, such as tunnels or dummy devices, pass raw netplan v2 YAML in `network_config`. It overrides `network_devices`. Wi-Fi passwords end up in the seed and the state: pass them as sensitive values.
 
 ## Trust, access and software
