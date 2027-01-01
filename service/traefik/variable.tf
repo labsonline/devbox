@@ -114,8 +114,19 @@ variable "https_port" {
   }
 }
 
+variable "kms_auth_port" {
+  description = "Host port, on loopback, for the Cosmian authentication server admin API. Null publishes no port, for a host where Cosmian does not run or where something else holds 8443."
+  type        = number
+  default     = 8443
+
+  validation {
+    condition     = var.kms_auth_port == null ? true : var.kms_auth_port >= 1 && var.kms_auth_port <= 65535 && floor(var.kms_auth_port) == var.kms_auth_port
+    error_message = "kms_auth_port must be a port number or null."
+  }
+}
+
 variable "bind_address" {
-  description = "Host address that publishes the Cosmian KMS ports (9998 and 5696). Loopback by default, so only this machine reaches the KMS; set 0.0.0.0 to open it to the network. The HTTP and HTTPS ports always publish on every interface, and 8443 on loopback only."
+  description = "Host address that publishes the Cosmian KMS ports (9998 and 5696). Loopback by default, so only this machine reaches the KMS; set 0.0.0.0 to open it to the network. The HTTP and HTTPS ports always publish on every interface, and kms_auth_port on loopback only."
   type        = string
   nullable    = false
   default     = "127.0.0.1"
