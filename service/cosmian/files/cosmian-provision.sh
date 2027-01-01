@@ -37,7 +37,7 @@ admin() {
 
 generate_key() {
   admin "${API}/keys/$1" >/dev/null 2>&1 && return 0
-  admin "${API}/keys/generate" -d "{\"mechanisms\": [\"RSA_Decryption_OAEP_SHA256\"], \"type\": \"RSA\", \"length\": 2048, \"id\": \"$1\", \"label\": \"$1\"}"
+  admin "${API}/keys/generate" -d "{\"mechanisms\": [\"RSA_Decryption_OAEP_SHA256\"], \"type\": \"RSA\", \"length\": 2048, \"id\": \"$1\"}"
 }
 
 health_state() {
@@ -64,12 +64,12 @@ rm -f "${ready}"
 # Installed first, so docker stop ends the waits below at once instead of timing out.
 trap 'exit 0' TERM INT
 
-while ! curl -f -k -s "${API}/health/alive"; do
+# Not /health/alive: it answers 412 once NetHSM is operational, which would stall a
+# restarted provisioner. /health/state answers in every state.
+while ! state=$(health_state 2>/dev/null); do
   echo "Waiting for NetHSM to be alive..."
   sleep 1
 done
-
-state=$(health_state)
 if echo "${state}" | grep -q "Unprovisioned"; then
   echo "NetHSM unprovisioned. Provisioning now!"
   request "${API}/provision" --data-binary @- <<JSON
