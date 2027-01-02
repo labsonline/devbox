@@ -544,7 +544,7 @@ locals {
       chartname = "oci://ghcr.io/labsonline/charts/csi"
       namespace = "kube-system"
       order     = 2
-      version   = "1.1.0"
+      version   = "1.1.1"
       values    = yamlencode(local.helm_values.openebs)
     }] : [],
     var.enable_envoy ? [{
