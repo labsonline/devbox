@@ -33,6 +33,18 @@ resource "terraform_data" "checks" {
       error_message = "kms_auth_port must not be 9998 or 5696: Traefik publishes the KMS entrypoints there."
     }
     precondition {
+      condition     = !local.host || !local.apple
+      error_message = "network_mode = \"host\" is not available on the apple backend."
+    }
+    precondition {
+      condition     = !local.host || var.netbird_network == null
+      error_message = "netbird_network needs network_mode = \"bridge\": a container on the host network joins no other network."
+    }
+    precondition {
+      condition     = length(local.listen_v4) <= 1 && length(local.listen_v6) <= 1
+      error_message = "listen_addresses takes at most one IPv4 and one IPv6 address."
+    }
+    precondition {
       condition     = var.https_port != var.http_port
       error_message = "https_port must differ from http_port."
     }
@@ -74,6 +86,7 @@ module "traefik" {
   image_revision = module.image.image_revision
   restart        = "unless-stopped"
   command        = local.command
+  network_mode   = local.host ? "host" : null
 
   # Apple's container has no sysctl to let a non-root user bind ports 80 and 443, no Docker
   # socket and no supplementary groups: Traefik runs as root there with only the capability to
@@ -81,14 +94,15 @@ module "traefik" {
   user          = local.apple ? "0:0" : "65532:65532"
   group_add     = local.apple ? null : [var.docker_gid]
   security_opts = local.apple ? null : ["no-new-privileges:true", "label=disable"]
-  sysctls       = local.apple ? null : { "net.ipv4.ip_unprivileged_port_start" = "0" }
+  # Docker refuses network sysctls on the host network: the host must let non-root bind 80 and 443.
+  sysctls = local.apple || local.host ? null : { "net.ipv4.ip_unprivileged_port_start" = "0" }
 
   capabilities = {
     drop = ["ALL"]
     add  = local.apple ? ["CAP_NET_BIND_SERVICE"] : null
   }
 
-  networks = concat(
+  networks = local.host ? [] : concat(
     [{ name = var.kms_network, aliases = ["kms.${var.domain_name}"] }],
     var.netbird_network == null ? [] : [{
       name         = var.netbird_network
@@ -97,7 +111,7 @@ module "traefik" {
     }],
   )
 
-  ports = concat([
+  ports = local.host ? [] : concat([
     { internal = 80, external = var.http_port },
     { internal = 443, external = var.https_port },
     # Cosmian: REST with client certificate, and KMIP.
@@ -128,7 +142,7 @@ module "traefik" {
   log_opts   = { "max-size" = "500m", "max-file" = "2" }
 
   healthcheck = {
-    test         = ["CMD", "traefik", "healthcheck", "--ping"]
+    test         = concat(["CMD", "traefik", "healthcheck", "--ping"], local.host ? ["--entrypoints.traefik.address=${local.ping_address}"] : [])
     start_period = "10s"
     interval     = "10s"
     timeout      = "5s"

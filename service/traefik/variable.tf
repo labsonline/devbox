@@ -136,3 +136,27 @@ variable "bind_address" {
     error_message = "bind_address must be an IPv4 or IPv6 address."
   }
 }
+
+variable "network_mode" {
+  description = "bridge publishes the ports from the networks Traefik joins. host shares the Docker host's network: kms_network is not joined, and the host must let non-root bind http_port and https_port (net.ipv4.ip_unprivileged_port_start). Docker only."
+  type        = string
+  nullable    = false
+  default     = "bridge"
+
+  validation {
+    condition     = contains(["bridge", "host"], var.network_mode)
+    error_message = "network_mode must be bridge or host."
+  }
+}
+
+variable "listen_addresses" {
+  description = "Host mode only: the addresses HTTP and HTTPS listen on, at most one IPv4 and one IPv6. Empty listens on every address. With both, IPv6 has its own entrypoints, web6 and websecure6, which a router must name to be reachable over IPv6."
+  type        = list(string)
+  nullable    = false
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.listen_addresses : can(cidrhost("${a}/${strcontains(a, ":") ? 128 : 32}", 0))])
+    error_message = "listen_addresses must be IPv4 or IPv6 addresses."
+  }
+}

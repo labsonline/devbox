@@ -3,6 +3,7 @@
 
 locals {
   apple    = var.container_backend == "apple"
+  host     = var.network_mode == "host"
   cert_dir = "/etc/traefik/certs"
 
   tls_files = {
@@ -38,24 +39,55 @@ locals {
     local.apple ? [] : ["--providers.docker=true", "--providers.docker.exposedbydefault=false"],
     [
       "--providers.file.directory=/etc/traefik/dynamic",
-      "--entrypoints.web.address=:80",
-      # A port, not the entrypoint name: the name resolves to the internal :443, while clients
-      # reach HTTPS on https_port.
-      "--entrypoints.web.http.redirections.entrypoint.to=:${var.https_port}",
-      "--entrypoints.web.http.redirections.entrypoint.scheme=https",
-      "--entrypoints.websecure.address=:443",
-      # Long-lived gRPC streams
-      "--entrypoints.websecure.transport.respondingTimeouts.readTimeout=0",
-      "--entrypoints.websecure.transport.respondingTimeouts.writeTimeout=0",
-      "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=0",
-      # TLS passthrough to Cosmian
-      "--entrypoints.kms-mtls.address=:9998",
-      "--entrypoints.kmip.address=:5696",
-      "--entrypoints.kms-auth.address=:8443",
+    ],
+    local.entrypoint_flags,
+    [
       "--serverstransport.forwardingtimeouts.responseheadertimeout=0s",
       "--serverstransport.forwardingtimeouts.idleconntimeout=0s",
       "--ping=true",
-  ])
+    ],
+    local.host ? ["--entrypoints.traefik.address=${local.ping_address}"] : [],
+  )
+
+  # The ping entrypoint would listen on every address of the host on port 8080.
+  ping_address = "127.0.0.1:8080"
+
+  # Each HTTP and HTTPS entrypoint pair takes one address. In bridge mode, or without
+  # listen_addresses, one pair listens on every address of the container or host.
+  listen_v4 = [for a in var.listen_addresses : a if !strcontains(a, ":")]
+  listen_v6 = [for a in var.listen_addresses : "[${a}]" if strcontains(a, ":")]
+  pairs = !local.host || length(var.listen_addresses) == 0 ? { "" = "" } : merge(
+    { for a in local.listen_v4 : "" => a },
+    { for a in local.listen_v6 : "6" => a },
+  )
+  http_listen  = local.host ? var.http_port : 80
+  https_listen = local.host ? var.https_port : 443
+
+  entrypoint_flags = concat(
+    flatten([for suffix, address in local.pairs : [
+      "--entrypoints.web${suffix}.address=${address}:${local.http_listen}",
+      # A port, not the entrypoint name: the name resolves to the internal :443, while clients
+      # reach HTTPS on https_port.
+      "--entrypoints.web${suffix}.http.redirections.entrypoint.to=:${var.https_port}",
+      "--entrypoints.web${suffix}.http.redirections.entrypoint.scheme=https",
+      "--entrypoints.websecure${suffix}.address=${address}:${local.https_listen}",
+      # Long-lived gRPC streams
+      "--entrypoints.websecure${suffix}.transport.respondingTimeouts.readTimeout=0",
+      "--entrypoints.websecure${suffix}.transport.respondingTimeouts.writeTimeout=0",
+      "--entrypoints.websecure${suffix}.transport.respondingTimeouts.idleTimeout=0",
+    ]]),
+    # TLS passthrough to Cosmian. In host mode nothing publishes these, so they bind what the
+    # published ports would: bind_address, and loopback for the authentication server.
+    [
+      "--entrypoints.kms-mtls.address=${local.host ? local.bind_host : ""}:9998",
+      "--entrypoints.kmip.address=${local.host ? local.bind_host : ""}:5696",
+    ],
+    !local.host ? ["--entrypoints.kms-auth.address=:8443"] : (
+      var.kms_auth_port == null ? [] : ["--entrypoints.kms-auth.address=127.0.0.1:${var.kms_auth_port}"]
+    ),
+  )
+
+  bind_host = strcontains(var.bind_address, ":") ? "[${var.bind_address}]" : var.bind_address
 
   # routes is ignored on docker, so it is not parsed there: a malformed label cannot fail the plan.
   routes = { for owner, route in var.routes : owner => route if local.apple }

@@ -51,6 +51,8 @@ routes = merge(module.cosmian.traefik_routes, module.netbird.traefik_routes)
 | `https_port`        | `number`      | `443`         | No       | Host port for HTTPS. Below 1024 needs root on macOS. HTTP requests are redirected to this port.                                                                      |
 | `kms_auth_port`     | `number`      | `8443`        | No       | Host port, on loopback, for the authentication server admin API. Null publishes none.                                                                                |
 | `bind_address`      | `string`      | `"127.0.0.1"` | No       | Host address that publishes the Cosmian KMS ports (9998 and 5696). Loopback by default, so only this machine reaches the KMS; set 0.0.0.0 to open it to the network. |
+| `network_mode` | `string` | `"bridge"` | No | bridge, or host to share the Docker host's network (Docker only). In host mode `kms_network` is not joined. |
+| `listen_addresses` | `list(string)` | `[]` | No | Host mode only: at most one IPv4 and one IPv6 address for HTTP and HTTPS. IPv6 gets the `web6` and `websecure6` entrypoints. |
 
 ## Outputs
 
