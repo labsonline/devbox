@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0
 # Copyright (c) 2026 Schubert Anselme <schubert@anselm.es>
 [plugins."io.containerd.cri.v1.runtime"]
+# Gives a raw block volume to the pod's user, so a non-root pod can open it (KubeVirt's CDI importer).
+device_ownership_from_security_context = true
 [plugins."io.containerd.cri.v1.runtime".containerd]
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes]
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]
