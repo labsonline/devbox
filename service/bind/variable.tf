@@ -231,3 +231,15 @@ variable "container_backend" {
     error_message = "container_backend must be docker or apple."
   }
 }
+
+variable "listen_addresses" {
+  description = "IPv4 and IPv6 addresses BIND answers on, besides loopback. Empty listens on every address. In bridge mode and on the apple backend these are the container's own addresses, so leave it empty there."
+  type        = list(string)
+  nullable    = false
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.listen_addresses : can(cidrhost("${a}/${strcontains(a, ":") ? 128 : 32}", 0))])
+    error_message = "listen_addresses must be IPv4 or IPv6 addresses."
+  }
+}

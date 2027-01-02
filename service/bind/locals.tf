@@ -28,8 +28,11 @@ locals {
   } : {}
 
   config = {
-    "named.conf"         = file("${path.module}/files/named.conf")
-    "named.conf.options" = file("${path.module}/files/named.conf.options")
+    "named.conf" = file("${path.module}/files/named.conf")
+    "named.conf.options" = templatefile("${path.module}/files/named.conf.options.tftpl", {
+      listen_on    = length(var.listen_addresses) == 0 ? "any;" : join(" ", [for a in concat(["127.0.0.1"], var.listen_addresses) : "${a};" if !strcontains(a, ":")])
+      listen_on_v6 = length(var.listen_addresses) == 0 ? "any;" : join(" ", [for a in concat(["::1"], var.listen_addresses) : "${a};" if strcontains(a, ":")])
+    })
 
     "named.conf.keys" = templatefile("${path.module}/files/named.conf.keys.tftpl", {
       tsig_grants  = var.tsig_grants

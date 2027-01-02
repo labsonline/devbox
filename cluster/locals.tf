@@ -304,6 +304,14 @@ locals {
             user    = h.user
             port    = h.ssh_port
             keyPath = h.key_path != null ? h.key_path : var.k0s.ssh_key_path
+            bastion = h.bastion == null ? null : {
+              for k, v in {
+                address = h.bastion.address
+                user    = h.bastion.user
+                port    = h.bastion.ssh_port
+                keyPath = try(coalesce(h.bastion.key_path, h.key_path, var.k0s.ssh_key_path), null)
+              } : k => v if v != null
+            }
           } : k => v if v != null
         }
         installFlags = concat(
@@ -544,7 +552,7 @@ locals {
       chartname = "oci://ghcr.io/labsonline/charts/csi"
       namespace = "kube-system"
       order     = 2
-      version   = "1.1.0"
+      version   = "1.1.1"
       values    = yamlencode(local.helm_values.openebs)
     }] : [],
     var.enable_envoy ? [{

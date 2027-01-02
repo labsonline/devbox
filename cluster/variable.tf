@@ -288,6 +288,7 @@ variable "k0s" {
   description = <<-EOT
     Used only when distribution = "k0s". Needs k0sctl on PATH and SSH access with passwordless sudo on every host.
     - hosts[].address is the SSH address, also the default external address of a single controller. private_address, when set, is what the cluster itself uses: the API and etcd address, node IPs and Cilium.
+    - hosts[].bastion: a jump host that SSH to the host goes through. Its key defaults to the host's.
     - only_bind_to_address: bind the API server to the controller's address only. With one controller whose private_address differs from address, external_address is then required.
     - network_provider: "custom" installs Cilium from a Helm chart; any other value (e.g. "calico") is passed to k0s and no Cilium is installed.
     - kube_proxy_disabled: also sets Cilium's kubeProxyReplacement, and can only be true with network_provider "custom". Defaults to true with network_provider "custom", where Cilium replaces kube-proxy, and to false with any other provider.
@@ -305,12 +306,18 @@ variable "k0s" {
     }))
     ssh_key_path = optional(string)
     hosts = list(object({
-      address         = string
-      address_v6      = optional(string)
-      role            = string # controller | controller+worker | worker
-      user            = optional(string, "ubuntu")
-      ssh_port        = optional(number, 22)
-      key_path        = optional(string)
+      address    = string
+      address_v6 = optional(string)
+      role       = string # controller | controller+worker | worker
+      user       = optional(string, "ubuntu")
+      ssh_port   = optional(number, 22)
+      key_path   = optional(string)
+      bastion = optional(object({
+        address  = string
+        user     = optional(string, "ubuntu")
+        ssh_port = optional(number, 22)
+        key_path = optional(string)
+      }))
       private_address = optional(string)
       install_flags   = optional(list(string), [])
       no_taints       = optional(bool, false)

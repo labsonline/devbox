@@ -4,9 +4,9 @@
 options {
   directory "/var/cache/bind";
 
-  // Dual-stack: listen on all interfaces.
-  listen-on         { any; };
-  listen-on-v6      { any; };
+  // Dual-stack: listen on %{ if listen_on == "any;" }all interfaces%{ else }these addresses only%{ endif }.
+  listen-on         { ${listen_on} };
+  listen-on-v6      { ${listen_on_v6} };
 
   // Recursion for directly attached networks and localhost only; forwards to upstream resolvers.
   recursion         yes;
